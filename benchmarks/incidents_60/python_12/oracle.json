@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "first(list(source), limit)",
+      "after": "first(source, limit)",
+      "reason": "Bound reads from the source as well as the number of returned rows."
     }
   ]
 }

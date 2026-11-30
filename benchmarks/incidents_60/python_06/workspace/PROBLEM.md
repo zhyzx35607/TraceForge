@@ -1,3 +1,5 @@
-# Resource_Lifecycle
+# Decoder retains a lease when an input record is corrupt
 
-Reproduce this synthetic python incident involving resource lifecycle. Inspect the implementation and preserve all tests.
+Release the lease both when decoding returns and when it raises.
+
+Preserve the existing public contract and tests.

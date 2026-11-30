@@ -1,3 +1,5 @@
-# Input_Validation
+# Boolean flags are accepted as order quantities
 
-Reproduce this synthetic python incident involving input validation. Inspect the implementation and preserve all tests.
+Order quantities must be integers and must exclude boolean values.
+
+Preserve the existing public contract and tests.

@@ -1,3 +1,5 @@
-# Money_Precision
+# Invoice fees round incorrectly at the half-cent boundary
 
-Reproduce this synthetic python incident involving money precision. Inspect the implementation and preserve all tests.
+Sum fee strings exactly before rounding the invoice to cents.
+
+Preserve the existing public contract and tests.

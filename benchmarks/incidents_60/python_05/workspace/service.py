@@ -1,2 +1,6 @@
-def calculate(values):
-    return sum(values[:-1])
+from rules import ALLOWED
+
+def advance(current, requested):
+    if requested not in ALLOWED:
+        raise ValueError("illegal transition")
+    return requested

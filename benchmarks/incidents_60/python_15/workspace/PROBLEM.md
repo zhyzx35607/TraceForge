@@ -1,3 +1,5 @@
-# Error_Handling
+# An unexpected inventory outage is displayed as a missing product
 
-Reproduce this synthetic python incident involving error handling. Inspect the implementation and preserve all tests.
+Only convert a missing product to an empty result; propagate outages.
+
+Preserve the existing public contract and tests.

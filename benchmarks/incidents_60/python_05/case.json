@@ -1,12 +1,13 @@
 {
   "id": "python_05",
-  "title": "Python synthetic state machine",
+  "title": "Cancelled orders can enter the shipping state",
   "language": "python",
   "category": "state_machine",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

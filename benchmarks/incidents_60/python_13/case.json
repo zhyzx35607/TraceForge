@@ -1,12 +1,13 @@
 {
   "id": "python_13",
-  "title": "Python synthetic concurrent cache",
+  "title": "Concurrent cache clients rebuild an entry already created under lock",
   "language": "python",
   "category": "concurrent_cache",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

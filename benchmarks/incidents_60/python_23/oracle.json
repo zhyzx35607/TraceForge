@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "def deadline(clock):\n    return clock.wall + MAX_AGE\n\ndef expired(clock, end):\n    return clock.wall >= end",
+      "after": "def deadline(clock):\n    return clock.monotonic + MAX_AGE\n\ndef expired(clock, end):\n    return clock.monotonic >= end",
+      "reason": "Use the monotonic tick reading for elapsed-time deadlines."
     }
   ]
 }

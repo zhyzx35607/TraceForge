@@ -1,3 +1,5 @@
-# Configuration
+# An explicit zero-worker setting unexpectedly starts background workers
 
-Reproduce this synthetic python incident involving configuration. Inspect the implementation and preserve all tests.
+Apply the default only when the worker count is absent.
+
+Preserve the existing public contract and tests.

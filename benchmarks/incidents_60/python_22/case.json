@@ -1,12 +1,13 @@
 {
   "id": "python_22",
-  "title": "Python synthetic atomic update",
+  "title": "Rejected transfers credit the receiving account",
   "language": "python",
   "category": "atomic_update",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

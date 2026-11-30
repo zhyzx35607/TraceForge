@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "    receipt = ledger.charge(token, amount)\n    return receipts.setdefault(token, receipt)",
+      "after": "    if token not in receipts:\n        receipts[token] = ledger.charge(token, amount)\n    return receipts[token]",
+      "reason": "Consult the existing receipt before submitting a new charge."
     }
   ]
 }

@@ -1,12 +1,13 @@
 {
   "id": "python_09",
-  "title": "Python synthetic ordering",
+  "title": "Equal-priority jobs change order when arrival order changes",
   "language": "python",
   "category": "ordering",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

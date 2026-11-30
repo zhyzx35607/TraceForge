@@ -1,12 +1,13 @@
 {
   "id": "python_12",
-  "title": "Python synthetic resource bounds",
+  "title": "Preview exhausts the source instead of respecting its item budget",
   "language": "python",
   "category": "resource_bounds",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

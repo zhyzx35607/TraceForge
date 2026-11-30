@@ -1,12 +1,13 @@
 {
   "id": "python_21",
-  "title": "Python synthetic protocol validation",
+  "title": "Framed event decoder accepts trailing bytes as message payload",
   "language": "python",
   "category": "protocol_validation",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "{key: str(value)}",
+      "after": "{key: value}",
+      "reason": "Encode field values without converting them to strings first."
     }
   ]
 }

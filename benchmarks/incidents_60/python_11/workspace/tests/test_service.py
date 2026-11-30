@@ -1,5 +1,10 @@
 import unittest
-from service import calculate
-class CalculationTests(unittest.TestCase):
-    def test_values(self): self.assertEqual(calculate([2, 3]), 5)
-    def test_empty(self): self.assertEqual(calculate([]), 0)
+import service
+
+
+class IncidentTests(unittest.TestCase):
+    def test_regression(self):
+        self.assertEqual(service.worker_count({"workers": 0}), 0)
+
+    def test_preserved_behavior(self):
+        self.assertEqual(service.worker_count({}), 4)

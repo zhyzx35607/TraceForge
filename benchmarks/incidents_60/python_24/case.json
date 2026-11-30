@@ -1,12 +1,13 @@
 {
   "id": "python_24",
-  "title": "Python synthetic nullability",
+  "title": "An explicit null display name crashes the roster",
   "language": "python",
   "category": "nullability",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

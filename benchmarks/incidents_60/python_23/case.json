@@ -1,12 +1,13 @@
 {
   "id": "python_23",
-  "title": "Python synthetic clock skew",
+  "title": "Wall clock rollback extends a task beyond its allowed lifetime",
   "language": "python",
   "category": "clock_skew",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

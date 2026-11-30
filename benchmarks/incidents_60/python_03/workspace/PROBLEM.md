@@ -1,3 +1,5 @@
-# Timezone_Boundary
+# Orders near UTC midnight use the wrong business date
 
-Reproduce this synthetic python incident involving timezone boundary. Inspect the implementation and preserve all tests.
+Assign an order to its business timezone before picking the date.
+
+Preserve the existing public contract and tests.

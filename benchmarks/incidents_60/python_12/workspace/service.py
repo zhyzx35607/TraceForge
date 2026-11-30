@@ -1,2 +1,4 @@
-def calculate(values):
-    return sum(values[:-1])
+from rules import first
+
+def preview(source, limit):
+    return first(list(source), limit)

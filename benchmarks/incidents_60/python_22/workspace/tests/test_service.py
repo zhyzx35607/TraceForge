@@ -1,5 +1,15 @@
 import unittest
-from service import calculate
-class CalculationTests(unittest.TestCase):
-    def test_values(self): self.assertEqual(calculate([2, 3]), 5)
-    def test_empty(self): self.assertEqual(calculate([]), 0)
+import service
+
+
+class IncidentTests(unittest.TestCase):
+    def test_regression(self):
+        balances = {"left": 3, "right": 5}
+        with self.assertRaises(ValueError):
+            service.transfer(balances, "left", "right", 4)
+        self.assertEqual(balances, {"left": 3, "right": 5})
+
+    def test_preserved_behavior(self):
+        balances = {"left": 3, "right": 5}
+        service.transfer(balances, "left", "right", 2)
+        self.assertEqual(balances, {"left": 1, "right": 7})

@@ -1,12 +1,13 @@
 {
   "id": "python_08",
-  "title": "Python synthetic retry idempotency",
+  "title": "Payment retries create duplicate charges",
   "language": "python",
   "category": "retry_idempotency",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

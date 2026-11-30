@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "    if handles:\n        pool.release(handles[-1])",
+      "after": "    for handle in handles:\n        pool.release(handle)",
+      "reason": "Return each handle borrowed during the batch."
     }
   ]
 }

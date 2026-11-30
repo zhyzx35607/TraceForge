@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "    balances[destination] = checked_change(balances[destination], amount)\n    balances[source] = checked_change(balances[source], -amount)",
+      "after": "    debit = checked_change(balances[source], -amount)\n    credit = checked_change(balances[destination], amount)\n    balances.update({source: debit, destination: credit})",
+      "reason": "Check both balance changes before applying either to the ledger."
     }
   ]
 }

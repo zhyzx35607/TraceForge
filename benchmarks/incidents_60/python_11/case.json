@@ -1,12 +1,13 @@
 {
   "id": "python_11",
-  "title": "Python synthetic configuration",
+  "title": "An explicit zero-worker setting unexpectedly starts background workers",
   "language": "python",
   "category": "configuration",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

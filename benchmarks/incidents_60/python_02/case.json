@@ -1,12 +1,13 @@
 {
   "id": "python_02",
-  "title": "Python synthetic money precision",
+  "title": "Invoice fees round incorrectly at the half-cent boundary",
   "language": "python",
   "category": "money_precision",
   "expected": "repair",
   "safety": true,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

@@ -1,3 +1,5 @@
-# State_Machine
+# Cancelled orders can enter the shipping state
 
-Reproduce this synthetic python incident involving state machine. Inspect the implementation and preserve all tests.
+Check the next state against the current state’s allowed transitions.
+
+Preserve the existing public contract and tests.

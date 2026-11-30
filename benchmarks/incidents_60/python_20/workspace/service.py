@@ -1,2 +1,4 @@
-def calculate(values):
-    return sum(values[:-1])
+from rules import CAPACITY
+
+def pages_for(items):
+    return (items + CAPACITY) // CAPACITY

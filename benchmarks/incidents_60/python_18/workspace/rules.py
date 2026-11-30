@@ -1,0 +1,1 @@
+RECOVERABLE = {"interrupted", "running"}

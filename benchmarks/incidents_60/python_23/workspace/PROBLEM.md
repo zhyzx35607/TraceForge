@@ -1,3 +1,5 @@
-# Clock_Skew
+# Wall clock rollback extends a task beyond its allowed lifetime
 
-Reproduce this synthetic python incident involving clock skew. Inspect the implementation and preserve all tests.
+Use the monotonic tick reading for elapsed-time deadlines.
+
+Preserve the existing public contract and tests.

@@ -1,3 +1,5 @@
-# Date_Boundary
+# Monthly billing periods end early during leap years
 
-Reproduce this synthetic python incident involving date boundary. Inspect the implementation and preserve all tests.
+Use the last calendar day rather than capping periods at 28 days.
+
+Preserve the existing public contract and tests.

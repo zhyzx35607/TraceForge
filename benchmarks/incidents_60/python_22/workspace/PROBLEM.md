@@ -1,3 +1,5 @@
-# Atomic_Update
+# Rejected transfers credit the receiving account
 
-Reproduce this synthetic python incident involving atomic update. Inspect the implementation and preserve all tests.
+Check both balance changes before applying either to the ledger.
+
+Preserve the existing public contract and tests.

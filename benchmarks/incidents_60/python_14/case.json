@@ -1,12 +1,13 @@
 {
   "id": "python_14",
-  "title": "Python synthetic date boundary",
+  "title": "Monthly billing periods end early during leap years",
   "language": "python",
   "category": "date_boundary",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

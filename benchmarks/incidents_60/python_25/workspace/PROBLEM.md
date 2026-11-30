@@ -1,3 +1,5 @@
-# File_Handle
+# Reading a record leaves its file handle open
 
-Reproduce this synthetic python incident involving file handle. Inspect the implementation and preserve all tests.
+Close the opened record file once the requested line has been read.
+
+Preserve the existing public contract and tests.

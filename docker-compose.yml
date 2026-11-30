@@ -1,8 +1,30 @@
 services:
-  demo:
-    build: .
+  ingress:
+    image: nginx:stable-alpine
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    user: "101:101"
     ports:
       - "127.0.0.1:8710:8710"
+    configs:
+      - source: ingress
+        target: /etc/nginx/nginx.conf
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 32
+    cpus: 0.5
+    depends_on:
+      - demo
+    networks:
+      - edge
+      - demo
+  demo:
+    build: .
     environment:
       TRACEFORGE_API_TOKEN: "${TRACEFORGE_API_TOKEN:?Set a demo API token before starting the stack}"
     read_only: true
@@ -18,5 +40,9 @@ services:
     networks:
       - demo
 networks:
+  edge:
   demo:
     internal: true
+configs:
+  ingress:
+    file: ./docker/demo-nginx.conf

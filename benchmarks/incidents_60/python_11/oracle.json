@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "config.get(\"workers\") or DEFAULT_WORKERS",
+      "after": "config.get(\"workers\", DEFAULT_WORKERS)",
+      "reason": "Apply the default only when the worker count is absent."
     }
   ]
 }

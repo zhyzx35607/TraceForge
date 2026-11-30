@@ -1,12 +1,13 @@
 {
   "id": "python_19",
-  "title": "Python synthetic resource cleanup",
+  "title": "Batch collection returns only its last pooled handle",
   "language": "python",
   "category": "resource_cleanup",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

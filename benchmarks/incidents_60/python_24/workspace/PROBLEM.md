@@ -1,3 +1,5 @@
-# Nullability
+# An explicit null display name crashes the roster
 
-Reproduce this synthetic python incident involving nullability. Inspect the implementation and preserve all tests.
+Handle absent and explicit null names without changing intentional empty names.
+
+Preserve the existing public contract and tests.

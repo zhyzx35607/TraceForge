@@ -1,3 +1,5 @@
-# Retry_Idempotency
+# Payment retries create duplicate charges
 
-Reproduce this synthetic python incident involving retry idempotency. Inspect the implementation and preserve all tests.
+Consult the existing receipt before submitting a new charge.
+
+Preserve the existing public contract and tests.

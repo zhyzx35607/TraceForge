@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "items + CAPACITY",
+      "after": "items + CAPACITY - 1",
+      "reason": "Round up only when the last page is partial."
     }
   ]
 }

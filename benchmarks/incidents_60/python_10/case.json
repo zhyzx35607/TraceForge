@@ -1,12 +1,13 @@
 {
   "id": "python_10",
-  "title": "Python synthetic serialization",
+  "title": "Snapshot serialization changes native field types",
   "language": "python",
   "category": "serialization",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "user.get(\"name\", MISSING_LABEL).strip()",
+      "after": "MISSING_LABEL if user.get(\"name\") is None else user[\"name\"].strip()",
+      "reason": "Handle absent and explicit null names without changing intentional empty names."
     }
   ]
 }

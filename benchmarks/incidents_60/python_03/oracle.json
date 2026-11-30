@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": ".fromisoformat(timestamp).date()",
+      "after": ".fromisoformat(timestamp).astimezone(LOCAL).date()",
+      "reason": "Assign an order to its business timezone before picking the date."
     }
   ]
 }

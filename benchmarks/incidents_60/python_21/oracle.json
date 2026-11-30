@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "if len(body) < size:",
+      "after": "if len(frame) < FRAME_HEADER_SIZE or len(body) != size:",
+      "reason": "Reject short headers and require the body to match the declared frame size exactly."
     }
   ]
 }

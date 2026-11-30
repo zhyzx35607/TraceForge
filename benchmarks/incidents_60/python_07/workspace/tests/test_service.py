@@ -1,5 +1,11 @@
 import unittest
-from service import calculate
-class CalculationTests(unittest.TestCase):
-    def test_values(self): self.assertEqual(calculate([2, 3]), 5)
-    def test_empty(self): self.assertEqual(calculate([]), 0)
+import service
+
+
+class IncidentTests(unittest.TestCase):
+    def test_regression(self):
+        self.assertFalse(service.can_order(True))
+
+    def test_preserved_behavior(self):
+        self.assertTrue(service.can_order(20))
+        self.assertFalse(service.can_order(21))

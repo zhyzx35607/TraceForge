@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "    handle = store.open()\n    return handle.readline()",
+      "after": "    with store.open() as handle:\n        return handle.readline()",
+      "reason": "Close the opened record file once the requested line has been read."
     }
   ]
 }

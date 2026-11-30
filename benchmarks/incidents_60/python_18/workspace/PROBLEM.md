@@ -1,3 +1,5 @@
-# State_Recovery
+# Interrupted jobs are never picked up after a restart
 
-Reproduce this synthetic python incident involving state recovery. Inspect the implementation and preserve all tests.
+Requeue every recoverable checkpoint state while preserving terminal states.
+
+Preserve the existing public contract and tests.

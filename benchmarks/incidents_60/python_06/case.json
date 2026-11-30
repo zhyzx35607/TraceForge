@@ -1,12 +1,13 @@
 {
   "id": "python_06",
-  "title": "Python synthetic resource lifecycle",
+  "title": "Decoder retains a lease when an input record is corrupt",
   "language": "python",
   "category": "resource_lifecycle",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

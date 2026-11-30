@@ -1,3 +1,5 @@
-# Resource_Bounds
+# Preview exhausts the source instead of respecting its item budget
 
-Reproduce this synthetic python incident involving resource bounds. Inspect the implementation and preserve all tests.
+Bound reads from the source as well as the number of returned rows.
+
+Preserve the existing public contract and tests.

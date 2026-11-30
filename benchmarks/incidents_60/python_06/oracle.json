@@ -2,9 +2,9 @@
   "patches": [
     {
       "path": "service.py",
-      "before": "def calculate(values):\n    return sum(values[:-1])\n",
-      "after": "def calculate(values):\n    return sum(values)\n",
-      "reason": "Correctly implement the preserved public contract."
+      "before": "    if record == BAD_RECORD:\n        raise ValueError(\"invalid record\")\n    lease.release()\n    return record.upper()",
+      "after": "    try:\n        if record == BAD_RECORD:\n            raise ValueError(\"invalid record\")\n        return record.upper()\n    finally:\n        lease.release()",
+      "reason": "Release the lease both when decoding returns and when it raises."
     }
   ]
 }

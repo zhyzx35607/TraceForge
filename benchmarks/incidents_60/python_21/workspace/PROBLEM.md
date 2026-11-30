@@ -1,3 +1,5 @@
-# Protocol_Validation
+# Framed event decoder accepts trailing bytes as message payload
 
-Reproduce this synthetic python incident involving protocol validation. Inspect the implementation and preserve all tests.
+Reject short headers and require the body to match the declared frame size exactly.
+
+Preserve the existing public contract and tests.

@@ -1,3 +1,5 @@
-# Serialization
+# Snapshot serialization changes native field types
 
-Reproduce this synthetic python incident involving serialization. Inspect the implementation and preserve all tests.
+Encode field values without converting them to strings first.
+
+Preserve the existing public contract and tests.

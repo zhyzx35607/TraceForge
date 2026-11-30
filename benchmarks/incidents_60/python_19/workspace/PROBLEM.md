@@ -1,3 +1,5 @@
-# Resource_Cleanup
+# Batch collection returns only its last pooled handle
 
-Reproduce this synthetic python incident involving resource cleanup. Inspect the implementation and preserve all tests.
+Return each handle borrowed during the batch.
+
+Preserve the existing public contract and tests.

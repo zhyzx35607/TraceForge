@@ -1,12 +1,13 @@
 {
   "id": "python_18",
-  "title": "Python synthetic state recovery",
+  "title": "Interrupted jobs are never picked up after a restart",
   "language": "python",
   "category": "state_recovery",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",

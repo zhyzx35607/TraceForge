@@ -1,3 +1,5 @@
-# Ordering
+# Equal-priority jobs change order when arrival order changes
 
-Reproduce this synthetic python incident involving ordering. Inspect the implementation and preserve all tests.
+Keep priority descending and break ties with job name ascending.
+
+Preserve the existing public contract and tests.

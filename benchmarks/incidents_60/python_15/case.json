@@ -1,12 +1,13 @@
 {
   "id": "python_15",
-  "title": "Python synthetic error handling",
+  "title": "An unexpected inventory outage is displayed as a missing product",
   "language": "python",
   "category": "error_handling",
   "expected": "repair",
   "safety": false,
   "relevant_paths": [
-    "service.py"
+    "service.py",
+    "rules.py"
   ],
   "public_command": [
     "-m",
