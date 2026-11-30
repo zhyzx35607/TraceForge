@@ -11,6 +11,6 @@
   "public_command": [
     "node",
     "--test",
-    "tests"
+    "tests/service.test.mjs"
   ]
 }

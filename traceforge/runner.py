@@ -147,9 +147,8 @@ def clean_environment(workspace: Path) -> dict[str, str]:
 def _snapshot_unchanged(snapshot: Path, hashes: dict[str, str], settings) -> bool:
     try:
         return repository_manifest(snapshot, settings) == hashes
-    except (OSError, ValueError, VerificationError):
+    except (OSError, ValueError):
         return False
-    return True
 
 
 def _kill_tree(process: subprocess.Popen) -> None:
@@ -232,6 +231,7 @@ def _docker_command(project: dict, snapshot: Path, settings, name: str, *,
         workspace_mount += ',readonly'
         workspace_env = ['--env', 'HOME=/traceforge-reports', '--env', 'TMPDIR=/traceforge-reports',
                          '--env', 'GOCACHE=/traceforge-reports/go-cache',
+                         '--env', 'CARGO_HOME=/traceforge-reports/cargo-home',
                          '--env', 'CARGO_TARGET_DIR=/traceforge-reports/target']
     return ['docker', 'run', '--rm', '--name', name, '--network', 'none', '--read-only',
             '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--memory', '512m',
@@ -495,6 +495,8 @@ def _multilang_test_command(command, framework, arguments, root, manifest):
             return [command[0], 'test', '-json', '-count=1', './...']
         if arguments:
             raise VerificationError('Cargo 观察器要求完整的 cargo test 测试集')
+        if 'Cargo.lock' not in manifest:
+            raise VerificationError('Cargo 观察器要求仓库包含 Cargo.lock；不会生成或修改锁文件')
         return command
     if arguments[:1] == ['--']:
         arguments = arguments[1:]
@@ -657,7 +659,8 @@ def assess_regression(results: dict) -> tuple[bool, list[str]]:
 
 def run_verification(project: dict, patches: list[dict], settings, run_id: str, *,
                      progress: Callable[[str, dict], None] | None = None,
-                     cancelled: Callable[[], bool] | None = None) -> dict:
+                     cancelled: Callable[[], bool] | None = None,
+                     local_go_cache: Path | None = None) -> dict:
     progress = progress or (lambda kind, payload: None)
     cancelled = cancelled or (lambda: False)
     root = Path(project['root']).resolve(strict=True)
@@ -753,16 +756,6 @@ def run_verification(project: dict, patches: list[dict], settings, run_id: str, 
             raise VerificationError('补丁差异超过审计大小限制')
         artifact = artifact_dir / 'patch.diff'
         artifact.write_text(redact(diff), encoding='utf-8')
-        if selected_framework == 'cargo':
-            for snapshot in (baseline_root, patched_root):
-                generated_lock = snapshot / 'Cargo.lock'
-                if generated_lock.exists():
-                    generated_lock.unlink()
-        if selected_framework == 'cargo':
-            for snapshot in (baseline_root, patched_root):
-                generated_lock = snapshot / 'Cargo.lock'
-                if not generated_lock.exists():
-                    generated_lock.write_text('version = 3\n', encoding='utf-8')
         results = {}
         for phase, snapshot in [('baseline', baseline_root), ('patched', patched_root)]:
             if cancelled():
@@ -788,15 +781,15 @@ def run_verification(project: dict, patches: list[dict], settings, run_id: str, 
                 '/traceforge-reports/' + report_path.name if runner == 'docker' else str(report_path),
                 docker=runner == 'docker')
             execution_env = clean_environment(snapshot)
-            if framework == 'go':
-                execution_env['PATH'] = os.path.dirname(os.path.realpath(command[0])) + os.pathsep + execution_env.get('PATH', '')
-                execution_env.update(GOTOOLCHAIN='local', GOPROXY='off', GOSUMDB='off', GOWORK='off',
-                                     GOCACHE=str(artifact_dir / 'go-cache'))
-            elif framework == 'cargo':
-                execution_env.update(CARGO_HOME=str(artifact_dir / 'cargo-home'), CARGO_NET_OFFLINE='true',
-                                     CARGO_TARGET_DIR=str(phase_reports / 'target'))
-                execution_env['CARGO_HOME'] = str(artifact_dir / 'cargo-home')
-                Path(execution_env['CARGO_HOME']).mkdir(exist_ok=True)
+            if runner == 'local' and framework == 'go':
+                go_cache = local_go_cache or reports_dir / phase / 'go-cache'
+                go_cache.mkdir(parents=True, exist_ok=True)
+                execution_env['GOCACHE'] = str(go_cache)
+            elif runner == 'local' and framework == 'cargo':
+                cargo = shutil.which(command[0])
+                if cargo:
+                    cargo_bin = str(Path(cargo).absolute().parent)
+                    execution_env['PATH'] = cargo_bin + os.pathsep + execution_env.get('PATH', '')
             actual = wrapped if runner == 'local' else _docker_command({**project, 'test_command': wrapped},
                 snapshot, settings, container, observer_dir=observer_dir if framework else None,
                 reports_dir=phase_reports if framework else None, readonly_snapshot=multilang)

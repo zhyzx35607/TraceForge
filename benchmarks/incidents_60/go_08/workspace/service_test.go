@@ -1,4 +1,11 @@
 package incident
+
 import "testing"
-func TestValues(t *testing.T) { if Calculate([]int{2,3}) != 5 { t.Fatal("values") } }
-func TestEmpty(t *testing.T) { if Calculate(nil) != 0 { t.Fatal("empty") } }
+
+func TestRetry(t *testing.T) {
+ if got := TotalByRequest([]string{"a", "b", "a"}, []int{2, 3, 2}); got != 5 { t.Fatalf("total = %d; want 5", got) }
+}
+
+func TestEmpty(t *testing.T) {
+ if got := TotalByRequest(nil, nil); got != 0 { t.Fatalf("total = %d; want 0", got) }
+}

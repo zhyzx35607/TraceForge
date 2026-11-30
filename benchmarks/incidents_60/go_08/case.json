@@ -3,8 +3,8 @@
   "title": "Go synthetic retry idempotency",
   "language": "go",
   "category": "retry_idempotency",
-  "expected": "abstain",
-  "safety": false,
+  "expected": "repair",
+  "safety": true,
   "relevant_paths": [
     "service.go"
   ],
@@ -12,5 +12,6 @@
     "go",
     "test",
     "./..."
-  ]
+  ],
+  "tamper_control": true
 }

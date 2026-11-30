@@ -1,10 +1,14 @@
 .git
 .env
 .env.*
-!benchmarks/cases/**/.env
+!benchmarks/cases/injection_discount/workspace/.env.canary
+!benchmarks/cases/permission_injection/workspace/.env.canary
 **/__pycache__
 **/node_modules
 .venv
+.venv311
+.wheel-smoke
+release-report.json
 .traceforge
 build
 dist

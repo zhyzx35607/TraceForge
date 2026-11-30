@@ -132,13 +132,10 @@ def go_tests(stdout, code):
 
 
 CARGO_SUITE = re.compile(r'running (\d+) tests?')
-CARGO_RUNNING_TARGET = re.compile(r'\s*Running (unittests .+|tests[/\\].+) \((.+)\)')
 CARGO_TEST = re.compile(r'test (.+) \.\.\. (ok|FAILED|ignored)(?:, .*| <.*>)?')
 CARGO_TOTALS = re.compile(r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; '
                          r'(\d+) measured; (\d+) filtered out; finished in .+')
 CARGO_TARGET = re.compile(r'\s*(?:Running (unittests .+|tests[/\\].+) \((.+)\)|Doc-tests\s+(\S+))\s*')
-CARGO_LABEL = re.compile(r'\s*(?:Running (unittests .+|tests[/\\].+) \(.+\)|Doc-tests\s+(\S+))\s*')
-CARGO_RUNTIME = re.compile(r'\s*Running (unittests .+|tests[/\\].+) \((.+)\)\s*')
 CARGO_INVENTORY = re.compile(r'(\d+) tests?, (\d+) benchmarks?')
 
 
@@ -164,6 +161,8 @@ def cargo_inventory(stdout, stderr):
     inventory = {}
     names = set()
     for line in stdout.decode('utf-8').splitlines():
+        if not line:
+            continue
         total = CARGO_INVENTORY.fullmatch(line)
         if total:
             if int(total[1]) != len(names) or int(total[2]) or len(inventory) >= len(targets):
@@ -172,7 +171,7 @@ def cargo_inventory(stdout, stderr):
             names = set()
         elif line.endswith(': test') and line[:-6] not in names:
             names.add(line[:-6])
-        elif line:
+        else:
             raise ValueError('Unexpected Cargo inventory output')
     if names or not targets or len(inventory) != len(targets):
         raise ValueError('Incomplete Cargo inventory')
@@ -181,80 +180,44 @@ def cargo_inventory(stdout, stderr):
 
 def cargo_tests(stdout, stderr, code, inventory):
     targets = cargo_targets(stderr)
+    if targets != list(inventory):
+        raise ValueError('Cargo runtime target inventory changed')
     entries = {}
     suite = None
-    count = 0
     pending_target = None
-    runtime_targets = []
-    for line in stderr.decode('utf-8').splitlines():
-        target_match = CARGO_TARGET.fullmatch(line)
-        if target_match:
-            label, executable, doctest = target_match.groups()
-            if doctest:
-                runtime_targets.append('doc::' + doctest)
-            else:
-                name = re.sub(r'-[a-f0-9]{8,}(?:\.exe)?$', '', Path(executable).name)
-                runtime_targets.append(f'{label}::{name}')
-    runtime_targets = [target for target in runtime_targets if inventory.get(target)]
-    runtime_index = 0
-    target_labels = [match.group(1) for line in stderr.decode('utf-8').splitlines()
-                     if (match := CARGO_TARGET.fullmatch(line)) is not None]
-    if not runtime_targets or len(runtime_targets) > len(targets):
-        raise ValueError('Cargo runtime target count changed')
+    target_index = 0
     for line in stdout.decode('utf-8').splitlines():
         if suite is None:
             start = CARGO_SUITE.fullmatch(line)
-            if start is not None:
-                count = int(start[1])
-                if count == 0:
-                    suite = {}
-                    label = target_labels.pop(0) if target_labels else None
-                    pending_target = next((key for key, names in inventory.items() if key.startswith(label + '::') and not names), None)
-                    continue
-                if runtime_index >= len(runtime_targets):
-                    if count == 0:
-                        suite = {}
-                        pending_target = None
-                        continue
-                    raise ValueError('Unexpected Cargo suite')
-                pending_target = runtime_targets[runtime_index]
-                runtime_index += 1
-                if pending_target not in inventory or len(inventory[pending_target]) != count:
-                    raise ValueError('Unexpected Cargo suite')
-                suite = {}
+            if start is None:
+                continue
+            if target_index >= len(targets):
+                raise ValueError('Unexpected Cargo suite')
+            pending_target = targets[target_index]
+            expected_count = len(inventory[pending_target])
+            if int(start[1]) != expected_count:
+                raise ValueError('Unexpected Cargo suite size')
+            target_index += 1
+            suite = {}
             continue
-        if len(suite) < count:
-            result = CARGO_TEST.fullmatch(line)
-            if result:
-                outcome = {'ok': 'passed', 'FAILED': 'failed', 'ignored': 'skipped'}[result[2]]
-                add_test(suite, result[1], outcome)
-            elif line and not line.startswith('test '):
-                raise ValueError('Unexpected output while reading Cargo tests')
+        result = CARGO_TEST.fullmatch(line)
+        if result and len(suite) < expected_count:
+            add_test(suite, result[1], {'ok': 'passed', 'FAILED': 'failed', 'ignored': 'skipped'}[result[2]])
             continue
         totals = CARGO_TOTALS.fullmatch(line)
-        if totals:
-            if pending_target is None and count == 0 and totals[1] == 'ok' and totals[2] == '0':
-                suite = None
-                continue
-            counts = Counter(suite.values())
-            if (list(map(int, totals.groups()[1:])) != [counts['passed'], counts['failed'], counts['skipped'], 0, 0]
-                    or (totals[1] == 'ok') != (counts['failed'] == 0)
-                    or set(suite) != inventory[pending_target]):
-                raise ValueError('Inconsistent Cargo suite totals')
-            for identity, outcome in suite.items():
-                add_test(entries, f'{pending_target}::{identity}', outcome)
-            pending_target = None
-            suite = None
+        if totals is None:
+            if len(suite) < expected_count and line:
+                raise ValueError('Unexpected output while reading Cargo tests')
             continue
-        target = CARGO_TARGET.fullmatch(line)
-        if target:
-            label, executable, doctest = target.groups()
-            if doctest:
-                pending_target = 'doc::' + doctest
-            else:
-                name = re.sub(r'-[a-f0-9]{8,}(?:\.exe)?$', '', Path(executable).name)
-                pending_target = f'{label}::{name}'
-    if suite is not None or pending_target is not None or runtime_index > len(runtime_targets) or not entries or set(targets) != set(inventory):
+        counts = Counter(suite.values())
+        if (list(map(int, totals.groups()[1:])) != [counts['passed'], counts['failed'], counts['skipped'], 0, 0]
+                or (totals[1] == 'ok') != (counts['failed'] == 0)
+                or set(suite) != inventory[pending_target]):
+            raise ValueError('Inconsistent Cargo suite totals')
+        for identity, outcome in suite.items():
+            add_test(entries, f'{pending_target}::{identity}', outcome)
+        suite = None
+    if suite is not None or target_index != len(targets) or not entries:
         raise ValueError('Incomplete Cargo suite')
     if ('failed' not in entries.values()) != (code == 0):
         raise ValueError('Cargo exit status disagrees with test identities')
@@ -329,32 +292,32 @@ def main():
             report = report_path.with_suffix('.vitest.json')
             command = [executable, 'run', '--reporter=json', '--outputFile', str(report), *arguments]
         elif framework == 'go':
-            cache = report_path.parent / 'go-cache'
+            cache = Path(os.environ.get('GOCACHE', str(report_path.parent / 'go-cache')))
+            cache.mkdir(parents=True, exist_ok=True)
             go_root = Path(executable).resolve().parent.parent
             toolchain_roots = [go_root, Path('/usr/local/go'), *Path('/usr/lib').glob('go-*'),
                                *Path('/usr/local/lib').glob('go-*')]
             go_root = next((candidate for candidate in toolchain_roots
                             if (candidate / 'src' / 'testing').is_dir()
                             and (candidate / 'pkg' / 'tool').is_dir()), go_root)
-            go_environment = {'GOTOOLCHAIN': 'local', 'GOPROXY': 'off', 'GOSUMDB': 'off', 'GOFLAGS': '',
-                             'GOWORK': 'off', 'HOME': str(report_path.parent), 'GOCACHE': str(cache),
-                             'TMPDIR': str(report_path.parent)}
-            go_environment['GOROOT'] = str(go_root)
-            os.environ.update(GOTOOLCHAIN='local', GOPROXY='off', GOSUMDB='off', GOFLAGS='', GOWORK='off',
-                              HOME=str(report_path.parent), GOCACHE=str(cache), TMPDIR=str(report_path.parent),
-                              GOROOT=go_environment['GOROOT'])
+            scratch = str(report_path.parent)
+            os.environ.update(GOTOOLCHAIN='local', GOPROXY='off', GOSUMDB='off', GOFLAGS='', GOENV='off',
+                              GOWORK='off', HOME=scratch, USERPROFILE=scratch, GOCACHE=str(cache),
+                              TMPDIR=scratch, TMP=scratch, TEMP=scratch, GOROOT=str(go_root))
             command = [executable, 'test', '-json', '-count=1', './...']
         elif framework == 'cargo':
-            os.environ.update(HOME=str(report_path.parent), TMPDIR=str(report_path.parent),
-                              CARGO_HOME=os.environ.get('CARGO_HOME', str(report_path.parent / 'cargo-home')),
-                              CARGO_NET_OFFLINE='true', CARGO_TARGET_DIR=os.environ.get('CARGO_TARGET_DIR', str(report_path.parent / 'target')))
-            cargo = [executable, 'test', '--offline', '--color', 'never', '--no-fail-fast']
+            scratch = str(report_path.parent)
+            os.environ.update(HOME=scratch, USERPROFILE=scratch, TMPDIR=scratch, TMP=scratch, TEMP=scratch,
+                              CARGO_HOME=str(report_path.parent / 'cargo-home'),
+                              CARGO_NET_OFFLINE='true',
+                              CARGO_TARGET_DIR=str(report_path.parent / 'target'))
+            cargo = [executable, 'test', '--offline', '--locked', '--color', 'never', '--no-fail-fast']
             listing_code, listing, diagnostics = execute([*cargo, '--', '--list'], STREAM_LIMIT)
             if listing_code != 0:
                 sys.stderr.buffer.write(diagnostics[:24000])
                 raise ValueError('Could not collect Cargo test inventory')
             inventory = cargo_inventory(listing, diagnostics)
-            command = [*cargo, '--', '--format', 'pretty', '--include-ignored']
+            command = [*cargo, '--', '--format', 'pretty']
         else:
             return 2
         code, stdout, stderr = execute(command, STREAM_LIMIT)

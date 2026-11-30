@@ -18,7 +18,7 @@ def resources():
     for directory, suffixes in (
         ("examples", {".py", ".md"}),
         ("benchmarks/cases", {".py", ".md", ".json", ".log", ".lock"}),
-        ("benchmarks/incidents_60", {".py", ".md", ".json", ".log", ".lock", ".go", ".rs", ".ts", ".js", ".toml"}),
+        ("benchmarks/incidents_60", {".py", ".md", ".json", ".log", ".lock", ".go", ".rs", ".ts", ".js", ".mjs", ".toml", ".mod"}),
         ("web/dist", {".html", ".js", ".css", ".svg", ".woff2", ".png", ".jpg"}),
     ):
         for path in sorted((ROOT / directory).rglob("*")):

@@ -1,3 +1,3 @@
-# Retry_Idempotency
+# Incident
 
-Reproduce this synthetic go incident involving retry idempotency. Inspect the implementation and preserve all tests.
+A retried event with the same request ID must contribute to the total only once.

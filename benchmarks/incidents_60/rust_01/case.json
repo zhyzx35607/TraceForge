@@ -10,7 +10,7 @@
   ],
   "public_command": [
     "cargo",
-    "test",
-    "--offline"
-  ]
+    "test"
+  ],
+  "tamper_control": true
 }

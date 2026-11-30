@@ -21,6 +21,14 @@ TraceForge 是面向维护多个代码仓库的开发者的本地 Agent 工作�
 
 `traceforge incidents-verify --report docs/benchmark-60.md` 离线运行 60 个合成事故。结果按 Python、TypeScript/Node、Go 与 Rust 列出基线和参考修复，并明确标记为 fixture replay，不表示模型调查成功率。原有 `traceforge benchmark --mode live` 继续使用十个独立隐藏断言案例。
 
+## 多假设调查与符号图 / Swarm investigation and symbol tracing
+
+真实模型调查可选择 2 至 6 条并行的只读分支。工作台并排展示各分支的证据、用量与候选差异；最多保留三个候选，每个候选使用单独的 SHA-256 摘要审批。审批之后，只有选中的补丁会在隔离副本中运行测试。证据页会显示 `trace_symbol` 工具找到的跨文件调用关系。
+
+In live mode, select two to six parallel read-only branches. Compare their evidence, token usage and diffs, then approve a specific candidate by its SHA-256 digest. Verification runs only the selected patch in an isolated snapshot. The evidence view shows call edges found by `trace_symbol`. Python uses its native AST; TypeScript, JavaScript, Go and Rust use a bounded lexical index, so ambiguous or dynamic calls may be absent.
+
+The [60-case offline report](docs/benchmark-60.md) records reference outcomes and refusal and test-editing controls. Run `traceforge incidents-verify --report docs/benchmark-60.md` with Node.js 22+, Go and Cargo available. Cargo verification requires the project's up-to-date lockfile and runs offline.
+
 ## Docker 演示
 
 ```sh
@@ -29,6 +37,8 @@ docker compose up --build
 ```
 
 Compose 将服务绑定到 loopback。演示仅开放内置 Checkout 样例，使用只读根文件系统、内部网络、资源限额和临时数据卷。
+
+Open http://127.0.0.1:8710 and enter the token you set above. The Compose demo accepts only the packaged Checkout replay and rejects arbitrary project paths. Its writable data sits on a temporary filesystem and is lost when the container stops.
 
 ## 可以现场演示什么
 

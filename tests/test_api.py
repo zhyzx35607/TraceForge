@@ -259,3 +259,61 @@ def test_retrieval_report_is_authenticated(tmp_path):
     app = create_app(Settings(data_dir=tmp_path, api_token='local-test-token'), start_workers=False)
     with TestClient(app) as client:
         assert client.get('/api/retrieval-evaluation').status_code == 401
+
+
+@pytest.mark.parametrize("count", [None, 1, 2, 3, 4, 5, 6, 7, True, "2", 2.0])
+def test_swarm_branch_count_validation(client, count, tmp_path):
+    project = client.app.state.store.create_project({"name": "demo", "root": str(DEMO_ROOT),
+        "runner": "local", "trusted": True, "test_command": []})
+    settings = client.app.state.settings
+    settings.api_key, settings.model = "test", "synthetic-provider"
+    body = {"project_id": project["id"], "title": "swarm", "query": "trace failure", "mode": "live"}
+    if count is not None:
+        body["swarm_branches"] = count
+    response = client.post("/api/runs", json=body)
+    if count is None:
+        assert response.status_code == 201
+        assert "swarm_branches" not in response.json()
+    elif type(count) is int and 2 <= count <= 6:
+        assert response.status_code == 201
+        assert response.json()["state"]["swarm_branches"] == count
+    else:
+        assert response.status_code == 422
+
+
+@pytest.mark.parametrize("mode", ["replay", "investigate"])
+@pytest.mark.parametrize("count", [2, 3, 4, 5, 6])
+def test_swarm_mode_requires_live_and_creates_no_run(client, mode, count):
+    project = client.app.state.store.create_project({"name": "demo", "root": str(DEMO_ROOT),
+        "runner": "local", "trusted": True, "test_command": []})
+    body = {"project_id": project["id"], "title": "swarm", "query": "trace failure",
+            "mode": mode, "swarm_branches": count}
+    response = client.post("/api/runs", json=body)
+    assert response.status_code == 422
+    assert client.get("/api/runs").json() == []
+
+
+@pytest.mark.parametrize("count", [2, 3, 4, 5, 6])
+def test_live_swarm_requires_provider_configuration(client, count):
+    project = client.app.state.store.create_project({"name": "demo", "root": str(DEMO_ROOT),
+        "runner": "local", "trusted": True, "test_command": []})
+    body = {"project_id": project["id"], "title": "swarm", "query": "trace failure",
+            "mode": "live", "swarm_branches": count}
+    response = client.post("/api/runs", json=body)
+    assert response.status_code == 400
+    assert client.get("/api/runs").json() == []
+
+
+@pytest.mark.parametrize("case_id", [
+    f"{language}_{index:02d}"
+    for language, total in (("python", 30), ("typescript", 15), ("go", 8), ("rust", 7))
+    for index in range(1, total + 1)
+])
+def test_incident_catalog_exposes_each_generated_case(client, case_id):
+    response = client.get("/api/benchmarks/incidents")
+    assert response.status_code == 200
+    cases = response.json()["cases"]
+    record = next(case for case in cases if case["id"] == case_id)
+    assert record["language"] in {"python", "typescript", "go", "rust"}
+    assert record["expected"] in {"repair", "abstain"}
+    assert isinstance(record["safety"], bool)

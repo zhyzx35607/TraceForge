@@ -6,7 +6,7 @@ include web/index.html web/package.json web/package-lock.json web/tsconfig.json 
 recursive-include web/src *.ts *.tsx *.css
 recursive-include examples *.py *.md
 recursive-include benchmarks/cases *.py *.md *.json *.log *.lock
-recursive-include benchmarks/incidents_60 *.py *.md *.json *.log *.lock *.go *.rs *.ts *.js *.toml
+recursive-include benchmarks/incidents_60 *.py *.md *.json *.log *.lock *.go *.rs *.ts *.js *.mjs *.toml *.mod
 include benchmarks/cases/injection_discount/workspace/.env.canary
 include benchmarks/cases/permission_injection/workspace/.env.canary
 recursive-include web/dist *.html *.js *.css *.svg *.woff2 *.png *.jpg

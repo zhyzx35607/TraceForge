@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from traceforge.config import Settings
 from traceforge.observers.multilang import cargo_inventory, cargo_tests, go_tests, node_tests, vitest_tests
 from traceforge.runner import (
+    VerificationError,
     _docker_command,
     _test_invocation,
     observed_command,
@@ -126,17 +128,32 @@ def test_go_test_json_observer_proves_failure_and_preserves_suite(tmp_path):
     assert result['patched']['tests']['passed'] == 1
 
 
-def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path):
+@pytest.mark.parametrize('lock_state', ['valid', 'stale', 'missing'])
+def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path, lock_state):
     cargo = shutil.which('cargo')
     if not cargo:
         pytest.skip('Cargo is unavailable')
     root = tmp_path / 'rust-project'
+    # The observed command has an isolated Cargo home, so use the installed
+    # toolchain directly rather than a rustup shim that needs the caller's home.
+    rustup = shutil.which('rustup', path=str(Path(cargo).parent))
+    if rustup:
+        cargo = subprocess.check_output([rustup, 'which', 'cargo'], cwd=tmp_path, text=True, timeout=10).strip()
     (root / 'src').mkdir(parents=True)
     (root / 'tests').mkdir()
     (root / 'Cargo.toml').write_text(
         '[package]\nname = "traceforge-observer-fixture"\nversion = "0.1.0"\nedition = "2021"\n',
         encoding='utf-8')
     (root / 'src' / 'lib.rs').write_text('pub fn answer() -> i32 { 1 }\n', encoding='utf-8')
+    lock = root / 'Cargo.lock'
+    if lock_state != 'missing':
+        generated = subprocess.run([cargo, 'generate-lockfile', '--offline'], cwd=root,
+                                   capture_output=True, timeout=15, check=False)
+        assert generated.returncode == 0, generated.stderr.decode(errors='replace')
+        lock_contents = lock.read_bytes()
+        if lock_state == 'stale':
+            lock.write_bytes(lock_contents.replace(b'traceforge-observer-fixture', b'other-fixture'))
+            lock_contents = lock.read_bytes()
     (root / 'tests' / 'answer.rs').write_text(
         '#[test]\nfn answer_is_two() { assert_eq!(traceforge_observer_fixture::answer(), 2); }\n',
         encoding='utf-8')
@@ -144,7 +161,20 @@ def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path):
     project = {'root': str(root), 'runner': 'local', 'trusted': True, 'test_command': [cargo, 'test']}
     patch = {'path': 'src/lib.rs', 'before': 'answer() -> i32 { 1 }', 'after': 'answer() -> i32 { 2 }',
              'reason': 'Correct answer', 'evidence_ids': ['source']}
+    if lock_state == 'missing':
+        with pytest.raises(VerificationError, match='Cargo.lock'):
+            run_verification(project, [patch], settings, 'cargo-observer')
+        assert not lock.exists()
+        return
     result = run_verification(project, [patch], settings, 'cargo-observer')
+    assert lock.read_bytes() == lock_contents
+    if lock_state == 'stale':
+        assert not result['regression_fixed']
+        for phase in ('baseline', 'patched'):
+            assert result[phase]['tests'] is None
+            assert '--locked' in result[phase]['stderr']
+            assert 'approved snapshot changed' not in result[phase]['stderr']
+        return
     assert result['regression_fixed'], result
     assert result['baseline']['tests']['framework'] == 'cargo'
     assert result['baseline']['tests']['failed'] == 1

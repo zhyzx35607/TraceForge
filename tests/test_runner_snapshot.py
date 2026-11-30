@@ -23,6 +23,20 @@ def snapshot_repo(tmp_path):
     return root, settings, project, patch
 
 
+def test_multilang_snapshot_ignores_compiler_outputs_but_checks_lockfile(tmp_path):
+    root = tmp_path / 'repo'
+    root.mkdir()
+    (root / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
+    settings = Settings(data_dir=tmp_path / 'state', allowed_roots=[root])
+    expected = repository_manifest(root, settings)
+    (root / 'Cargo.lock').write_text('version = 4\n', encoding='utf-8')
+    assert repository_manifest(root, settings) != expected
+    (root / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
+    (root / 'target' / 'debug').mkdir(parents=True)
+    (root / 'target' / 'debug' / 'build-cache').write_bytes(b'compiler output')
+    assert repository_manifest(root, settings) == expected
+
+
 @pytest.mark.parametrize('style', ['unittest-options', 'unittest-positionals', 'unittest-file',
                                   'pytest-directory', 'pytest-node'])
 def test_absolute_source_targets_run_only_snapshot_after_source_changes(snapshot_repo, style):

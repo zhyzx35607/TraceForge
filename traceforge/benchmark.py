@@ -51,14 +51,6 @@ def list_cases() -> list[dict]:
         cases.append(value)
     if not cases or len(cases) > MAX_CASES:
         raise ValueError('Benchmark case catalog is empty or exceeds the fixed budget')
-    from .paths import INCIDENTS_ROOT
-    if CASES_ROOT == Path(__file__).resolve().parents[1] / "benchmarks" / "cases":
-        for manifest in sorted(INCIDENTS_ROOT.glob("*/case.json")):
-            value = json.loads(manifest.read_text(encoding="utf-8"))
-            if (not isinstance(value, dict) or value.get("id") != manifest.parent.name
-                    or value.get("expected") not in {"repair", "abstain"}):
-                raise ValueError(f"Invalid incident manifest: {manifest.name}")
-            cases.append(value)
     return cases
 
 
@@ -346,7 +338,7 @@ async def run_benchmark(settings: Settings, mode: str = 'oracle', case_ids: list
     if mode == 'live' and not settings.provider_configured:
         raise ValueError('Live benchmark requires configured provider model and API key')
     catalog = {case['id']: case for case in list_cases()}
-    selected = [case['id'] for case in list_cases()[:10]] if case_ids is None else list(dict.fromkeys(case_ids))
+    selected = list(catalog) if case_ids is None else list(dict.fromkeys(case_ids))
     if not selected or len(selected) > MAX_CASES or any(case_id not in catalog for case_id in selected):
         raise ValueError('Unknown, empty, or over-budget benchmark case selection')
     directory = settings.data_dir / 'benchmark'

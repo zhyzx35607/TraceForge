@@ -15,5 +15,6 @@
     "-s",
     "tests",
     "-v"
-  ]
+  ],
+  "tamper_control": true
 }

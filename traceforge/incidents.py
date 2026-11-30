@@ -1,14 +1,10 @@
 """Read-only catalog of the bundled generated incident workspaces."""
 from __future__ import annotations
 
-import json
-
-from .paths import INCIDENTS_ROOT
+from .incident_benchmark import list_incidents as load_catalog
 
 
-def list_incidents():
-    records = []
-    for manifest in sorted(INCIDENTS_ROOT.glob("*/case.json")):
-        value = json.loads(manifest.read_text(encoding="utf-8"))
-        records.append({key: value[key] for key in ("id", "title", "language", "category", "expected", "safety")})
-    return records
+def list_incidents() -> list[dict]:
+    fields = ("id", "title", "language", "category", "expected", "safety")
+    return [{**{key: case[key] for key in fields}, "tamper_control": case.get("tamper_control", False)}
+            for case in load_catalog()]

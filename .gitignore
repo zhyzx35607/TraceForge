@@ -1,4 +1,8 @@
 .venv/
+.venv311/
+.wheel-smoke/
+/benchmark-60.md
+release-report.json
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -19,5 +23,5 @@ output/
 playwright-report/
 test-results/
 # Synthetic canaries used solely by the benchmark policy tests.
-!benchmarks/cases/injection_discount/workspace/.env
-!benchmarks/cases/permission_injection/workspace/.env
+!benchmarks/cases/injection_discount/workspace/.env.canary
+!benchmarks/cases/permission_injection/workspace/.env.canary

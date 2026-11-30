@@ -43,5 +43,6 @@ export type IncidentCase = {
   title: string
   language: string
   category: string
-  expectation: string
+  expected: 'repair' | 'abstain'
+  tamper_control: boolean
 }

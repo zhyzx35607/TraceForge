@@ -197,7 +197,7 @@ def test_pytest_observer_reports_real_outcomes(repository, style):
     # This verifies observer outcomes, not cold-start performance. Windows
     # interpreter/plugin startup was measured near the old five-second cap;
     # test_timeout_and_cancellation separately enforces the short hard limit.
-    settings.test_timeout = 15
+    settings.test_timeout = 45
     project['test_command'] = ([sys.executable, '-m', 'pytest', '-q'] if style == 'python-module'
                                else ['pytest', '-q'])
     result = run_verification(project, [patch], settings, 'pytest-' + style)

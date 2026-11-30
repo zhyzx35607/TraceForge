@@ -10,7 +10,6 @@
   ],
   "public_command": [
     "cargo",
-    "test",
-    "--offline"
+    "test"
   ]
 }

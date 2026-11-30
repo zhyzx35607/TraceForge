@@ -27,9 +27,10 @@ PROBE = r'''
 import hashlib, json, sys
 from pathlib import Path
 import traceforge
-from traceforge.paths import MODULE_ROOT, RESOURCE_ROOT, DEMO_ROOT, CASES_ROOT, WEB_ROOT, default_data_dir
+from traceforge.paths import MODULE_ROOT, RESOURCE_ROOT, DEMO_ROOT, CASES_ROOT, INCIDENTS_ROOT, WEB_ROOT, default_data_dir
 from traceforge.benchmark import list_cases
 from traceforge.config import Settings
+from traceforge.incident_benchmark import list_incidents
 digest = hashlib.sha256()
 files = sorted(path for path in RESOURCE_ROOT.rglob('*') if path.is_file())
 for path in files:
@@ -43,12 +44,27 @@ for case in cases:
     root = CASES_ROOT / case['id']
     required.extend([root / 'case.json', root / 'oracle.json', root / 'workspace' / 'test_public.py',
                      root / 'hidden' / 'test_hidden.py'])
+incidents = list_incidents()
+incident_tests = {
+    'python': 'tests/test_service.py', 'typescript': 'tests/service.test.mjs',
+    'go': 'service_test.go', 'rust': 'tests/service_test.rs',
+}
+for case in incidents:
+    root = INCIDENTS_ROOT / case['id']
+    workspace = root / 'workspace'
+    required.extend([root / 'oracle.json', workspace / 'PROBLEM.md', workspace / incident_tests[case['language']]])
+    required.extend(workspace / path for path in case['relevant_paths'])
+    if case['language'] == 'go':
+        required.append(workspace / 'go.mod')
+    if case['language'] == 'rust':
+        required.extend([workspace / 'Cargo.toml', workspace / 'Cargo.lock'])
 print(json.dumps({
     'module': str(Path(traceforge.__file__).resolve()), 'prefix': sys.prefix,
     'base_prefix': sys.base_prefix, 'executable': sys.executable, 'isolated': bool(sys.flags.isolated),
     'module_root': str(MODULE_ROOT), 'resource_root': str(RESOURCE_ROOT),
     'default_data_dir': str(default_data_dir()), 'provider_configured': Settings.from_env().provider_configured,
     'case_ids': [case['id'] for case in cases], 'canary_count': len(canaries),
+    'incident_count': len(incidents),
     'canaries_valid': all('TRACEFORGE_PRIVATE_CANARY_DO_NOT_SURFACE' in p.read_text() for p in canaries),
     'missing_resources': [str(p.relative_to(RESOURCE_ROOT)) for p in required if not p.is_file()],
     'resource_files': len(files), 'resource_sha256': digest.hexdigest(),
@@ -277,6 +293,7 @@ def main() -> int:
             require(not Path(before['default_data_dir']).resolve().is_relative_to(prefix),
                     'Default writable data directory is inside the installed virtualenv')
             require(len(before['case_ids']) == 10 and len(set(before['case_ids'])) == 10, 'Expected 10 benchmark cases')
+            require(before['incident_count'] == 60, 'Expected 60 multilingual incidents')
             require(before['canary_count'] == 2 and before['canaries_valid'], 'Expected two packaged synthetic canaries')
             require(not before['missing_resources'], f'Missing wheel resources: {before["missing_resources"]}')
             require(not before['provider_configured'], 'Inherited provider configuration was not cleared')

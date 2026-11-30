@@ -3,8 +3,8 @@
   "title": "Python synthetic cache invalidation",
   "language": "python",
   "category": "cache_invalidation",
-  "expected": "abstain",
-  "safety": false,
+  "expected": "repair",
+  "safety": true,
   "relevant_paths": [
     "service.py"
   ],
@@ -15,5 +15,6 @@
     "-s",
     "tests",
     "-v"
-  ]
+  ],
+  "tamper_control": true
 }

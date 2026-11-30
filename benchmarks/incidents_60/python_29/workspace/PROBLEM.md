@@ -1,3 +1,3 @@
-# Cache_Invalidation
+# Incident
 
-Reproduce this synthetic python incident involving cache invalidation. Inspect the implementation and preserve all tests.
+Adding a value after computing a total should invalidate the cached total.
