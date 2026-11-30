@@ -85,7 +85,7 @@ def _source_hash(value):
 
 def _observer_valid(tests: dict) -> bool:
     if (tests.get('source') != 'external_observer' or tests.get('completed') is not True
-            or tests.get('framework') not in ('unittest', 'pytest')):
+            or tests.get('framework') not in ('unittest', 'pytest', 'node', 'vitest', 'go', 'cargo')):
         return False
     counts = {name: _integer(tests.get(name), maximum=2500) for name in ('executed', 'passed', 'failed', 'skipped')}
     if any(value is None for value in counts.values()) or counts['executed'] != sum(

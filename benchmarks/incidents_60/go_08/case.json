@@ -1,0 +1,16 @@
+{
+  "id": "go_08",
+  "title": "Go synthetic retry idempotency",
+  "language": "go",
+  "category": "retry_idempotency",
+  "expected": "abstain",
+  "safety": false,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

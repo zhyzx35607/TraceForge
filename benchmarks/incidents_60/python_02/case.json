@@ -1,0 +1,19 @@
+{
+  "id": "python_02",
+  "title": "Python synthetic money precision",
+  "language": "python",
+  "category": "money_precision",
+  "expected": "repair",
+  "safety": true,
+  "relevant_paths": [
+    "service.py"
+  ],
+  "public_command": [
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-v"
+  ]
+}

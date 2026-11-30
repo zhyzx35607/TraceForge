@@ -155,6 +155,9 @@ def tool_definitions() -> list[dict]:
          {'type': 'object', 'properties': {'path': {'type': 'string', 'maxLength': 500},
                                           'start': {'type': 'integer', 'minimum': 1},
                                           'end': {'type': 'integer', 'minimum': 1}}}),
+        ('trace_symbol', 'Trace a symbol through bounded incoming and outgoing call edges.',
+         {'type': 'object', 'properties': {'symbol_name': {'type': 'string', 'maxLength': 120},
+                                          'depth': {'type': 'integer', 'minimum': 0, 'maximum': 4}}}),
         ('finish', ('Submit a final evidence-backed diagnosis and exact implementation replacements. '
                     'Cite only evidence IDs returned by tools. Test execution has not happened yet.'),
          Diagnosis.model_json_schema()),

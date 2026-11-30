@@ -1,0 +1,16 @@
+{
+  "id": "typescript_04",
+  "title": "Typescript synthetic path safety",
+  "language": "typescript",
+  "category": "path_safety",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "go_02",
+  "title": "Go synthetic money precision",
+  "language": "go",
+  "category": "money_precision",
+  "expected": "repair",
+  "safety": true,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

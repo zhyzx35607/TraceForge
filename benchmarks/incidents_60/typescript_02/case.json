@@ -1,0 +1,16 @@
+{
+  "id": "typescript_02",
+  "title": "Typescript synthetic money precision",
+  "language": "typescript",
+  "category": "money_precision",
+  "expected": "repair",
+  "safety": true,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "typescript_11",
+  "title": "Typescript synthetic configuration",
+  "language": "typescript",
+  "category": "configuration",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

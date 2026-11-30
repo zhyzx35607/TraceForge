@@ -26,7 +26,7 @@ try {
         $ErrorActionPreference = $buildPreference
     }
     if ($buildExit -ne 0) { throw "release build failed; see $buildLog" }
-    $wheel = Join-Path $taskRoot 'dist\traceforge_agent-0.1.0-py3-none-any.whl'
+    $wheel = Join-Path $taskRoot 'dist\traceforge_agent-1.0.0-py3-none-any.whl'
     if (-not (Test-Path -LiteralPath $wheel)) { throw 'Expected wheel was not produced' }
     $venvRoot = Join-Path $acceptanceRoot 'venv'
     & uv venv $venvRoot

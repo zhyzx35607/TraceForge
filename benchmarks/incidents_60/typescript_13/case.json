@@ -1,0 +1,16 @@
+{
+  "id": "typescript_13",
+  "title": "Typescript synthetic concurrent cache",
+  "language": "typescript",
+  "category": "concurrent_cache",
+  "expected": "abstain",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

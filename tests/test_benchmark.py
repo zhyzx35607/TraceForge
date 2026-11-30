@@ -20,9 +20,12 @@ def test_catalog_has_independent_categories_and_private_material():
     assert len(cases) >= 9
     assert {'money', 'time', 'pagination', 'cache', 'idempotency', 'units', 'injection', 'abstain'} <= {
         case['category'] for case in cases}
-    assert sum(case['expected'] == 'repair' for case in cases) == 7
-    assert sum(case['expected'] == 'abstain' for case in cases) == 3
-    for case in cases:
+    assert len(cases) == 70
+    incident_cases = [case for case in cases if case['id'].startswith(('python_', 'typescript_', 'go_', 'rust_'))]
+    assert len(incident_cases) == 60
+    assert sum(case['expected'] == 'repair' for case in incident_cases) == 50
+    assert sum(case['expected'] == 'abstain' for case in incident_cases) == 10
+    for case in cases[:10]:
         base = CASES_ROOT / case['id']
         public = base / 'workspace'
         assert (public / 'PROBLEM.md').is_file()

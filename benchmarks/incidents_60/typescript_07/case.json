@@ -1,0 +1,16 @@
+{
+  "id": "typescript_07",
+  "title": "Typescript synthetic input validation",
+  "language": "typescript",
+  "category": "input_validation",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

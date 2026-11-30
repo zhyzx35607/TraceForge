@@ -12,6 +12,8 @@ PACKAGE_ROOT = MODULE_ROOT.parent
 RESOURCE_ROOT = MODULE_ROOT / "_assets" if (MODULE_ROOT / "_assets").is_dir() else PACKAGE_ROOT
 DEMO_ROOT = RESOURCE_ROOT / "examples" / "checkout-service"
 CASES_ROOT = RESOURCE_ROOT / "benchmarks" / "cases"
+INCIDENTS_ROOT = RESOURCE_ROOT / "benchmarks" / "incidents_60"
+INCIDENTS_ROOT = RESOURCE_ROOT / "benchmarks" / "incidents_60"
 WEB_ROOT = RESOURCE_ROOT / "web" / "dist"
 
 

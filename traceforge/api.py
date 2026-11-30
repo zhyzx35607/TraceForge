@@ -183,7 +183,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
     def public_run(run: dict) -> dict:
         # Provider continuation items and internal checkpoints stay server-side.
         state = {key: value for key, value in run["state"].items()
-                 if key not in {"agent_messages", "tool_repetitions"}}
+                 if key not in {"agent_messages", "tool_repetitions"} and not key.startswith("swarm_checkpoint_")}
         return {**run, "state": state}
 
     @app.get("/api/health")
@@ -191,7 +191,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         return {"status": "ok", "version": __version__,
                 "provider": {"configured": settings.provider_configured, "model": settings.model,
                              "api_style": settings.api_style},
-                "capabilities": {"docker_available": app.state.docker_available},
+                "capabilities": {"docker_available": app.state.docker_available, "demo_only": settings.demo_only},
                 "allowed_roots": [str(p) for p in settings.allowed_roots]}
 
     @app.get("/api/projects")
@@ -200,6 +200,8 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
 
     @app.post("/api/projects", status_code=201)
     def create_project(data: ProjectCreate):
+        if settings.demo_only:
+            raise HTTPException(403, "此演示仅支持内置合成案例")
         try:
             root = settings.validate_root(data.root)
         except (ValueError, OSError) as exc:
@@ -210,7 +212,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
 
     @app.post("/api/demo", status_code=201)
     def create_demo():
-        project = next((p for p in store.list_projects() if Path(p["root"]) == DEMO_ROOT.resolve()), None)
+        project = None if settings.demo_only else next((p for p in store.list_projects() if Path(p["root"]) == DEMO_ROOT.resolve()), None)
         if project is None:
             project = store.create_project({"name": "Checkout · 数量计算回归", "root": str(DEMO_ROOT.resolve()),
                                             "test_command": [sys.executable, "-m", "unittest", "discover", "-v"],
@@ -226,6 +228,10 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
 
     @app.post("/api/runs", status_code=201)
     def create_run(data: RunCreate, idempotency_key: str | None = Header(None)):
+        if settings.demo_only:
+            raise HTTPException(403, "此演示仅支持内置合成案例")
+        if data.swarm_branches and data.mode != "live":
+            raise HTTPException(422, "多假设调查需要真实模型模式")
         project = store.get_project(data.project_id)
         if not project:
             raise HTTPException(404, "项目不存在")
@@ -235,7 +241,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             raise HTTPException(400, "离线回放只支持内置 Checkout 样例；真实项目请选择检索调查或真实模型")
         if idempotency_key and len(idempotency_key) > 200:
             raise HTTPException(400, "Idempotency-Key 最长 200 字符")
-        return public_run(store.create_run(data.model_dump(), idempotency_key=idempotency_key))
+        return public_run(store.create_run(data.model_dump(exclude_none=True), idempotency_key=idempotency_key))
 
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str):
@@ -327,6 +333,11 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         if path.is_file():
             return {"available": True, **json.loads(path.read_text(encoding="utf-8"))}
         return {"available": False}
+
+    @app.get("/api/benchmarks/incidents")
+    def incident_catalog():
+        from .incidents import list_incidents
+        return {"cases": list_incidents()}
 
     @app.get("/api/benchmarks/latest")
     def benchmark_latest():

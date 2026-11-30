@@ -22,12 +22,13 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from .observers.multilang import FRAMEWORKS as MULTILANG_FRAMEWORKS
 from .retrieval import is_denied_path, redact, safe_path
 
 OUTPUT_LIMIT = 24000
 DIFF_LIMIT = 100000
 REPORT_LIMIT = 500_000
-OBSERVER_LIMITATION = '测试报告来自仓库外观察器；同一 Python 进程内的反射或 monkey-patching 不构成密码学防篡改保证。'
+OBSERVER_LIMITATION = '测试报告由仓库外观察器核验。受测程序与框架共享运行环境，报告不具备密码学证明。'
 IMPLEMENTATION_SUFFIXES = {
     '.py', '.js', '.ts', '.tsx', '.jsx', '.mjs', '.cjs', '.go', '.rs', '.java', '.cs',
     '.c', '.cc', '.cpp', '.h', '.hpp', '.rb', '.php', '.swift', '.kt', '.vue', '.svelte',
@@ -66,7 +67,8 @@ def validate_patch(root: Path, patch: dict) -> Path:
             or name in {'poetry.lock', 'uv.lock', 'requirements.lock', 'cargo.lock', 'go.sum',
                         'conftest.py', 'setup.py', 'sitecustomize.py', 'usercustomize.py', 'pytest.py', 'unittest.py'}
             or any(name.startswith(prefix) for prefix in ('jest.config.', 'vitest.config.',
-                                                          'playwright.config.', 'karma.conf.'))):
+                                                          'playwright.config.', 'karma.conf.', 'vite.config.',
+                                                          'vitest.workspace.', 'vitest.setup.'))):
         raise VerificationError('禁止修改测试、快照断言或锁文件')
     if Path(name).suffix not in IMPLEMENTATION_SUFFIXES:
         raise VerificationError('补丁必须修改支持的实现或配置文件')
@@ -142,6 +144,14 @@ def clean_environment(workspace: Path) -> dict[str, str]:
     return result
 
 
+def _snapshot_unchanged(snapshot: Path, hashes: dict[str, str], settings) -> bool:
+    try:
+        return repository_manifest(snapshot, settings) == hashes
+    except (OSError, ValueError, VerificationError):
+        return False
+    return True
+
+
 def _kill_tree(process: subprocess.Popen) -> None:
     if os.name == 'nt':
         try:
@@ -160,11 +170,11 @@ def _kill_tree(process: subprocess.Popen) -> None:
 
 
 def _execute(command: list[str], workspace: Path, timeout: float,
-             cancelled: Callable[[], bool]) -> dict:
+             cancelled: Callable[[], bool], *, environment: dict[str, str] | None = None) -> dict:
     started = time.monotonic()
     streams: dict[str, bytearray] = {'stdout': bytearray(), 'stderr': bytearray()}
     truncated = {'stdout': False, 'stderr': False}
-    process = subprocess.Popen(command, cwd=workspace, env=clean_environment(workspace), shell=False,
+    process = subprocess.Popen(command, cwd=workspace, env=environment or clean_environment(workspace), shell=False,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                start_new_session=os.name != 'nt',
                                creationflags=(getattr(subprocess, 'CREATE_NO_WINDOW', 0)
@@ -209,19 +219,26 @@ def _execute(command: list[str], workspace: Path, timeout: float,
 
 
 def _docker_command(project: dict, snapshot: Path, settings, name: str, *,
-                    observer_dir: Path | None = None, reports_dir: Path | None = None) -> list[str]:
+                    observer_dir: Path | None = None, reports_dir: Path | None = None,
+                    readonly_snapshot: bool = False) -> list[str]:
     mounts = []
     if observer_dir is not None:
         mounts.extend(['--mount', f'type=bind,source={observer_dir.resolve()},target=/traceforge-observer,readonly'])
     if reports_dir is not None:
         mounts.extend(['--mount', f'type=bind,source={reports_dir.resolve()},target=/traceforge-reports'])
+    workspace_mount = f'type=bind,source={snapshot.resolve()},target=/workspace'
+    workspace_env = ['--env', 'HOME=/workspace/.traceforge-home', '--env', 'TMPDIR=/workspace/.traceforge-home']
+    if readonly_snapshot:
+        workspace_mount += ',readonly'
+        workspace_env = ['--env', 'HOME=/traceforge-reports', '--env', 'TMPDIR=/traceforge-reports',
+                         '--env', 'GOCACHE=/traceforge-reports/go-cache',
+                         '--env', 'CARGO_TARGET_DIR=/traceforge-reports/target']
     return ['docker', 'run', '--rm', '--name', name, '--network', 'none', '--read-only',
             '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--memory', '512m',
             '--memory-swap', '512m', '--cpus', '1', '--pids-limit', '128', '--user', '65534:65534',
-            '--mount', f'type=bind,source={snapshot.resolve()},target=/workspace',
-            *mounts,
-            '--workdir', '/workspace', '--env', 'HOME=/workspace/.traceforge-home',
-            '--env', 'TMPDIR=/workspace/.traceforge-home', '--env', 'PYTHONDONTWRITEBYTECODE=1',
+            '--mount', workspace_mount, *mounts, '--workdir', '/workspace', *workspace_env,
+            '--env', 'PATH=/usr/lib/go-1.22/bin:/usr/local/bin:/usr/bin:/bin',
+            '--env', 'PYTHONDONTWRITEBYTECODE=1',
             '--env', 'PYTHONNOUSERSITE=1', '--env', 'PYTHONUNBUFFERED=1', settings.docker_image,
             *project['test_command']]
 
@@ -240,6 +257,15 @@ def _test_invocation(command: list[str], *, docker: bool = False) -> tuple[str |
             interpreter = str(sibling) if sibling.is_file() else sys.executable
         else:
             interpreter = sys.executable
+    elif executable in {'node', 'node.exe'} and command[1:2] == ['--test']:
+        return 'node', command[0], command[2:]
+    elif executable in {'vitest', 'vitest.exe', 'vitest.cmd', 'vitest.mjs'}:
+        arguments = command[2:] if command[1:2] == ['run'] else command[1:]
+        return 'vitest', command[0], arguments
+    elif executable in {'go', 'go.exe'} and command[1:2] == ['test']:
+        return 'go', command[0], command[2:]
+    elif executable in {'cargo', 'cargo.exe'} and command[1:2] == ['test']:
+        return 'cargo', command[0], command[2:]
     else:
         return None, command[0], command[1:]
     return framework, interpreter, arguments
@@ -451,6 +477,8 @@ def snapshot_test_command(command: list[str], root: Path, manifest: dict[str, st
     framework, _, arguments = _test_invocation(command)
     if framework is None:
         return command
+    if framework in MULTILANG_FRAMEWORKS:
+        return _multilang_test_command(command, framework, arguments, root, manifest)
     prefix = command[:3] if command[1:3] in (['-m', 'unittest'], ['-m', 'pytest']) else command[:1]
     if framework == 'unittest':
         return [*prefix, *_unittest_arguments(arguments, root, manifest)]
@@ -459,10 +487,44 @@ def snapshot_test_command(command: list[str], root: Path, manifest: dict[str, st
     return [*prefix, *(['-c', config] if config else []), *arguments]
 
 
+def _multilang_test_command(command, framework, arguments, root, manifest):
+    if framework in {'go', 'cargo'}:
+        if framework == 'go':
+            if arguments not in (['./...'], ['-json', './...']):
+                raise VerificationError('Go 观察器要求完整的 ./... 测试集')
+            return [command[0], 'test', '-json', '-count=1', './...']
+        if arguments:
+            raise VerificationError('Cargo 观察器要求完整的 cargo test 测试集')
+        return command
+    if arguments[:1] == ['--']:
+        arguments = arguments[1:]
+    normalized = []
+    for argument in arguments:
+        if argument.startswith('-'):
+            raise VerificationError('多语言观察器只接受快照内的相对测试路径')
+        relative = _snapshot_path(argument, root, manifest, absolute=False)
+        candidate = root / relative
+        if framework == 'node' and candidate.is_dir():
+            test_files = [name for name in manifest if name.startswith(relative.rstrip('/') + '/')
+                          and re.search(r'(?:^|/)(?:[^/]+\.(?:test|spec)\.(?:[cm]?js|jsx))$', name)]
+            normalized.extend('./' + name for name in sorted(test_files))
+        else:
+            normalized.append(relative if relative.startswith('./') else './' + relative)
+    if framework == 'node' and not normalized:
+        raise VerificationError('Node 路径中没有受支持的测试文件')
+    prefix = ['--test'] if framework == 'node' else ['run']
+    return [command[0], *prefix, *normalized]
+
+
 def observed_command(command: list[str], observer: str, report: str, *, docker: bool = False) -> tuple[list[str], str | None]:
     framework, interpreter, arguments = _test_invocation(command, docker=docker)
     if framework is None:
         return command, None
+    if framework in MULTILANG_FRAMEWORKS:
+        observer_path = PurePosixPath(observer) if docker else Path(observer)
+        python = 'python' if docker else sys.executable
+        return [python, '-I', '-B', str(observer_path.with_name('multilang.py')),
+                framework, report, interpreter, *arguments], framework
     if framework == 'pytest':
         # An explicit config blocks discovery in snapshot ancestors. rootdir alone
         # does not constrain either config discovery or Python imports.
@@ -499,6 +561,23 @@ def read_observation(report_path: Path, framework: str, result: dict) -> dict | 
     identities = [item['id'] for item in entries]
     if len(set(identities)) != len(identities):
         return None
+    if framework in MULTILANG_FRAMEWORKS:
+        for item in entries:
+            identity = item['id']
+            if not isinstance(identity, str) or '\x00' in identity or redact(identity) != identity:
+                return None
+            if framework == 'node':
+                location, separator, _name = identity.partition('::')
+                match = re.fullmatch(r'(.+):(\d+):(\d+)', location)
+                if not separator or match is None:
+                    return None
+                path = match[1]
+            else:
+                path = identity.split('::', 1)[0]
+            normalized_path = path.replace('\\', '/')
+            if (path.startswith(('/', '\\')) or re.match(r'^[A-Za-z]:', path)
+                    or any(part in {'', '.', '..'} for part in normalized_path.split('/'))):
+                return None
     counts = Counter(item['outcome'] for item in entries)
     if data.get('executed') != len(entries) or any(data.get(name) != counts[name] for name in ('passed', 'failed', 'skipped')):
         return None
@@ -552,7 +631,7 @@ def assess_regression(results: dict) -> tuple[bool, list[str]]:
         limits.append('补丁后测试未通过。')
     before, after = baseline.get('tests'), patched.get('tests')
     if not before or not after:
-        limits.append('无法确认完整的仓库外 unittest/pytest 观察报告；stdout 与退出码不足以确认修复。')
+        limits.append('无法确认完整的仓库外测试观察报告；stdout 与退出码不足以确认修复。')
     else:
         if any(item.get('source') != 'external_observer' or item.get('completed') is not True for item in (before, after)):
             limits.append('缺少完整的仓库外观察报告；stdout 解析只用于展示。')
@@ -606,6 +685,15 @@ def run_verification(project: dict, patches: list[dict], settings, run_id: str, 
         raise VerificationError('审批后仓库文件已改变；请创建新的调查并重新审批')
     import_roots: list[str] = []
     command = snapshot_test_command(command, root, manifest, import_roots=import_roots)
+    selected_framework, _, _ = _test_invocation(command)
+    multilang = selected_framework in MULTILANG_FRAMEWORKS
+    if selected_framework == 'cargo':
+        for patch in patches:
+            source = safe_path(root, patch['path']).read_text(encoding='utf-8')
+            changed = source.replace(patch['before'], patch['after'])
+            if any(re.search(r'#\s*!?\s*\[\s*(?:[\w:]*test\b|cfg(?:_attr)?\s*\()|(?:/[/!]|\*)[^\n]*```',
+                             content) for content in (source, changed)):
+                raise VerificationError('禁止修改内嵌 Rust 测试或文档测试的文件')
     if runner == 'docker':
         if shutil.which('docker') is None:
             raise VerificationError('Docker 不可用；请安装并启动 Docker，或为可信项目显式选择 local runner')
@@ -630,12 +718,18 @@ def run_verification(project: dict, patches: list[dict], settings, run_id: str, 
         reports_dir.mkdir()
         observer_path = observer_dir / 'observer.py'
         observer_path.write_bytes(Path(__file__).with_name('test_observer.py').read_bytes())
+        shutil.copyfile(Path(__file__).with_name('observers') / 'multilang.py', observer_dir / 'multilang.py')
         (observer_dir / 'pytest.ini').write_text('[pytest]\n', encoding='utf-8')
         (observer_dir / 'policy.json').write_text(json.dumps({'source_root': str(root),
                                                            'files': sorted(manifest),
                                                            'import_roots': import_roots,
                                                            'patch_files': [item['path'] for item in patches]}),
                                                 encoding='utf-8')
+        shutil.copyfile(Path(__file__).with_name('observers') / 'node_reporter.mjs', observer_dir / 'node_reporter.mjs')
+        if os.name != 'nt':
+            (observer_dir / 'node_reporter.mjs').chmod(0o444)
+            (observer_dir / 'multilang.py').chmod(0o444)
+            (observer_dir / 'policy.json').chmod(0o444)
         observer_path.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
         if os.name != 'nt':
             observer_dir.chmod(0o755)
@@ -659,35 +753,65 @@ def run_verification(project: dict, patches: list[dict], settings, run_id: str, 
             raise VerificationError('补丁差异超过审计大小限制')
         artifact = artifact_dir / 'patch.diff'
         artifact.write_text(redact(diff), encoding='utf-8')
+        if selected_framework == 'cargo':
+            for snapshot in (baseline_root, patched_root):
+                generated_lock = snapshot / 'Cargo.lock'
+                if generated_lock.exists():
+                    generated_lock.unlink()
+        if selected_framework == 'cargo':
+            for snapshot in (baseline_root, patched_root):
+                generated_lock = snapshot / 'Cargo.lock'
+                if not generated_lock.exists():
+                    generated_lock.write_text('version = 3\n', encoding='utf-8')
         results = {}
         for phase, snapshot in [('baseline', baseline_root), ('patched', patched_root)]:
             if cancelled():
                 raise VerificationCancelled('验证已取消')
             container = 'traceforge-' + uuid.uuid4().hex
-            clean_environment(snapshot)
             if runner == 'docker' and os.name != 'nt':
                 for directory, dirs, files in os.walk(snapshot):
-                    Path(directory).chmod(0o777)
+                    Path(directory).chmod(0o755 if multilang else 0o777)
                     for filename in files:
                         path = Path(directory) / filename
-                        path.chmod(stat.S_IMODE(path.stat().st_mode) | 0o666)
-            report_path = reports_dir / (phase + '.json')
+                        path.chmod(stat.S_IMODE(path.stat().st_mode) | (0o444 if multilang else 0o666))
+            phase_reports = reports_dir
+            expected_hashes = {}
+            if multilang:
+                phase_reports = reports_dir / phase
+                phase_reports.mkdir()
+                if os.name != 'nt':
+                    phase_reports.chmod(0o777)
+                expected_hashes = repository_manifest(snapshot, settings)
+            report_path = phase_reports / (phase + '.json')
             wrapped, framework = observed_command(command,
                 '/traceforge-observer/observer.py' if runner == 'docker' else str(observer_path),
                 '/traceforge-reports/' + report_path.name if runner == 'docker' else str(report_path),
                 docker=runner == 'docker')
+            execution_env = clean_environment(snapshot)
+            if framework == 'go':
+                execution_env['PATH'] = os.path.dirname(os.path.realpath(command[0])) + os.pathsep + execution_env.get('PATH', '')
+                execution_env.update(GOTOOLCHAIN='local', GOPROXY='off', GOSUMDB='off', GOWORK='off',
+                                     GOCACHE=str(artifact_dir / 'go-cache'))
+            elif framework == 'cargo':
+                execution_env.update(CARGO_HOME=str(artifact_dir / 'cargo-home'), CARGO_NET_OFFLINE='true',
+                                     CARGO_TARGET_DIR=str(phase_reports / 'target'))
+                execution_env['CARGO_HOME'] = str(artifact_dir / 'cargo-home')
+                Path(execution_env['CARGO_HOME']).mkdir(exist_ok=True)
             actual = wrapped if runner == 'local' else _docker_command({**project, 'test_command': wrapped},
                 snapshot, settings, container, observer_dir=observer_dir if framework else None,
-                reports_dir=reports_dir if framework else None)
+                reports_dir=phase_reports if framework else None, readonly_snapshot=multilang)
             progress('verification.started', {'phase': phase, 'runner': runner, 'command': command,
                                               'observation': framework or 'unsupported'})
             try:
-                results[phase] = _execute(actual, snapshot, settings.test_timeout, cancelled)
+                results[phase] = _execute(actual, snapshot, settings.test_timeout, cancelled, environment=execution_env)
             finally:
                 if runner == 'docker':
                     subprocess.run(['docker', 'rm', '-f', container], capture_output=True, timeout=10,
                                    check=False, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             results[phase]['tests'] = read_observation(report_path, framework, results[phase]) if framework else None
+            if multilang and not _snapshot_unchanged(snapshot, expected_hashes, settings):
+                results[phase]['tests'] = None
+                results[phase]['stderr'] += '\nTraceForge: approved snapshot changed during tests.'
             results[phase]['output_summary'] = parse_test_counts(results[phase])
             results[phase]['observation_status'] = ('completed' if results[phase]['tests'] else
                                                     'missing_or_invalid' if framework else 'unsupported_command')

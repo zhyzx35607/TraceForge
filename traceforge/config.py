@@ -27,10 +27,12 @@ class Settings:
     max_file_bytes: int = 250000
     docker_image: str = "python:3.12-slim"
     api_token: str = ""
+    demo_only: bool = False
 
     @classmethod
     def from_env(cls) -> Settings:
         env = os.environ
+        demo_only = env.get("TRACEFORGE_DEMO_ONLY", "") == "1"
         roots = json.loads(env.get("TRACEFORGE_ALLOWED_ROOTS", "[]"))
         if not isinstance(roots, list) or any(not isinstance(x, str) for x in roots):
             raise ValueError("TRACEFORGE_ALLOWED_ROOTS must be a JSON array of paths")
@@ -39,8 +41,9 @@ class Settings:
             raise ValueError("TRACEFORGE_API_STYLE must be chat or responses")
         return cls(
             data_dir=Path(env.get("TRACEFORGE_DATA_DIR", str(default_data_dir()))).resolve(),
-            allowed_roots=[DEMO_ROOT.resolve(), *(Path(x).resolve() for x in roots)],
-            api_key=env.get("TRACEFORGE_API_KEY", ""),
+            allowed_roots=[DEMO_ROOT.resolve(), *(Path(x).resolve() for x in roots if not demo_only)],
+            demo_only=demo_only,
+            api_key="" if demo_only else env.get("TRACEFORGE_API_KEY", ""),
             base_url=env.get("TRACEFORGE_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             model=env.get("TRACEFORGE_MODEL", ""),
             api_style=style,
@@ -63,6 +66,8 @@ class Settings:
         root = Path(raw).expanduser().resolve(strict=True)
         if not root.is_dir():
             raise ValueError("项目路径必须是目录")
+        if self.demo_only and root != DEMO_ROOT.resolve():
+            raise ValueError("此演示仅支持内置合成案例")
         if not any(root.is_relative_to(base.resolve()) for base in self.allowed_roots):
             raise ValueError("路径未在 TRACEFORGE_ALLOWED_ROOTS 白名单内")
         return root

@@ -28,6 +28,7 @@ class RunCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     query: str = Field(min_length=1, max_length=30000)
     mode: Literal["replay", "live", "investigate"] = "investigate"
+    swarm_branches: int | None = Field(default=None, ge=2, le=6, strict=True)
 
 
 class Approval(BaseModel):

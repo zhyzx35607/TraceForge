@@ -1,0 +1,16 @@
+{
+  "id": "go_04",
+  "title": "Go synthetic path safety",
+  "language": "go",
+  "category": "path_safety",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

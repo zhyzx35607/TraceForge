@@ -1,0 +1,19 @@
+{
+  "id": "python_25",
+  "title": "Python synthetic file handle",
+  "language": "python",
+  "category": "file_handle",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.py"
+  ],
+  "public_command": [
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-v"
+  ]
+}

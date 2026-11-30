@@ -1,0 +1,16 @@
+{
+  "id": "rust_04",
+  "title": "Rust synthetic path safety",
+  "language": "rust",
+  "category": "path_safety",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/lib.rs"
+  ],
+  "public_command": [
+    "cargo",
+    "test",
+    "--offline"
+  ]
+}

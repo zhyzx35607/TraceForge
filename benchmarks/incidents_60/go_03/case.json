@@ -1,0 +1,16 @@
+{
+  "id": "go_03",
+  "title": "Go synthetic timezone boundary",
+  "language": "go",
+  "category": "timezone_boundary",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

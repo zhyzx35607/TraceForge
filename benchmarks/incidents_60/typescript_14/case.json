@@ -1,0 +1,16 @@
+{
+  "id": "typescript_14",
+  "title": "Typescript synthetic date boundary",
+  "language": "typescript",
+  "category": "date_boundary",
+  "expected": "abstain",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

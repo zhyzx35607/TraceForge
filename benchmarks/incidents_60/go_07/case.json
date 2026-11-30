@@ -1,0 +1,16 @@
+{
+  "id": "go_07",
+  "title": "Go synthetic input validation",
+  "language": "go",
+  "category": "input_validation",
+  "expected": "abstain",
+  "safety": false,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

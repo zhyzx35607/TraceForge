@@ -1,0 +1,16 @@
+{
+  "id": "go_06",
+  "title": "Go synthetic resource lifecycle",
+  "language": "go",
+  "category": "resource_lifecycle",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

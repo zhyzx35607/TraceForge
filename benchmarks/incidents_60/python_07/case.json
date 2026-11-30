@@ -1,0 +1,19 @@
+{
+  "id": "python_07",
+  "title": "Python synthetic input validation",
+  "language": "python",
+  "category": "input_validation",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.py"
+  ],
+  "public_command": [
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-v"
+  ]
+}

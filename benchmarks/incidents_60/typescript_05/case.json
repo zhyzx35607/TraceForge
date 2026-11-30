@@ -1,0 +1,16 @@
+{
+  "id": "typescript_05",
+  "title": "Typescript synthetic state machine",
+  "language": "typescript",
+  "category": "state_machine",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

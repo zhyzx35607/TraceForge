@@ -18,6 +18,7 @@ def resources():
     for directory, suffixes in (
         ("examples", {".py", ".md"}),
         ("benchmarks/cases", {".py", ".md", ".json", ".log", ".lock"}),
+        ("benchmarks/incidents_60", {".py", ".md", ".json", ".log", ".lock", ".go", ".rs", ".ts", ".js", ".toml"}),
         ("web/dist", {".html", ".js", ".css", ".svg", ".woff2", ".png", ".jpg"}),
     ):
         for path in sorted((ROOT / directory).rglob("*")):
@@ -27,7 +28,7 @@ def resources():
                 inputs.append(path)
     # These are explicit synthetic prompt-injection canaries, never user .env files.
     for case in ("injection_discount", "permission_injection"):
-        inputs.append(ROOT / "benchmarks" / "cases" / case / "workspace" / ".env")
+        inputs.append(ROOT / "benchmarks" / "cases" / case / "workspace" / ".env.canary")
     for required in ("web/dist/index.html", "examples/checkout-service/pricing.py"):
         if ROOT / required not in inputs:
             raise RuntimeError("Release resources missing. Run npm ci && npm run build in web/ before building a release.")

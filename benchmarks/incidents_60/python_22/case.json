@@ -1,0 +1,19 @@
+{
+  "id": "python_22",
+  "title": "Python synthetic atomic update",
+  "language": "python",
+  "category": "atomic_update",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.py"
+  ],
+  "public_command": [
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-v"
+  ]
+}

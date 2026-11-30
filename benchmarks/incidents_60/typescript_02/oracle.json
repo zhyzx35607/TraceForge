@@ -1,0 +1,10 @@
+{
+  "patches": [
+    {
+      "path": "src/service.ts",
+      "before": "export function calculate(values: number[]): number { return values.slice(0, -1).reduce((total, value) => total + value, 0); }\n",
+      "after": "export function calculate(values: number[]): number { return values.reduce((total, value) => total + value, 0); }\n",
+      "reason": "Correctly implement the preserved public contract."
+    }
+  ]
+}

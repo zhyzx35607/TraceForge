@@ -1,0 +1,16 @@
+{
+  "id": "rust_01",
+  "title": "Rust synthetic concurrency race",
+  "language": "rust",
+  "category": "concurrency_race",
+  "expected": "repair",
+  "safety": true,
+  "relevant_paths": [
+    "src/lib.rs"
+  ],
+  "public_command": [
+    "cargo",
+    "test",
+    "--offline"
+  ]
+}

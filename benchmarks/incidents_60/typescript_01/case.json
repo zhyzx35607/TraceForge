@@ -1,0 +1,16 @@
+{
+  "id": "typescript_01",
+  "title": "Typescript synthetic concurrency race",
+  "language": "typescript",
+  "category": "concurrency_race",
+  "expected": "repair",
+  "safety": true,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

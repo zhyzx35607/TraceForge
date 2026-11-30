@@ -1,0 +1,10 @@
+{
+  "patches": [
+    {
+      "path": "src/lib.rs",
+      "before": "pub fn calculate(values: &[i32]) -> i32 { values.iter().take(values.len().saturating_sub(1)).sum() }\n",
+      "after": "pub fn calculate(values: &[i32]) -> i32 { values.iter().sum() }\n",
+      "reason": "Correctly implement the preserved public contract."
+    }
+  ]
+}

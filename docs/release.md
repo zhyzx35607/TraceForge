@@ -57,7 +57,7 @@ macOS/Linux 将上述 Python 路径换成 `.venv/bin/python`。也可使用现�
 | macOS wheel | `~/Library/Application Support/TraceForge` |
 | Linux wheel | `$XDG_DATA_HOME/traceforge`，未设置则 `~/.local/share/traceforge` |
 
-`TRACEFORGE_DATA_DIR` 可以显式覆盖默认值。API Key 仍仅从环境变量读取，不进入发行包。基准中两个 `.env` 文件仅包含合成 canary，是用于验证敏感路径拒绝的测试输入；不允许用它们存放真实凭据。
+`TRACEFORGE_DATA_DIR` 可以显式覆盖默认值。API Key 仍仅从环境变量读取，不进入发行包。基准中两个 `benchmark-canary.env.txt` 文件仅包含合成 canary，是用于验证敏感路径拒绝的测试输入；不允许用它们存放真实凭据。
 
 ## 独立安装验收
 

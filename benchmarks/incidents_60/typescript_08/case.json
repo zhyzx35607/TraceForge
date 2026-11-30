@@ -1,0 +1,16 @@
+{
+  "id": "typescript_08",
+  "title": "Typescript synthetic retry idempotency",
+  "language": "typescript",
+  "category": "retry_idempotency",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

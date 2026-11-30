@@ -1,0 +1,19 @@
+{
+  "id": "python_03",
+  "title": "Python synthetic timezone boundary",
+  "language": "python",
+  "category": "timezone_boundary",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.py"
+  ],
+  "public_command": [
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-v"
+  ]
+}

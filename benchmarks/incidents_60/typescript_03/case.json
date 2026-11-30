@@ -1,0 +1,16 @@
+{
+  "id": "typescript_03",
+  "title": "Typescript synthetic timezone boundary",
+  "language": "typescript",
+  "category": "timezone_boundary",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

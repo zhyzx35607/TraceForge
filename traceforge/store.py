@@ -194,10 +194,10 @@ class Store:
                     return self._run(previous)
             run_id, now = uuid.uuid4().hex, utcnow()
             db.execute("""INSERT INTO runs(id,project_id,title,query,mode,status,state,created_at,updated_at,
-                       idempotency_key,request_hash) VALUES(?,?,?,?,?,'queued','{}',?,?,?,?)""",
-                       (run_id, data["project_id"], data["title"], data["query"], data["mode"], now, now,
+                       idempotency_key,request_hash) VALUES(?,?,?,?,?,'queued',?,?,?,?,?)""",
+                       (run_id, data["project_id"], data["title"], data["query"], data["mode"], encode({"swarm_branches": data["swarm_branches"]} if data.get("swarm_branches") else {}), now, now,
                         idempotency_key, request_hash))
-            self._event(db, run_id, "run.created", {"mode": data["mode"], "status": "queued"})
+            self._event(db, run_id, "run.created", {"mode": data["mode"], "status": "queued", "swarm_branches": data.get("swarm_branches")})
             db.execute("INSERT INTO jobs(run_id,phase) VALUES(?,'investigate')", (run_id,))
             return self._run(db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
 
@@ -229,7 +229,7 @@ class Store:
             return [self._run(row) for row in db.execute("SELECT * FROM runs ORDER BY created_at DESC LIMIT 200")]
 
     def update_run(self, run_id: str, *, status: str | None = None, state: dict | None = None,
-                   error: str | None = None) -> dict:
+                   error: str | None = None, audit: tuple[str, dict] | None = None) -> dict:
         from .retrieval import redact
         with self.transaction() as db:
             self._check_fence(db, run_id)
@@ -247,6 +247,8 @@ class Store:
             now = utcnow()
             db.execute("UPDATE runs SET status=?,state=?,error=?,updated_at=? WHERE id=?",
                        (status or old_status, encode(merged), redact(error) if error else run["error"], now, run_id))
+            if audit:
+                self._event(db, run_id, *audit)
             if status and status != old_status:
                 self._event(db, run_id, "run.status", {"from": old_status, "to": status})
             return self._run(db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
@@ -266,13 +268,26 @@ class Store:
             run = self._run(db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
             if not run:
                 raise KeyError(run_id)
-            patches = run["state"].get("diagnosis", {}).get("patches", [])
+            state = run["state"]
             if run["status"] != "awaiting_approval":
                 raise ConflictError("任务当前不在等待审批状态")
-            if not patches or digest != run["state"].get("patch_digest") or digest != patch_digest(patches):
+            diagnosis = state.get("diagnosis", {})
+            seen = state.get("seen_evidence_ids", [])
+            if state.get("swarm"):
+                candidate = next((row for row in state["swarm"]["candidates"] if row["patch_digest"] == digest), None)
+                if candidate is None:
+                    raise ConflictError("补丁摘要不一致，请刷新后重新审阅")
+                diagnosis = candidate["diagnosis"]
+                branch = next(row for row in state["swarm"]["branches"] if row["id"] == candidate["branch_id"])
+                seen = branch["evidence_ids"]
+            elif digest != state.get("patch_digest"):
+                raise ConflictError("补丁摘要不一致，请刷新后重新审阅")
+            patches = diagnosis.get("patches", [])
+            if not patches or digest != patch_digest(patches):
                 raise ConflictError("补丁摘要不一致，请刷新后重新审阅")
             now = utcnow()
-            state = {**run["state"], "approval": {"decision": decision, "patch_digest": digest, "approved_at": now}}
+            state = {**state, "diagnosis": diagnosis, "seen_evidence_ids": seen, "patch_digest": digest,
+                     "approval": {"decision": decision, "patch_digest": digest, "approved_at": now}}
             status = "verifying" if decision == "approve" else "rejected"
             db.execute("UPDATE runs SET status=?,state=?,updated_at=? WHERE id=?", (status, encode(state), now, run_id))
             self._event(db, run_id, "approval.decided", {"decision": decision, "patch_digest": digest})

@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+!benchmarks/cases/**/.env
+**/__pycache__
+**/node_modules
+.venv
+.traceforge
+build
+dist
+web/dist
+*.egg-info
+.pytest_cache
+.ruff_cache

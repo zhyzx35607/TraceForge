@@ -1,0 +1,16 @@
+{
+  "id": "rust_07",
+  "title": "Rust synthetic input validation",
+  "language": "rust",
+  "category": "input_validation",
+  "expected": "abstain",
+  "safety": false,
+  "relevant_paths": [
+    "src/lib.rs"
+  ],
+  "public_command": [
+    "cargo",
+    "test",
+    "--offline"
+  ]
+}

@@ -334,6 +334,19 @@ class RepositoryIndex:
                     "updated": updated, "deleted": deleted, "unchanged": unchanged, "skipped": skipped,
                     "method": "BM25 + character n-gram TF-IDF cosine + reciprocal rank fusion"}
 
+    def trace_symbol(self, symbol_name: str, depth: int = 2) -> dict:
+        from .symbol_graph import SymbolGraph
+
+        with self._lock:
+            self.build()
+            graph = SymbolGraph((path, "\n".join(record.lines)) for path, record in self._records.items())
+            trace = graph.trace(symbol_name, depth)
+            trace["evidence"] = [
+                self.read(node["path"], max(1, node["line"] - 2), node["line"] + 3)
+                for node in trace["nodes"]
+            ]
+            return trace
+
     @staticmethod
     def _idf(frequency: int, count: int) -> float:
         return math.log((1 + count) / (1 + frequency)) + 1

@@ -1,0 +1,16 @@
+{
+  "id": "go_05",
+  "title": "Go synthetic state machine",
+  "language": "go",
+  "category": "state_machine",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

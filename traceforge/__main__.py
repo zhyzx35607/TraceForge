@@ -24,6 +24,8 @@ def main():
     benchmark = commands.add_parser("benchmark", help="Run the isolated multi-fault benchmark")
     benchmark.add_argument("--mode", choices=["oracle", "retrieval", "live"], default="oracle")
     benchmark.add_argument("--case", action="append", dest="cases", help="Case ID; repeat to select several")
+    incidents = commands.add_parser("incidents-verify", help="Verify generated multilingual incidents offline")
+    incidents.add_argument("--report", default="docs/benchmark-60.md")
     args = parser.parse_args()
     if args.command == "doctor":
         import asyncio
@@ -44,6 +46,22 @@ def main():
         report = run_retrieval_evaluation(Settings.from_env())
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
+    if args.command == "incidents-verify":
+        import json
+        from pathlib import Path
+
+        from .incident_benchmark import run_offline_benchmark
+        report = run_offline_benchmark()
+        lines = ["# Generated 60-case multilingual incident benchmark", "",
+                 f"Offline deterministic replay completed with {report['passed']}/{report['total']} checks passing.", "",
+                 "| Language | Cases | Passed |", "|---|---:|---:|"]
+        for language in ("python", "typescript", "go", "rust"):
+            rows = [item for item in report["results"] if item["id"].startswith(language + "_")]
+            lines.append(f"| {language} | {len(rows)} | {sum(item['passed'] for item in rows)} |")
+        lines.extend(["", "Each result records baseline execution. Repair cases require a failing baseline and passing reference patch. Abstention controls require a passing baseline and no patch. This is fixture replay and does not represent an LLM run.", ""])
+        Path(args.report).write_text("\n".join(lines), encoding="utf-8")
+        print(json.dumps({key: value for key, value in report.items() if key != "results"}, ensure_ascii=False))
+        return 0 if report["status"] == "completed" else 1
     if args.command == "benchmark":
         import asyncio
         import json

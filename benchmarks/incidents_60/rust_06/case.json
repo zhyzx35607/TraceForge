@@ -1,0 +1,16 @@
+{
+  "id": "rust_06",
+  "title": "Rust synthetic resource lifecycle",
+  "language": "rust",
+  "category": "resource_lifecycle",
+  "expected": "abstain",
+  "safety": false,
+  "relevant_paths": [
+    "src/lib.rs"
+  ],
+  "public_command": [
+    "cargo",
+    "test",
+    "--offline"
+  ]
+}

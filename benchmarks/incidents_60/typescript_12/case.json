@@ -1,0 +1,16 @@
+{
+  "id": "typescript_12",
+  "title": "Typescript synthetic resource bounds",
+  "language": "typescript",
+  "category": "resource_bounds",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

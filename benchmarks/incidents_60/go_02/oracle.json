@@ -1,0 +1,10 @@
+{
+  "patches": [
+    {
+      "path": "service.go",
+      "before": "package incident\nfunc Calculate(values []int) int { total := 0; for _, value := range values[:max(0,len(values)-1)] { total += value }; return total }\n",
+      "after": "package incident\nfunc Calculate(values []int) int { total := 0; for _, value := range values { total += value }; return total }\n",
+      "reason": "Correctly implement the preserved public contract."
+    }
+  ]
+}

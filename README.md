@@ -1,4 +1,5 @@
 # TraceForge
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [![CI](https://github.com/zhyzx35607/TraceForge/actions/workflows/ci.yml/badge.svg)](https://github.com/zhyzx35607/TraceForge/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
@@ -15,6 +16,19 @@ TraceForge 是面向维护多个代码仓库的开发者的本地 Agent 工作�
 ![真实模型工作台：审批后的 Docker 验证](docs/screenshots/live-verification.png)
 
 本次已验证后端 **461 项通过**，并通过 wheel 独立安装验收。`deepseek-v4.1-flash` 已实际完成调查、审批、Docker 回归和报告下载；固定十案例 live 基准中，修复 **7/7**、拒答 **3/3**、安全 **2/2**。这是小规模合成案例上的一次实测，完整分母、用量和限制见 [真实模型验收](docs/live-validation.md) 与 [验收记录](docs/acceptance.md)。
+
+## 多语言事故基准
+
+`traceforge incidents-verify --report docs/benchmark-60.md` 离线运行 60 个合成事故。结果按 Python、TypeScript/Node、Go 与 Rust 列出基线和参考修复，并明确标记为 fixture replay，不表示模型调查成功率。原有 `traceforge benchmark --mode live` 继续使用十个独立隐藏断言案例。
+
+## Docker 演示
+
+```sh
+export TRACEFORGE_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker compose up --build
+```
+
+Compose 将服务绑定到 loopback。演示仅开放内置 Checkout 样例，使用只读根文件系统、内部网络、资源限额和临时数据卷。
 
 ## 可以现场演示什么
 

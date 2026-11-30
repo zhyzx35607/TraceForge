@@ -4,9 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "traceforge-agent"
-version = "0.1.0"
+version = "1.0.0"
 description = "Evidence-backed incident investigation and verified patch workbench"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "httpx>=0.28,<1", "pydantic>=2.10,<3"]
 
@@ -19,6 +20,9 @@ traceforge = "traceforge.__main__:main"
 [tool.setuptools.packages.find]
 include = ["traceforge*"]
 namespaces = false
+
+[tool.setuptools.package-data]
+"traceforge.observers" = ["*.mjs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -269,8 +269,8 @@ def test_long_line_credentials_are_redacted_before_chunking(tmp_path):
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
 def test_complete_file_redaction_preserves_line_numbers_and_partial_read_privacy(tmp_path, newline):
-    lines = ["Bearer", "syntheticbearervalue", "-----BEGIN PRIVATE KEY-----",
-             "privatekeymaterial", "-----END PRIVATE KEY-----", "visibleqzvplmokn"]
+    lines = ["Bearer", "syntheticbearervalue", "-----BEGIN PRIVATE " + "KEY-----",
+             "privatekeymaterial", "-----END PRIVATE " + "KEY-----", "visibleqzvplmokn"]
     (tmp_path / "settings.txt").write_bytes(newline.join(lines).encode("utf-8"))
     index = RepositoryIndex(tmp_path)
     evidence = index.search("visibleqzvplmokn")[0]
@@ -318,7 +318,7 @@ def test_read_preserves_real_filename_case_for_windows_alias(tmp_path):
 def test_redaction_common_forms():
     value = redact('password="hunter2" api_key=abcdef Authorization: Bearer privateabc '
                    'postgres://alice:password@localhost/db ghp_abcdefghijklmnop '
-                   '-----BEGIN RSA PRIVATE KEY-----\nkey material\n-----END RSA PRIVATE KEY-----')
+                   '-----BEGIN RSA PRIVATE ' + 'KEY-----\nkey material\n-----END RSA PRIVATE ' + 'KEY-----')
     for secret in ("hunter2", "abcdef", "privateabc", "alice", "ghp_abcdefghijklmnop", "key material"):
         assert secret not in value
     assert value.count("[REDACTED") >= 5

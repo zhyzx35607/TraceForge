@@ -1,0 +1,16 @@
+{
+  "id": "rust_03",
+  "title": "Rust synthetic timezone boundary",
+  "language": "rust",
+  "category": "timezone_boundary",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/lib.rs"
+  ],
+  "public_command": [
+    "cargo",
+    "test",
+    "--offline"
+  ]
+}

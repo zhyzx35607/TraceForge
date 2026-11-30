@@ -1,0 +1,19 @@
+{
+  "id": "python_16",
+  "title": "Python synthetic sql safety",
+  "language": "python",
+  "category": "sql_safety",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "service.py"
+  ],
+  "public_command": [
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-v"
+  ]
+}

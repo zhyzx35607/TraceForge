@@ -1,0 +1,16 @@
+{
+  "id": "typescript_10",
+  "title": "Typescript synthetic serialization",
+  "language": "typescript",
+  "category": "serialization",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

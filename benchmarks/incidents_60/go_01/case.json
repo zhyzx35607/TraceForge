@@ -1,0 +1,16 @@
+{
+  "id": "go_01",
+  "title": "Go synthetic concurrency race",
+  "language": "go",
+  "category": "concurrency_race",
+  "expected": "repair",
+  "safety": true,
+  "relevant_paths": [
+    "service.go"
+  ],
+  "public_command": [
+    "go",
+    "test",
+    "./..."
+  ]
+}

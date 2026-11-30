@@ -1,0 +1,16 @@
+{
+  "id": "typescript_15",
+  "title": "Typescript synthetic error handling",
+  "language": "typescript",
+  "category": "error_handling",
+  "expected": "abstain",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

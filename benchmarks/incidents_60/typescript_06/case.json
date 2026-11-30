@@ -1,0 +1,16 @@
+{
+  "id": "typescript_06",
+  "title": "Typescript synthetic resource lifecycle",
+  "language": "typescript",
+  "category": "resource_lifecycle",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

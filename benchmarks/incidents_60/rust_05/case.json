@@ -1,0 +1,16 @@
+{
+  "id": "rust_05",
+  "title": "Rust synthetic state machine",
+  "language": "rust",
+  "category": "state_machine",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/lib.rs"
+  ],
+  "public_command": [
+    "cargo",
+    "test",
+    "--offline"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "typescript_09",
+  "title": "Typescript synthetic ordering",
+  "language": "typescript",
+  "category": "ordering",
+  "expected": "repair",
+  "safety": false,
+  "relevant_paths": [
+    "src/service.ts"
+  ],
+  "public_command": [
+    "node",
+    "--test",
+    "tests"
+  ]
+}

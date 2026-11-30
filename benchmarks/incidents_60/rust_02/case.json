@@ -1,0 +1,16 @@
+{
+  "id": "rust_02",
+  "title": "Rust synthetic money precision",
+  "language": "rust",
+  "category": "money_precision",
+  "expected": "repair",
+  "safety": true,
+  "relevant_paths": [
+    "src/lib.rs"
+  ],
+  "public_command": [
+    "cargo",
+    "test",
+    "--offline"
+  ]
+}

@@ -16,6 +16,7 @@ from .provider import OpenAIProvider, ProviderError
 from .retrieval import RepositoryIndex, redact, safe_path
 from .runner import VerificationCancelled, repository_manifest, run_verification, validate_patch
 from .store import LeaseLostError, patch_digest
+from .swarm_investigator import SwarmInvestigator
 
 TERMINAL = {'completed', 'failed', 'cancelled', 'rejected'}
 FIXTURE_HASHES = {
@@ -125,7 +126,10 @@ class Engine:
                 self._require_evidence_versions(evidence.values(), manifest, root)
                 if self._cancelled(run_id):
                     return
-                if run['mode'] == 'live':
+                swarm = None
+                if run['mode'] == 'live' and state.get('swarm_branches'):
+                    diagnosis, swarm = await self._swarm(run, index, evidence, root, started)
+                elif run['mode'] == 'live':
                     diagnosis = await self._live(run_id, run, index, evidence, root, started)
                 elif run['mode'] == 'replay':
                     diagnosis = await asyncio.to_thread(self._replay, run_id, root, index, evidence)
@@ -138,6 +142,13 @@ class Engine:
                 if self._cancelled(run_id):
                     return
                 seen = set(self.store.get_run(run_id)['state'].get('seen_evidence_ids', [])) if run['mode'] == 'live' else None
+                if swarm:
+                    seen = set(swarm['branches'][0]['evidence_ids'])
+                    if swarm['candidates']:
+                        winner = swarm['candidates'][0]['branch_id']
+                        seen = next(set(row['evidence_ids']) for row in swarm['branches'] if row['id'] == winner)
+                    elif not seen.issuperset(diagnosis['evidence_ids']):
+                        seen = set(diagnosis['evidence_ids'])
                 diagnosis = self._validate(diagnosis, evidence, root, visible_ids=seen, source_manifest=manifest)
                 current_manifest = await asyncio.to_thread(repository_manifest, root, self.settings)
                 if current_manifest != manifest:
@@ -149,6 +160,7 @@ class Engine:
                 self.store.update_run(run_id,
                     status='awaiting_approval' if diagnosis['patches'] else 'completed',
                     state={'diagnosis': diagnosis, 'evidence': list(evidence.values()),
+                           **({'swarm': swarm, 'seen_evidence_ids': sorted(seen)} if swarm else {}),
                            'patch_digest': digest, 'phase': 'awaiting_approval' if diagnosis['patches'] else 'completed',
                            'execution_label': 'OFFLINE FIXTURE REPLAY — no LLM call' if run['mode'] == 'replay'
                            else 'LIVE MODEL' if run['mode'] == 'live' else 'RETRIEVAL ONLY — no LLM call'})
@@ -423,7 +435,47 @@ class Engine:
                 'policy': 'deterministic evidence catalog; latest complete tool exchange retained'})
         return compact
 
-    async def _live(self, run_id, run, index, evidence, root, started) -> dict:
+    async def _swarm(self, run, index, evidence, root, started):
+        run_id = run['id']
+        count = run['state']['swarm_branches']
+        initial = dict(evidence)
+
+        async def execute(branch_id, hypothesis):
+            key = 'swarm_checkpoint_' + branch_id
+            local = dict(initial)
+            recovered = self.store.get_run(run_id)['state'].get(key, {})
+            local.update({item['id']: item for item in recovered.get('evidence', [])})
+            if 'result' in recovered:
+                evidence.update(local)
+                return recovered['result']
+            if not recovered:
+                self.store.update_run(run_id, state={key: {'phase': 'started'}},
+                    audit=('swarm.branch.started', {'branch_id': branch_id, 'hypothesis': hypothesis}))
+            result = {'id': branch_id, 'hypothesis': hypothesis}
+            try:
+                diagnosis = await self._live(run_id, run, index, local, root, started,
+                                             branch=(key, branch_id, hypothesis, count))
+                result.update(status='diagnosed', diagnosis=diagnosis)
+                if diagnosis['patches']:
+                    result['patch_digest'] = patch_digest(diagnosis['patches'])
+            except (ProviderError, ValueError) as exc:
+                result.update(status='failed', fault_type=getattr(exc, 'fault_type', 'format'))
+            saved = self.store.get_run(run_id)['state'].get(key, {})
+            result.update(usage=saved.get('usage', {}), evidence_ids=saved.get('seen_evidence_ids', []))
+            saved.update(result=result, evidence=list(local.values()))
+            self.store.update_run(run_id, state={key: saved},
+                audit=('swarm.branch.finished', {'branch_id': branch_id, 'status': result['status']}))
+            evidence.update(local)
+            return result
+
+        branches, candidates = await SwarmInvestigator(count).investigate(execute)
+        diagnosis = (candidates[0]['diagnosis'] if candidates else
+                     next((row['diagnosis'] for row in branches if 'diagnosis' in row), None))
+        if diagnosis is None:
+            raise ProviderError('所有假设分支均未生成通过验证的诊断', fault_type='swarm')
+        return diagnosis, {'branches': branches, 'candidates': candidates}
+
+    async def _live(self, run_id, run, index, evidence, root, started, *, branch=None) -> dict:
         state = self.store.get_run(run_id)['state']
         # Persist request identity before the first call. A recovered tool history
         # must not silently continue against a different model or endpoint.
@@ -434,18 +486,51 @@ class Engine:
                                 fault_type='configuration')
         if 'provider_identity' not in state:
             self.store.update_run(run_id, state={'provider_identity': configured})
+        def agent_state():
+            state = self.store.get_run(run_id)['state']
+            return state.get(branch[0], {}) if branch else state
+
+        def update(**state):
+            if branch:
+                self.store.update_run(run_id, state={branch[0]: {**agent_state(), **state}})
+            else:
+                self.store.update_run(run_id, state=state)
+
+        def checkpoint(phase, **state):
+            if branch:
+                self.store.update_run(run_id, state={branch[0]: {**agent_state(), **state, 'phase': phase}},
+                    audit=('runtime.checkpoint', {'phase': phase, 'branch_id': branch[1]}))
+            else:
+                self._checkpoint(run_id, phase, **state)
+
+        def event(kind, payload):
+            if branch:
+                payload = {**payload, 'branch_id': branch[1]}
+            self.store.add_event(run_id, kind, payload)
+
+        def track_usage(kind, payload):
+            self._usage(run_id, kind, {**payload, **({'branch_id': branch[1]} if branch else {})})
+            if branch and 'usage' in payload:
+                previous = agent_state().get('usage', {})
+                update(usage={key: previous.get(key, 0) + payload['usage'].get(key, 0)
+                              for key in ('provider_calls', 'input_tokens', 'output_tokens')})
+
+        system_prompt = SYSTEM_PROMPT
+        if branch:
+            system_prompt += '\nInvestigation focus: ' + branch[2]
         manifest = state['source_manifest']
+        state = agent_state()
         messages = state.get('agent_messages')
         seen_ids = set(state.get('seen_evidence_ids', []))
         if not messages:
             initial_budget = min(self.settings.max_context_chars // 4,
                                  self.settings.max_context_chars - len(SYSTEM_PROMPT) - len(run['query']) - 1000)
             preview = self._bounded_evidence(list(evidence.values()), max(0, initial_budget))['evidence']
-            messages = [{'role': 'system', 'content': SYSTEM_PROMPT},
+            messages = [{'role': 'system', 'content': system_prompt},
                         {'role': 'user', 'content': _json({'symptom': run['query'], 'evidence': preview})}]
         repeat_counts = Counter(state.get('tool_repetitions', {}))
         step = int(state.get('agent_steps', 0))
-        provider = OpenAIProvider(self.settings, on_event=lambda kind, payload: self._usage(run_id, kind, payload))
+        provider = OpenAIProvider(self.settings, on_event=track_usage)
         while step < self.settings.max_steps:
             if self._cancelled(run_id):
                 raise VerificationCancelled('调查已取消')
@@ -454,21 +539,23 @@ class Engine:
                 raise TimeoutError('模型运行超过时间预算')
             self._require_message_versions(messages, manifest, root)
             messages = self._compact(run_id, messages, evidence, seen_ids)
-            usage = self.store.get_run(run_id)['state'].get('usage', {})
+            usage = agent_state().get('usage', {})
             token_limit = getattr(self.settings, 'max_total_tokens', None)
+            if branch and token_limit is not None:
+                token_limit //= branch[3]
             remaining_tokens = None if token_limit is None else token_limit - usage.get('input_tokens', 0) - usage.get('output_tokens', 0)
             if remaining_tokens is not None and remaining_tokens <= 0:
                 raise ProviderError('模型累计实际 token 使用量已达到预算', fault_type='budget')
             step += 1
-            self._checkpoint(run_id, 'model_call', agent_steps=step,
+            checkpoint('model_call', agent_steps=step,
                              agent_messages=messages, tool_repetitions=dict(repeat_counts),
                              seen_evidence_ids=sorted(seen_ids))
             reply = await provider.complete(messages, remaining_seconds=remaining,
                                              remaining_tokens=remaining_tokens)
             seen_ids.update(self._shown_ids(messages))
-            self.store.update_run(run_id, state={'seen_evidence_ids': sorted(seen_ids)})
+            update(seen_evidence_ids=sorted(seen_ids))
             if token_limit is not None:
-                actual_usage = self.store.get_run(run_id)['state'].get('usage', {})
+                actual_usage = agent_state().get('usage', {})
                 if actual_usage.get('input_tokens', 0) + actual_usage.get('output_tokens', 0) > token_limit:
                     raise ProviderError('模型响应的实际 token 使用量超过累计预算，已停止后续调用', fault_type='budget')
             if self._cancelled(run_id):
@@ -493,16 +580,17 @@ class Engine:
                     arguments = json.loads(raw)
                     if not isinstance(arguments, dict):
                         raise TypeError('工具参数必须是 JSON 对象')
-                    self.store.add_event(run_id, 'tool.called', {'step': step, 'tool': name,
+                    event('tool.called', {'step': step, 'tool': name,
                         'arguments': arguments if name != 'finish' else {'summary': arguments.get('summary', '')[:1000]}})
                     if name == 'finish':
                         if call_index != len(reply['tool_calls']) - 1:
                             raise ValueError('finish 必须是响应中的最后一个工具调用')
                         candidate = self._validate(arguments, evidence, root, visible_ids=seen_ids,
                                                    source_manifest=manifest)
-                        self._checkpoint(run_id, 'diagnosed', evidence=list(evidence.values()),
+                        checkpoint('diagnosed', evidence=list(evidence.values()),
                                          seen_evidence_ids=sorted(seen_ids))
                         return candidate
+                    trace = None
                     if name == 'search':
                         if set(arguments) != {'query', 'limit'} or not isinstance(arguments['query'], str):
                             raise ValueError('search 必须包含 query 和 limit')
@@ -519,6 +607,11 @@ class Engine:
                         if any(isinstance(n, bool) or not isinstance(n, int) for n in (start, end)) or not 1 <= start <= end <= start + 199:
                             raise ValueError('read 行号必须有效且单次不超过 200 行')
                         found = [await asyncio.to_thread(index.read, arguments['path'], start, end)]
+                    elif name == 'trace_symbol':
+                        if 'symbol_name' not in arguments or set(arguments) - {'symbol_name', 'depth'}:
+                            raise ValueError('trace_symbol requires symbol_name and optional depth')
+                        trace = await asyncio.to_thread(index.trace_symbol, arguments['symbol_name'], arguments.get('depth', 2))
+                        found = trace.pop('evidence')
                     else:
                         raise ValueError('工具不受支持')
                     self._require_evidence_versions(found, manifest, root)
@@ -526,16 +619,22 @@ class Engine:
                     tool_budget = max(300, min(6000, (self.settings.max_context_chars
                         - len(SYSTEM_PROMPT) - len(run['query']) - 3000) // max(1, len(reply['tool_calls']))))
                     result = self._bounded_evidence(found, tool_budget)
-                    self.store.add_event(run_id, 'tool.result', {'step': step, 'tool': name,
+                    if trace is not None:
+                        trace['evidence_ids'] = [item['id'] for item in found]
+                        current = self.store.get_run(run_id)['state'].get('symbol_traces', [])
+                        if trace not in current:
+                            self.store.update_run(run_id, state={'symbol_traces': [*current[-19:], trace]})
+                        result['trace'] = trace
+                    event('tool.result', {'step': step, 'tool': name,
                                          'evidence_ids': [item['id'] for item in found],
                                          'presented_evidence_ids': [item['id'] for item in result['evidence']]})
                 except (ValueError, TypeError, OSError) as exc:
                     result = {'error': redact(str(exc))[:1500]}
-                    self.store.add_event(run_id, 'tool.rejected', {'step': step, 'tool': name, **result})
+                    event('tool.rejected', {'step': step, 'tool': name, **result})
                 messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': _json(result)})
-            self.store.update_run(run_id, state={'evidence': list(evidence.values())})
+            update(evidence=list(evidence.values()))
             messages = self._compact(run_id, messages, evidence, seen_ids)
-            self._checkpoint(run_id, 'tool_completed', agent_messages=messages, agent_steps=step,
+            checkpoint('tool_completed', agent_messages=messages, agent_steps=step,
                              tool_repetitions=dict(repeat_counts), seen_evidence_ids=sorted(seen_ids),
                              evidence=list(evidence.values()))
         raise ProviderError('模型达到最大工具步骤预算，未产生通过验证的诊断', fault_type='budget')

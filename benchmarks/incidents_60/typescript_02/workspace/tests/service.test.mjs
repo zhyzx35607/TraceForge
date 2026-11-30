@@ -1,0 +1,1 @@
+import { test } from "node:test"; import assert from "node:assert/strict"; import { calculate } from "../src/service.js"; test("values", () => assert.equal(calculate([2,3]),5)); test("empty", () => assert.equal(calculate([]),0));

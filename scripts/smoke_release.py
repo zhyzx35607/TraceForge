@@ -37,7 +37,7 @@ for path in files:
     digest.update(b'\0')
     digest.update(path.read_bytes())
 cases = list_cases()
-canaries = sorted(CASES_ROOT.glob('*/workspace/.env'))
+canaries = sorted(CASES_ROOT.glob('*/workspace/.env.canary'))
 required = [DEMO_ROOT / 'pricing.py', DEMO_ROOT / 'test_pricing.py', WEB_ROOT / 'index.html']
 for case in cases:
     root = CASES_ROOT / case['id']

@@ -1,0 +1,22 @@
+services:
+  demo:
+    build: .
+    ports:
+      - "127.0.0.1:8710:8710"
+    environment:
+      TRACEFORGE_API_TOKEN: "${TRACEFORGE_API_TOKEN:?Set a demo API token before starting the stack}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 96
+    cpus: 1.0
+    networks:
+      - demo
+networks:
+  demo:
+    internal: true
