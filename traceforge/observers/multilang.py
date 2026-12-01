@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 from threading import Thread
@@ -289,6 +291,7 @@ def main():
             raise ValueError('Test location is outside the approved test files')
         return relative
 
+    cargo_target = None
     try:
         if framework == 'node':
             command = [executable, '--test', '--test-reporter', node_reporter_specifier(observer),
@@ -312,10 +315,15 @@ def main():
             command = [executable, 'test', '-json', '-count=1', './...']
         elif framework == 'cargo':
             scratch = str(report_path.parent)
+            # Keep MSVC's object and response-file paths short on Windows. The
+            # snapshot/report paths include several nested run identifiers and
+            # can exceed link.exe's path limits when Cargo uses its default
+            # target directory beneath the snapshot.
+            cargo_target = tempfile.mkdtemp(prefix='traceforge-cargo-')
             os.environ.update(HOME=scratch, USERPROFILE=scratch, TMPDIR=scratch, TMP=scratch, TEMP=scratch,
                               CARGO_HOME=str(report_path.parent / 'cargo-home'),
                               CARGO_NET_OFFLINE='true',
-                              CARGO_TARGET_DIR=str(report_path.parent / 'target'))
+                              CARGO_TARGET_DIR=cargo_target)
             cargo = [executable, 'test', '--offline', '--locked', '--color', 'never', '--no-fail-fast']
             listing_code, listing, diagnostics = execute([*cargo, '--', '--list'], STREAM_LIMIT)
             if listing_code != 0:
@@ -350,6 +358,9 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
         print(f'TraceForge: missing, incomplete or inconsistent framework observations: {exc!r}', file=sys.stderr)
         return 2
+    finally:
+        if cargo_target is not None:
+            shutil.rmtree(cargo_target, ignore_errors=True)
 
 
 if __name__ == '__main__':
