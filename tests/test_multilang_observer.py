@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -159,6 +160,12 @@ def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path, lo
     rustup = shutil.which('rustup', path=str(Path(cargo).parent))
     if rustup:
         cargo = subprocess.check_output([rustup, 'which', 'cargo'], cwd=tmp_path, text=True, timeout=10).strip()
+    # CI runs Python's platform matrix in parallel. Give this fixture its own
+    # Cargo home so lockfile generation and builds cannot block on a shared
+    # user package-cache lock held by another job or local Cargo process.
+    cargo_home = tmp_path / 'cargo-home'
+    cargo_home.mkdir()
+    cargo_env = {**os.environ, 'CARGO_HOME': str(cargo_home)}
     (root / 'src').mkdir(parents=True)
     (root / 'tests').mkdir()
     (root / 'Cargo.toml').write_text(
@@ -168,7 +175,7 @@ def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path, lo
     lock = root / 'Cargo.lock'
     if lock_state != 'missing':
         generated = subprocess.run([cargo, 'generate-lockfile', '--offline'], cwd=root,
-                                   capture_output=True, timeout=15, check=False)
+                                   capture_output=True, timeout=30, check=False, env=cargo_env)
         assert generated.returncode == 0, generated.stderr.decode(errors='replace')
         lock_contents = lock.read_bytes()
         if lock_state == 'stale':
