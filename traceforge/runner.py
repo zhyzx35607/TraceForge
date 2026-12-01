@@ -917,11 +917,17 @@ def run_verification(project: dict, patches: list[dict], settings, run_id: str, 
                 '/traceforge-reports/' + report_path.name if runner == 'docker' else str(report_path),
                 docker=runner == 'docker')
             execution_env = clean_environment(snapshot)
+            cargo_target = None
             if runner == 'local' and framework == 'go':
                 go_cache = local_go_cache or reports_dir / phase / 'go-cache'
                 go_cache.mkdir(parents=True, exist_ok=True)
                 execution_env['GOCACHE'] = str(go_cache)
             elif runner == 'local' and framework == 'cargo':
+                # Keep MSVC linker inputs short: the sanitized TMP inside a
+                # nested snapshot can otherwise make Cargo's target paths too
+                # long for link.exe on Windows.
+                cargo_target = tempfile.mkdtemp(prefix='traceforge-cargo-')
+                execution_env['CARGO_TARGET_DIR'] = cargo_target
                 cargo = shutil.which(command[0])
                 if cargo:
                     cargo_bin = str(Path(cargo).absolute().parent)
@@ -934,6 +940,8 @@ def run_verification(project: dict, patches: list[dict], settings, run_id: str, 
             try:
                 results[phase] = _execute(actual, snapshot, settings.test_timeout, cancelled, environment=execution_env)
             finally:
+                if cargo_target is not None:
+                    shutil.rmtree(cargo_target, ignore_errors=True)
                 if runner == 'docker':
                     subprocess.run(['docker', 'rm', '-f', container], capture_output=True, timeout=10,
                                    check=False, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
