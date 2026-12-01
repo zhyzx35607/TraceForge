@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) != 2:
         raise SystemExit("usage: ci_pytest_summary.py JUNIT_XML")
     report = Path(sys.argv[1])
