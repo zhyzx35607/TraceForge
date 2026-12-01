@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 
 from traceforge.config import Settings
-from traceforge.observers.multilang import cargo_inventory, cargo_tests, go_tests, node_tests, vitest_tests
+from traceforge.observers.multilang import (
+    cargo_inventory,
+    cargo_tests,
+    go_tests,
+    node_reporter_specifier,
+    node_tests,
+    vitest_tests,
+)
 from traceforge.runner import (
     VerificationError,
     _docker_command,
@@ -80,6 +87,12 @@ def test_observer_invocation_uses_out_of_tree_reporter_and_dedicated_report():
         reports_dir=Path('reports'), readonly_snapshot=True)
     assert any(item.endswith('target=/workspace,readonly') for item in command)
     assert '--cap-drop' in command
+
+
+def test_node_reporter_uses_esm_file_url():
+    reporter = node_reporter_specifier(Path(__file__).resolve().parents[1] / 'traceforge' / 'observers')
+    assert reporter.startswith('file:')
+    assert reporter.endswith('/node_reporter.mjs')
 
 
 
@@ -181,7 +194,10 @@ def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path, lo
             assert '--locked' in result[phase]['stderr']
             assert 'approved snapshot changed' not in result[phase]['stderr']
         return
-    assert result['regression_fixed'], result
+    assert result['regression_fixed'], (
+        f"baseline={result['baseline']!r}\npatched={result['patched']!r}\n"
+        f"limitations={result['limitations']!r}"
+    )
     assert result['baseline']['tests']['framework'] == 'cargo'
     assert result['baseline']['tests']['failed'] == 1
     assert result['patched']['tests']['passed'] == 1

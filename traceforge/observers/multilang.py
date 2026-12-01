@@ -230,6 +230,11 @@ def add_test(entries, identity, outcome):
     entries[identity] = outcome
 
 
+def node_reporter_specifier(observer: Path) -> str:
+    """Return a URL specifier that Node's ESM loader accepts on Windows too."""
+    return (observer / 'node_reporter.mjs').resolve().as_uri()
+
+
 def read_bounded(path, limit):
     if path.is_symlink() or not path.is_file():
         raise ValueError('Invalid report target')
@@ -286,7 +291,7 @@ def main():
 
     try:
         if framework == 'node':
-            command = [executable, '--test', '--test-reporter', str(observer / 'node_reporter.mjs'),
+            command = [executable, '--test', '--test-reporter', node_reporter_specifier(observer),
                        '--test-reporter-destination=stdout', *arguments]
         elif framework == 'vitest':
             report = report_path.with_suffix('.vitest.json')
