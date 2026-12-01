@@ -143,7 +143,9 @@ def clean_environment(workspace: Path) -> dict[str, str]:
         # MSVC's linker needs these paths and selectors from the Visual Studio developer
         # environment to find the Windows SDK libraries (for example ucrt.lib).
         allowed.update(_WINDOWS_TOOLCHAIN_ENV)
-    result = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    # Normalize names because a plain dict is case-sensitive even though
+    # Windows environment-variable names are not.
+    result = {key.upper(): value for key, value in os.environ.items() if key.upper() in allowed}
     required_msvc_settings = {'LIB', 'INCLUDE', 'LIBPATH', 'VCTOOLSINSTALLDIR', 'WINDOWSSDKDIR'}
     if (sys.platform == 'win32'
             and not all(result.get(key, '').strip() for key in required_msvc_settings)):
@@ -218,7 +220,7 @@ def _msvc_environment() -> dict[str, str]:
                 continue
             key, value = line.split('=', 1)
             if key.upper() in _WINDOWS_TOOLCHAIN_ENV:
-                result[key] = value
+                result[key.upper()] = value
         normalized = {key.upper(): value for key, value in result.items()}
         if all(normalized.get(key, '').strip() for key in required):
             return result

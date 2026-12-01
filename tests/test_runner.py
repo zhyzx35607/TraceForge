@@ -119,6 +119,7 @@ def test_clean_environment_preserves_msvc_build_settings_on_windows(repository, 
     monkeypatch.setenv('LIBPATH', 'C:\\WindowsSDK\\Lib')
     monkeypatch.setenv('INCLUDE', 'C:\\VisualStudio\\VC\\Include')
     monkeypatch.setenv('VCToolsInstallDir', 'C:\\VisualStudio\\VC\\Tools')
+    monkeypatch.setenv('WindowsSDKDir', 'C:\\Windows Kits\\10\\')
     monkeypatch.setenv('WindowsSDKLibVersion', '10.0.26100.0')
     monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'private-cloud-key')
 
@@ -129,6 +130,7 @@ def test_clean_environment_preserves_msvc_build_settings_on_windows(repository, 
     assert normalized['libpath'] == 'C:\\WindowsSDK\\Lib'
     assert normalized['include'] == 'C:\\VisualStudio\\VC\\Include'
     assert normalized['vctoolsinstalldir'] == 'C:\\VisualStudio\\VC\\Tools'
+    assert normalized['windowssdkdir'] == 'C:\\Windows Kits\\10\\'
     assert normalized['windowssdklibversion'] == '10.0.26100.0'
     assert 'AWS_SECRET_ACCESS_KEY' not in environment
 
@@ -192,6 +194,8 @@ def test_msvc_environment_discovers_installation_from_linker_path(monkeypatch, t
     linker.parent.mkdir(parents=True)
     linker.touch()
     monkeypatch.setattr('traceforge.runner.shutil.which', lambda name: str(linker) if name == 'link.exe' else None)
+    real_is_file = Path.is_file
+    monkeypatch.setattr(Path, 'is_file', lambda path: False if path.name == 'vswhere.exe' else real_is_file(path))
     calls = []
 
     def fake_run(command, **kwargs):
