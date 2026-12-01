@@ -12,6 +12,10 @@ def _configure_utf8_stdio() -> None:
 
 def main(argv=None):
     _configure_utf8_stdio()
+    argv = list(argv) if argv is not None else sys.argv[1:]
+    if argv and argv[0] == "join":
+        from .trace_join import main as join_main
+        return join_main(argv[1:])
     parser = argparse.ArgumentParser(prog="traceforge")
     commands = parser.add_subparsers(dest="command")
     serve = commands.add_parser("serve", help="Start the local workbench")
@@ -29,6 +33,7 @@ def main(argv=None):
     profile = commands.add_parser("profile", help="Analyze a Chrome Trace Event JSON file")
     profile.add_argument("trace", help="Path to trace JSON")
     profile.add_argument("--format", choices=["json", "text"], default="text")
+    commands.add_parser("join", help="Join bounded JSONL span streams by correlation keys")
     args = parser.parse_args(argv)
     if args.command == "doctor":
         import asyncio
