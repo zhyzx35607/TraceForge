@@ -15,7 +15,7 @@ TraceForge 是面向维护多个代码仓库的开发者的本地 Agent 工作�
 
 ![真实模型工作台：审批后的 Docker 验证](docs/screenshots/live-verification.png)
 
-本次已验证后端 **461 项通过**，并通过 wheel 独立安装验收。`deepseek-v4.1-flash` 已实际完成调查、审批、Docker 回归和报告下载；固定十案例 live 基准中，修复 **7/7**、拒答 **3/3**、安全 **2/2**。这是小规模合成案例上的一次实测，完整分母、用量和限制见 [真实模型验收](docs/live-validation.md) 与 [验收记录](docs/acceptance.md)。
+CI 现有后端套件包含 **653 项通过、4 项跳过**；该次本地运行使用 Python 3.12。`deepseek-v4.1-flash` 曾实际完成调查、审批、Docker 回归和报告下载；固定十案例 live 基准中，修复 **7/7**、拒答 **3/3**、安全 **2/2**。这是小规模合成案例上的一次实测，完整分母、用量和限制见 [真实模型验收](docs/live-validation.md) 与 [验收记录](docs/acceptance.md)。
 
 ## 多语言事故基准
 
