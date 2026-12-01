@@ -132,10 +132,13 @@ def test_clean_environment_preserves_msvc_build_settings_on_windows(repository, 
     assert 'AWS_SECRET_ACCESS_KEY' not in environment
 
 
-def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypatch, tmp_path):
+@pytest.mark.parametrize('program_files_key', ['ProgramFiles(x86)', 'ProgramFiles'])
+def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypatch, tmp_path, program_files_key):
     root, _settings, _project, _patch = repository
     monkeypatch.setattr('traceforge.runner.sys.platform', 'win32')
-    monkeypatch.setenv('ProgramFiles(x86)', str(tmp_path))
+    for key in ('ProgramFiles(x86)', 'ProgramFiles'):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(program_files_key, str(tmp_path))
     for key in ('LIB', 'INCLUDE', 'LIBPATH', 'VCToolsInstallDir', 'WindowsSDKDir'):
         monkeypatch.setenv(key, '')
 
@@ -149,7 +152,9 @@ def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypa
     calls = iter([
         subprocess.CompletedProcess([], 0, str(installation), ''),
         subprocess.CompletedProcess([], 0, (
-            'LIB=C:\\MSVC\\Lib\nINCLUDE=C:\\MSVC\\Include\nPATH=C:\\MSVC\\bin\n'
+            'LIB=C:\\MSVC\\Lib\nINCLUDE=C:\\MSVC\\Include\nLIBPATH=C:\\MSVC\\LibPath\n'
+            'VCToolsInstallDir=C:\\MSVC\\Tools\nWindowsSDKDir=C:\\Windows Kits\\10\\\n'
+            'PATH=C:\\MSVC\\bin\n'
             'AWS_SECRET_ACCESS_KEY=secret'
         ), ''),
     ])
@@ -169,6 +174,7 @@ def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypa
     assert normalized['path'].startswith('C:\\MSVC\\bin')
     assert 'aws_secret_access_key' not in normalized
     assert len(commands) == 2
+    assert '-requires' not in commands[0]
     assert commands[1][-1].endswith('vcvars64.bat" x64 >nul && set')
 
 

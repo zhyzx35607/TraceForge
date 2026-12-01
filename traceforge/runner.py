@@ -160,16 +160,16 @@ def clean_environment(workspace: Path) -> dict[str, str]:
 
 def _msvc_environment() -> dict[str, str]:
     """Load the Visual Studio x64 build variables when the caller lacks them."""
-    program_files_x86 = os.environ.get('ProgramFiles(x86)')
-    if not program_files_x86:
-        return {}
-    vswhere = Path(program_files_x86) / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
-    if not vswhere.is_file():
+    program_files = [os.environ.get('ProgramFiles(x86)'), os.environ.get('ProgramFiles'),
+                     r'C:\Program Files (x86)', r'C:\Program Files']
+    vswhere = next((Path(root) / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
+                    for root in program_files if root and
+                    (Path(root) / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe').is_file()), None)
+    if vswhere is None:
         return {}
     try:
         installation = subprocess.run(
-            [str(vswhere), '-latest', '-products', '*', '-requires',
-             'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'],
+            [str(vswhere), '-latest', '-products', '*', '-property', 'installationPath'],
             capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -177,10 +177,14 @@ def _msvc_environment() -> dict[str, str]:
     if installation.returncode != 0 or not installation.stdout.strip():
         return {}
 
-    vcvars = Path(installation.stdout.strip()) / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat'
-    if not vcvars.is_file() or any(char in str(vcvars) for char in '&|<>^()%!\r\n"'):
+    installation_path = Path(installation.stdout.strip())
+    vcvars_candidates = [installation_path / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat',
+                         installation_path / 'Common7' / 'Tools' / 'VsDevCmd.bat']
+    vcvars = next((path for path in vcvars_candidates if path.is_file()), None)
+    if vcvars is None or any(char in str(vcvars) for char in '&|<>^()%!\r\n"'):
         return {}
-    command = f'call "{vcvars}" x64 >nul && set'
+    arguments = ' x64' if vcvars.name.casefold() == 'vcvars64.bat' else ' -arch=x64 -host_arch=x64'
+    command = f'call "{vcvars}"{arguments} >nul && set'
     try:
         variables = subprocess.run(
             ['cmd.exe', '/d', '/u', '/c', command], capture_output=True, text=True,
@@ -198,7 +202,9 @@ def _msvc_environment() -> dict[str, str]:
         key, value = line.split('=', 1)
         if key.upper() in _WINDOWS_TOOLCHAIN_ENV:
             result[key] = value
-    return result
+    required = ('LIB', 'INCLUDE', 'LIBPATH', 'VCTOOLSINSTALLDIR', 'WINDOWSSDKDIR')
+    normalized = {key.upper(): value for key, value in result.items()}
+    return result if all(normalized.get(key, '').strip() for key in required) else {}
 
 
 def _snapshot_unchanged(snapshot: Path, hashes: dict[str, str], settings) -> bool:
