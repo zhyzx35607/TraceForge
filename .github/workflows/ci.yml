@@ -26,6 +26,10 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check traceforge tests scripts
       - run: python -m pytest -q
+        env:
+          PYTEST_ADDOPTS: --junitxml=pytest-results.xml
+      - if: always()
+        run: python scripts/ci_pytest_summary.py pytest-results.xml
       - run: python -m traceforge evaluate
       - uses: actions/upload-artifact@v4
         with:

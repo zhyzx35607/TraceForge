@@ -53,7 +53,14 @@ def main():
         from .incident_benchmark import markdown_report, run_offline_benchmark
         report = run_offline_benchmark()
         Path(args.report).write_text(markdown_report(report), encoding="utf-8")
-        print(json.dumps({key: value for key, value in report.items() if key != "results"}, ensure_ascii=False))
+        summary = {key: value for key, value in report.items() if key != "results"}
+        if report["status"] != "completed":
+            summary["failures"] = [
+                {key: result.get(key) for key in
+                 ("id", "language", "error", "baseline_exit", "patched_exit", "tamper_blocked")}
+                for result in report["results"] if not result["passed"]
+            ]
+        print(json.dumps(summary, ensure_ascii=False))
         return 0 if report["status"] == "completed" else 1
     if args.command == "benchmark":
         import asyncio

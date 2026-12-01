@@ -6,6 +6,8 @@ release-report.json
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.pytest-results.xml
+pytest-results.xml
 .ruff_cache/
 .env
 .env.*
