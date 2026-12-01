@@ -34,6 +34,12 @@ IMPLEMENTATION_SUFFIXES = {
     '.c', '.cc', '.cpp', '.h', '.hpp', '.rb', '.php', '.swift', '.kt', '.vue', '.svelte',
     '.sql', '.sh', '.html', '.css', '.scss', '.ex', '.exs',
 }
+_WINDOWS_TOOLCHAIN_ENV = {
+    'PATH', 'LIB', 'LIBPATH', 'INCLUDE', 'VCTOOLSINSTALLDIR', 'VCINSTALLDIR', 'VSINSTALLDIR',
+    'VISUALSTUDIOVERSION', 'WINDOWSSDKDIR', 'WINDOWSSDKVERSION', 'WINDOWSSDKLIBVERSION',
+    'WINDOWSSDKBINPATH', 'WINDOWSSDKVERBINPATH', 'UNIVERSALCRTSDKDIR', 'UCRTVERSION',
+    'VSCMD_ARG_TGT_ARCH', 'VSCMD_ARG_HOST_ARCH', 'VSCMD_ARG_APP_PLAT', 'VSCMD_VER', 'PLATFORM',
+}
 
 
 class VerificationError(ValueError):
@@ -136,13 +142,10 @@ def clean_environment(workspace: Path) -> dict[str, str]:
     if sys.platform == 'win32':
         # MSVC's linker needs these paths and selectors from the Visual Studio developer
         # environment to find the Windows SDK libraries (for example ucrt.lib).
-        allowed.update({
-            'LIB', 'LIBPATH', 'INCLUDE', 'VCTOOLSINSTALLDIR', 'VCINSTALLDIR', 'VSINSTALLDIR',
-            'VISUALSTUDIOVERSION', 'WINDOWSSDKDIR', 'WINDOWSSDKVERSION', 'WINDOWSSDKLIBVERSION',
-            'WINDOWSSDKBINPATH', 'WINDOWSSDKVERBINPATH', 'UNIVERSALCRTSDKDIR', 'UCRTVERSION',
-            'VSCMD_ARG_TGT_ARCH', 'VSCMD_ARG_HOST_ARCH', 'VSCMD_ARG_APP_PLAT', 'VSCMD_VER', 'PLATFORM',
-        })
+        allowed.update(_WINDOWS_TOOLCHAIN_ENV)
     result = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    if sys.platform == 'win32' and not {'LIB', 'INCLUDE'} <= result.keys():
+        result.update(_msvc_environment())
     home = workspace / '.traceforge-home'
     home.mkdir(exist_ok=True)
     result.update({'HOME': str(home), 'USERPROFILE': str(home), 'TMP': str(home), 'TEMP': str(home),
@@ -150,6 +153,49 @@ def clean_environment(workspace: Path) -> dict[str, str]:
                    'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1', 'LANG': 'C.UTF-8',
                    'LC_ALL': 'C.UTF-8', 'CI': '1', 'GIT_CONFIG_NOSYSTEM': '1',
                    'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_TERMINAL_PROMPT': '0'})
+    return result
+
+
+def _msvc_environment() -> dict[str, str]:
+    """Load the Visual Studio x64 build variables when the caller lacks them."""
+    program_files_x86 = os.environ.get('ProgramFiles(x86)')
+    if not program_files_x86:
+        return {}
+    vswhere = Path(program_files_x86) / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
+    if not vswhere.is_file():
+        return {}
+    try:
+        installation = subprocess.run(
+            [str(vswhere), '-latest', '-products', '*', '-requires',
+             'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'],
+            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if installation.returncode != 0 or not installation.stdout.strip():
+        return {}
+
+    vcvars = Path(installation.stdout.strip()) / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat'
+    if not vcvars.is_file() or any(char in str(vcvars) for char in '&|<>^()%!\r\n"'):
+        return {}
+    command = f'call "{vcvars}" x64 >nul && set'
+    try:
+        variables = subprocess.run(
+            ['cmd.exe', '/d', '/u', '/c', command], capture_output=True, text=True,
+            encoding='utf-16le', errors='replace', timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if variables.returncode != 0:
+        return {}
+
+    result = {}
+    for line in variables.stdout.lstrip('\ufeff').splitlines():
+        if '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        if key.upper() in _WINDOWS_TOOLCHAIN_ENV:
+            result[key] = value
     return result
 
 

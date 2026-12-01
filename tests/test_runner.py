@@ -1,3 +1,4 @@
+import subprocess
 import sys
 from pathlib import Path
 
@@ -122,12 +123,53 @@ def test_clean_environment_preserves_msvc_build_settings_on_windows(repository, 
 
     environment = clean_environment(root)
 
-    assert environment['LIB'] == 'C:\\VisualStudio\\VC\\Lib'
-    assert environment['LIBPATH'] == 'C:\\WindowsSDK\\Lib'
-    assert environment['INCLUDE'] == 'C:\\VisualStudio\\VC\\Include'
-    assert environment['VCToolsInstallDir'] == 'C:\\VisualStudio\\VC\\Tools'
-    assert environment['WindowsSDKLibVersion'] == '10.0.26100.0'
+    normalized = {key.casefold(): value for key, value in environment.items()}
+    assert normalized['lib'] == 'C:\\VisualStudio\\VC\\Lib'
+    assert normalized['libpath'] == 'C:\\WindowsSDK\\Lib'
+    assert normalized['include'] == 'C:\\VisualStudio\\VC\\Include'
+    assert normalized['vctoolsinstalldir'] == 'C:\\VisualStudio\\VC\\Tools'
+    assert normalized['windowssdklibversion'] == '10.0.26100.0'
     assert 'AWS_SECRET_ACCESS_KEY' not in environment
+
+
+def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypatch, tmp_path):
+    root, _settings, _project, _patch = repository
+    monkeypatch.setattr('traceforge.runner.sys.platform', 'win32')
+    monkeypatch.setenv('ProgramFiles(x86)', str(tmp_path))
+    for key in ('LIB', 'INCLUDE'):
+        monkeypatch.delenv(key, raising=False)
+
+    vswhere = tmp_path / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
+    vswhere.parent.mkdir(parents=True)
+    vswhere.touch()
+    installation = tmp_path / 'Visual Studio'
+    vcvars = installation / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat'
+    vcvars.parent.mkdir(parents=True)
+    vcvars.touch()
+    calls = iter([
+        subprocess.CompletedProcess([], 0, str(installation), ''),
+        subprocess.CompletedProcess([], 0, (
+            'LIB=C:\\MSVC\\Lib\nINCLUDE=C:\\MSVC\\Include\nPATH=C:\\MSVC\\bin\n'
+            'AWS_SECRET_ACCESS_KEY=secret'
+        ), ''),
+    ])
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        return next(calls)
+
+    monkeypatch.setattr('traceforge.runner.subprocess.run', fake_run)
+
+    environment = clean_environment(root)
+    normalized = {key.casefold(): value for key, value in environment.items()}
+
+    assert normalized['lib'] == 'C:\\MSVC\\Lib'
+    assert normalized['include'] == 'C:\\MSVC\\Include'
+    assert normalized['path'].startswith('C:\\MSVC\\bin')
+    assert 'aws_secret_access_key' not in normalized
+    assert len(commands) == 2
+    assert commands[1][-1].endswith('vcvars64.bat" x64 >nul && set')
 
 
 def test_timeout_and_cancellation(repository):
