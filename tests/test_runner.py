@@ -9,6 +9,7 @@ from traceforge.runner import (
     VerificationCancelled,
     VerificationError,
     _docker_command,
+    _msvc_environment,
     assess_regression,
     clean_environment,
     observed_command,
@@ -136,6 +137,7 @@ def test_clean_environment_preserves_msvc_build_settings_on_windows(repository, 
 def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypatch, tmp_path, program_files_key):
     root, _settings, _project, _patch = repository
     monkeypatch.setattr('traceforge.runner.sys.platform', 'win32')
+    monkeypatch.setattr('traceforge.runner.shutil.which', lambda _name: None)
     for key in ('ProgramFiles(x86)', 'ProgramFiles'):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv(program_files_key, str(tmp_path))
@@ -176,6 +178,37 @@ def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypa
     assert len(commands) == 2
     assert '-requires' not in commands[0]
     assert commands[1][-1].endswith('vcvars64.bat" x64 >nul && set')
+
+
+def test_msvc_environment_discovers_installation_from_linker_path(monkeypatch, tmp_path):
+    monkeypatch.setattr('traceforge.runner.sys.platform', 'win32')
+    for key in ('ProgramFiles(x86)', 'ProgramFiles'):
+        monkeypatch.delenv(key, raising=False)
+    installation = tmp_path / 'Visual Studio'
+    vcvars = installation / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat'
+    vcvars.parent.mkdir(parents=True)
+    vcvars.touch()
+    linker = installation / 'VC' / 'Tools' / 'MSVC' / '14.52' / 'bin' / 'HostX64' / 'x64' / 'link.exe'
+    linker.parent.mkdir(parents=True)
+    linker.touch()
+    monkeypatch.setattr('traceforge.runner.shutil.which', lambda name: str(linker) if name == 'link.exe' else None)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        output = (
+            'LIB=C:\\MSVC\\Lib\nINCLUDE=C:\\MSVC\\Include\nLIBPATH=C:\\MSVC\\LibPath\n'
+            'VCToolsInstallDir=C:\\MSVC\\Tools\nWindowsSDKDir=C:\\Windows Kits\\10\\\n')
+        return subprocess.CompletedProcess(command, 0, output.encode('cp1252'), b'')
+
+    monkeypatch.setattr('traceforge.runner.subprocess.run', fake_run)
+    environment = _msvc_environment()
+
+    assert environment['LIB'] == 'C:\\MSVC\\Lib'
+    normalized = {key.upper(): value for key, value in environment.items()}
+    assert normalized['WINDOWSSDKDIR'] == 'C:\\Windows Kits\\10\\'
+    assert len(calls) == 1
+    assert str(vcvars) in calls[0][-1]
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='MSVC toolchain is Windows-only')

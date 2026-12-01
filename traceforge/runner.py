@@ -165,46 +165,64 @@ def _msvc_environment() -> dict[str, str]:
     vswhere = next((Path(root) / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
                     for root in program_files if root and
                     (Path(root) / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe').is_file()), None)
-    if vswhere is None:
-        return {}
-    try:
-        installation = subprocess.run(
-            [str(vswhere), '-latest', '-products', '*', '-property', 'installationPath'],
-            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    if installation.returncode != 0 or not installation.stdout.strip():
-        return {}
+    installations = []
+    if vswhere is not None:
+        try:
+            found = subprocess.run(
+                [str(vswhere), '-latest', '-products', '*', '-property', 'installationPath'],
+                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            found = None
+        if found is not None and found.returncode == 0:
+            installations.extend(Path(line.strip()) for line in found.stdout.splitlines() if line.strip())
 
-    installation_path = Path(installation.stdout.strip())
-    vcvars_candidates = [installation_path / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat',
-                         installation_path / 'Common7' / 'Tools' / 'VsDevCmd.bat']
-    vcvars = next((path for path in vcvars_candidates if path.is_file()), None)
-    if vcvars is None or any(char in str(vcvars) for char in '&|<>^()%!\r\n"'):
-        return {}
-    arguments = ' x64' if vcvars.name.casefold() == 'vcvars64.bat' else ' -arch=x64 -host_arch=x64'
-    command = f'call "{vcvars}"{arguments} >nul && set'
-    try:
-        variables = subprocess.run(
-            ['cmd.exe', '/d', '/u', '/c', command], capture_output=True, text=True,
-            encoding='utf-16le', errors='replace', timeout=30, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    if variables.returncode != 0:
-        return {}
+    # Some hosted images expose the compiler on PATH but omit the VS metadata
+    # query result. Its standard installation layout still identifies the
+    # matching developer environment without relying on a guessed VS version.
+    linker = shutil.which('link.exe')
+    if linker:
+        for parent in Path(linker).parents:
+            if parent.name.casefold() == 'vc':
+                installations.insert(0, parent.parent)
+                break
 
-    result = {}
-    for line in variables.stdout.lstrip('\ufeff').splitlines():
-        if '=' not in line:
-            continue
-        key, value = line.split('=', 1)
-        if key.upper() in _WINDOWS_TOOLCHAIN_ENV:
-            result[key] = value
+    vcvars_candidates = []
+    for installation in installations:
+        vcvars_candidates.extend((installation / 'VC' / 'Auxiliary' / 'Build' / 'vcvars64.bat',
+                                  installation / 'Common7' / 'Tools' / 'VsDevCmd.bat'))
     required = ('LIB', 'INCLUDE', 'LIBPATH', 'VCTOOLSINSTALLDIR', 'WINDOWSSDKDIR')
-    normalized = {key.upper(): value for key, value in result.items()}
-    return result if all(normalized.get(key, '').strip() for key in required) else {}
+    for vcvars in dict.fromkeys(vcvars_candidates):
+        if not vcvars.is_file() or any(char in str(vcvars) for char in '&|<>^()%!\r\n"'):
+            continue
+        arguments = ' x64' if vcvars.name.casefold() == 'vcvars64.bat' else ' -arch=x64 -host_arch=x64'
+        command = f'call "{vcvars}"{arguments} >nul && set'
+        try:
+            variables = subprocess.run(
+                ['cmd.exe', '/d', '/u', '/c', command], capture_output=True, timeout=30, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if variables.returncode != 0:
+            continue
+        output = variables.stdout
+        if isinstance(output, bytes):
+            # cmd /u usually emits UTF-16LE, but hosted runner versions differ
+            # in how redirected output is encoded. Detect it instead of
+            # silently interpreting an ANSI `set` listing as UTF-16 text.
+            encoding = 'utf-16le' if b'\x00' in output[:256] else 'utf-8'
+            output = output.decode(encoding, errors='replace')
+        result = {}
+        for line in output.lstrip('\ufeff').splitlines():
+            if '=' not in line:
+                continue
+            key, value = line.split('=', 1)
+            if key.upper() in _WINDOWS_TOOLCHAIN_ENV:
+                result[key] = value
+        normalized = {key.upper(): value for key, value in result.items()}
+        if all(normalized.get(key, '').strip() for key in required):
+            return result
+    return {}
 
 
 def _snapshot_unchanged(snapshot: Path, hashes: dict[str, str], settings) -> bool:
