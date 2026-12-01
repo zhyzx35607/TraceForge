@@ -1,0 +1,6 @@
+{"traceEvents":[
+ {"name":"request","cat":"gateway","ph":"X","ts":0,"dur":100,"args":{"trace_id":"t1","span_id":"root"}},
+ {"name":"planner","cat":"agent","ph":"X","ts":5,"dur":70,"args":{"trace_id":"t1","span_id":"plan","parent_span_id":"root","component":"agent"}},
+ {"name":"model","cat":"llm","ph":"X","ts":10,"dur":50,"args":{"trace_id":"t1","span_id":"model","parent_span_id":"plan","component":"llm"}},
+ {"name":"tool","cat":"tools","ph":"X","ts":20,"dur":15,"args":{"trace_id":"t1","span_id":"tool","parent_span_id":"plan","component":"tools"}}
+]}

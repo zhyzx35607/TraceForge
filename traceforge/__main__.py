@@ -10,7 +10,7 @@ def _configure_utf8_stdio() -> None:
             reconfigure(encoding="utf-8", errors="replace")
 
 
-def main():
+def main(argv=None):
     _configure_utf8_stdio()
     parser = argparse.ArgumentParser(prog="traceforge")
     commands = parser.add_subparsers(dest="command")
@@ -26,7 +26,10 @@ def main():
     benchmark.add_argument("--case", action="append", dest="cases", help="Case ID; repeat to select several")
     incidents = commands.add_parser("incidents-verify", help="Verify generated multilingual incidents offline")
     incidents.add_argument("--report", default="docs/benchmark-60.md")
-    args = parser.parse_args()
+    profile = commands.add_parser("profile", help="Analyze a Chrome Trace Event JSON file")
+    profile.add_argument("trace", help="Path to trace JSON")
+    profile.add_argument("--format", choices=["json", "text"], default="text")
+    args = parser.parse_args(argv)
     if args.command == "doctor":
         import asyncio
         import json
@@ -77,6 +80,22 @@ def main():
         report = asyncio.run(run_benchmark(Settings.from_env(), args.mode, args.cases))
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if report["status"] == "completed" and not report["metrics"]["failed_cases"] else 1
+    if args.command == "profile":
+        import json
+
+        from .profile import report as profile_report
+        result = profile_report(args.trace)
+        if args.format == "json":
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            print(f"Critical path: {result['critical_path_duration_us']:g} us")
+            print("Path: " + " -> ".join(result["critical_path"]))
+            print("Self time by component:")
+            for component, duration in result["self_time_us"].items():
+                print(f"  {component}: {duration:g} us")
+            for diagnostic in result["diagnostics"]:
+                print(f"Diagnostic: {diagnostic}")
+        return 0
     if args.command in {None, "serve"}:
         import uvicorn
 
