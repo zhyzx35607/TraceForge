@@ -12,7 +12,13 @@ def main() -> int:
     report = Path(sys.argv[1])
     if not report.is_file():
         return 0
-    root = ET.parse(report).getroot()
+    try:
+        root = ET.parse(report).getroot()
+    except (OSError, ET.ParseError) as exc:
+        detail = f"JUnit report could not be parsed: {exc}\n{report.read_text(encoding='utf-8', errors='replace')[:5000]}"
+        detail = detail[:6000].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::warning title=pytest JUnit report unavailable::{detail}")
+        return 0
     for case in root.iter("testcase"):
         failure = case.find("failure")
         if failure is None:
