@@ -55,11 +55,17 @@ def main():
         Path(args.report).write_text(markdown_report(report), encoding="utf-8")
         summary = {key: value for key, value in report.items() if key != "results"}
         if report["status"] != "completed":
-            summary["failures"] = [
+            failures = [
                 {key: result.get(key) for key in
                  ("id", "language", "error", "baseline_exit", "patched_exit", "tamper_blocked")}
                 for result in report["results"] if not result["passed"]
             ]
+            summary["failures"] = failures
+            for failure in failures:
+                detail = (failure.get("error") or
+                          f"baseline={failure.get('baseline_exit')} patched={failure.get('patched_exit')} "
+                          f"tamper_blocked={failure.get('tamper_blocked')}")
+                print(f"::error title=multilingual replay {failure['id']}::{detail}")
         print(json.dumps(summary, ensure_ascii=False))
         return 0 if report["status"] == "completed" else 1
     if args.command == "benchmark":

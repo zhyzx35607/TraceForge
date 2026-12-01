@@ -100,7 +100,10 @@ def test_node_test_observer_proves_failure_and_preserves_suite(tmp_path):
     patch = {'path': 'src/index.js', 'before': 'answer = () => 1', 'after': 'answer = () => 2',
              'reason': 'Correct answer', 'evidence_ids': ['source']}
     result = run_verification(project, [patch], settings, 'node-observer')
-    assert result['regression_fixed'], result
+    assert result['regression_fixed'], (
+        f"baseline={result['baseline']!r}\npatched={result['patched']!r}\n"
+        f"limitations={result['limitations']!r}"
+    )
     assert result['baseline']['tests']['framework'] == 'node'
     assert result['baseline']['tests']['failed'] == 1
     assert result['patched']['tests']['passed'] == 1
@@ -122,7 +125,10 @@ def test_go_test_json_observer_proves_failure_and_preserves_suite(tmp_path):
     patch = {'path': 'pkg/answer.go', 'before': 'return 1', 'after': 'return 2',
              'reason': 'Correct answer', 'evidence_ids': ['source']}
     result = run_verification(project, [patch], settings, 'go-observer')
-    assert result['regression_fixed'], result
+    assert result['regression_fixed'], (
+        f"baseline={result['baseline']!r}\npatched={result['patched']!r}\n"
+        f"limitations={result['limitations']!r}"
+    )
     assert result['baseline']['tests']['framework'] == 'go'
     assert result['baseline']['tests']['failed'] == 1
     assert result['patched']['tests']['passed'] == 1
