@@ -172,6 +172,15 @@ def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypa
     assert commands[1][-1].endswith('vcvars64.bat" x64 >nul && set')
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='MSVC toolchain is Windows-only')
+def test_clean_environment_resolves_windows_sdk_library_paths(tmp_path):
+    environment = clean_environment(tmp_path)
+    normalized = {key.upper(): value for key, value in environment.items()}
+    required = ('LIB', 'INCLUDE', 'LIBPATH', 'VCTOOLSINSTALLDIR', 'WINDOWSSDKDIR')
+    missing = [key for key in required if not normalized.get(key, '').strip()]
+    assert not missing, f'MSVC environment is incomplete: {missing}'
+
+
 def test_timeout_and_cancellation(repository):
     _, settings, project, patch = repository
     settings.test_timeout = 0.15

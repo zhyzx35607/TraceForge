@@ -114,7 +114,8 @@ def test_node_test_observer_proves_failure_and_preserves_suite(tmp_path):
              'reason': 'Correct answer', 'evidence_ids': ['source']}
     result = run_verification(project, [patch], settings, 'node-observer')
     assert result['regression_fixed'], (
-        f"baseline={result['baseline']!r}\npatched={result['patched']!r}\n"
+        f"baseline stderr tail={result['baseline']['stderr'][-1500:]!r}\n"
+        f"patched stderr tail={result['patched']['stderr'][-1500:]!r}\n"
         f"limitations={result['limitations']!r}"
     )
     assert result['baseline']['tests']['framework'] == 'node'
