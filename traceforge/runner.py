@@ -147,9 +147,23 @@ def clean_environment(workspace: Path) -> dict[str, str]:
     # Windows environment-variable names are not.
     result = {key.upper(): value for key, value in os.environ.items() if key.upper() in allowed}
     required_msvc_settings = {'LIB', 'INCLUDE', 'LIBPATH', 'VCTOOLSINSTALLDIR', 'WINDOWSSDKDIR'}
-    if (sys.platform == 'win32'
-            and not all(result.get(key, '').strip() for key in required_msvc_settings)):
-        result.update(_msvc_environment())
+    if sys.platform == 'win32':
+        # Hosted Windows images may expose the Visual Studio environment through
+        # the vcvarsall activation script. Invoke it when the inherited process
+        # environment is incomplete; retain only the allowlisted toolchain keys.
+        if not all(result.get(key, '').strip() for key in required_msvc_settings):
+            activated = _msvc_environment()
+            if activated.get('PATH'):
+                activated['PATH'] = activated['PATH'] + os.pathsep + result.get('PATH', '')
+            result.update(activated)
+        # Some toolchains (notably Cargo's MSVC linker) need PATH additions
+        # discovered from vcvars even when the required SDK variables exist.
+        if os.name == 'nt' and (not result.get('PATH') or not any(
+                segment.casefold().endswith(('\\hostx64\\x64', '\\bin'))
+                for segment in result['PATH'].split(os.pathsep))):
+            activated = _msvc_environment()
+            if activated.get('PATH'):
+                result['PATH'] = activated['PATH'] + os.pathsep + result.get('PATH', '')
     home = workspace / '.traceforge-home'
     home.mkdir(exist_ok=True)
     result.update({'HOME': str(home), 'USERPROFILE': str(home), 'TMP': str(home), 'TEMP': str(home),
@@ -224,6 +238,45 @@ def _msvc_environment() -> dict[str, str]:
         normalized = {key.upper(): value for key, value in result.items()}
         if all(normalized.get(key, '').strip() for key in required):
             return result
+
+    # A few hosted images install the compiler and SDK but their developer
+    # command scripts fail to initialize from a non-interactive child process.
+    # Construct the x64 search paths from the installed, versioned toolchain
+    # directories as a deterministic fallback; never guess an SDK version.
+    for installation in installations:
+        msvc_root = installation / 'VC' / 'Tools' / 'MSVC'
+        msvc_versions = sorted((path for path in msvc_root.iterdir() if path.is_dir()), reverse=True) \
+            if msvc_root.is_dir() else []
+        if not msvc_versions:
+            continue
+        msvc = msvc_versions[0]
+        sdk_roots = [Path(root) / 'Windows Kits' / '10' for root in program_files if root]
+        sdk_roots.extend((Path(r'C:\Program Files (x86)') / 'Windows Kits' / '10',
+                          Path(r'C:\Program Files') / 'Windows Kits' / '10'))
+        for sdk in dict.fromkeys(sdk_roots):
+            sdk_lib = sdk / 'Lib'
+            sdk_versions = sorted((path for path in sdk_lib.iterdir() if path.is_dir()), reverse=True) \
+                if sdk_lib.is_dir() else []
+            sdk_version = next((path for path in sdk_versions
+                                if all((path / part / 'x64').is_dir() for part in ('um', 'ucrt'))), None)
+            if sdk_version is None:
+                continue
+            vc_bin = msvc / 'bin' / 'HostX64' / 'x64'
+            result = {
+                'PATH': str(vc_bin),
+                'LIB': os.pathsep.join(str(path) for path in (
+                    msvc / 'lib' / 'x64', sdk_version / 'um' / 'x64', sdk_version / 'ucrt' / 'x64')),
+                'INCLUDE': os.pathsep.join(str(path) for path in (
+                    msvc / 'include', sdk / 'Include' / sdk_version.name / 'shared',
+                    sdk / 'Include' / sdk_version.name / 'um', sdk / 'Include' / sdk_version.name / 'ucrt')),
+                'LIBPATH': os.pathsep.join(str(path) for path in (
+                    msvc / 'lib' / 'x64', sdk_version / 'um' / 'x64', sdk_version / 'ucrt' / 'x64')),
+                'VCTOOLSINSTALLDIR': str(msvc) + os.sep,
+                'WINDOWSSDKDIR': str(sdk) + os.sep,
+                'WINDOWSSDKVERSION': sdk_version.name + os.sep,
+            }
+            if all(Path(value.rstrip('\\/')).is_dir() for value in result['LIB'].split(os.pathsep)):
+                return result
     return {}
 
 
