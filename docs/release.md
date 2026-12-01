@@ -1,6 +1,6 @@
 # 本地发布与独立安装
 
-TraceForge 的 wheel 包含后端、编译后的网页、固定结算样例和十个基准案例。它不依赖原源码目录；使用者需要 Python 3.11+，安装器会安装声明的 Python 依赖。Docker 验证仍需本机 Docker 和预先准备的镜像。
+TraceForge 的 wheel 包含后端、编译后的网页、固定结算样例、十个旧版基准案例和 60 个多语言事故案例。它不依赖原源码目录；使用者需要 Python 3.11+，安装器会安装声明的 Python 依赖。Docker 验证仍需本机 Docker 和预先准备的镜像。
 
 当前只构建本地发行文件，没有上传 PyPI、GitHub Release 或部署外部服务。
 

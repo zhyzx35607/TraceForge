@@ -67,7 +67,7 @@ cd ..
 
 macOS/Linux 的启动命令为 `.venv/bin/python -m traceforge serve`。项目包含对应 CI 配置，但请以实际运行结果为准。
 
-也可以安装已构建的 `dist/traceforge_agent-0.1.0-py3-none-any.whl`。wheel 内含前端、演示和十个基准案例；安装后的用户无需 Node.js 或源码目录。构建、独立安装和复现步骤见 [发布包说明](docs/release.md)。这不包含 Python 解释器、Docker 或第三方 Python 依赖，依赖仍由安装器解析安装。
+也可以安装已构建的 wheel。wheel 内含前端、演示、十个旧版基准案例和 60 个多语言事故案例；安装后的用户无需 Node.js 或源码目录。构建、独立安装和复现步骤见 [发布包说明](docs/release.md)。这不包含 Python 解释器、Docker 或第三方 Python 依赖，依赖仍由安装器解析安装。
 
 ## 接入自己的仓库
 
