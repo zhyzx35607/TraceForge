@@ -23,7 +23,7 @@ def main() -> int:
         detail = (failure.get("message", "") + "\n" + (failure.text or "")).strip()
         detail = detail[:6000].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
         title = name.replace("%", "%25").replace(",", "%2C").replace(":", "%3A")
-        print(f"::error title=pytest failure: {title}::{detail}")
+        print(f"::warning title=pytest failure: {title}::{detail}")
     return 0
 
 

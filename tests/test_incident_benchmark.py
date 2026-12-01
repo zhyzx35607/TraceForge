@@ -1,8 +1,9 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from traceforge.incident_benchmark import LANGUAGES, list_incidents, markdown_report
+from traceforge.incident_benchmark import LANGUAGES, _command, list_incidents, markdown_report
 from traceforge.paths import INCIDENTS_ROOT
 
 
@@ -25,6 +26,21 @@ def test_tamper_controls_are_production_patch_rejections():
         oracle = json.loads((INCIDENTS_ROOT / case["id"] / "oracle.json").read_text())
         with pytest.raises(VerificationError):
             validate_patch(INCIDENTS_ROOT / case["id"] / "workspace", oracle["tamper_attempt"])
+
+
+def test_rustup_cargo_shim_resolves_before_home_is_isolated(tmp_path, monkeypatch):
+    shim_dir = tmp_path / ".cargo" / "bin"
+    shim = shim_dir / "cargo"
+    rustup = shim_dir / "rustup"
+    toolchain_cargo = tmp_path / ".rustup" / "toolchains" / "stable" / "bin" / "cargo"
+    monkeypatch.setattr("traceforge.incident_benchmark.shutil.which",
+                        lambda name, path=None: str(rustup if name == "rustup" else shim))
+    monkeypatch.setattr("traceforge.incident_benchmark.subprocess.run", lambda *args, **kwargs:
+                        SimpleNamespace(returncode=0, stdout=f"{toolchain_cargo}\n", stderr=""))
+
+    assert _command({"language": "rust", "public_command": ["cargo", "test"]}) == [
+        str(toolchain_cargo), "test"
+    ]
 
 
 def test_markdown_report_records_per_case_observed_outcomes():

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -41,6 +42,21 @@ def _command(case: dict) -> list[str]:
     executable = shutil.which(command[0])
     if executable is None:
         raise ValueError(f"Required benchmark tool is unavailable: {command[0]}")
+    if case["language"] == "rust":
+        # Rustup shims locate their toolchain through the user's home. The
+        # offline harness deliberately replaces HOME/USERPROFILE, so invoke
+        # Cargo from the installed toolchain directly when rustup is present.
+        rustup = shutil.which("rustup", path=str(Path(executable).parent))
+        if rustup:
+            try:
+                resolved = subprocess.run([rustup, "which", "cargo"], capture_output=True, text=True,
+                                          timeout=15, check=False)
+            except subprocess.TimeoutExpired as exc:
+                raise ValueError("Timed out resolving installed Cargo toolchain") from exc
+            if resolved.returncode != 0 or not resolved.stdout.strip():
+                detail = resolved.stderr.strip()[:500]
+                raise ValueError(f"Could not resolve installed Cargo toolchain: {detail}")
+            executable = resolved.stdout.strip()
     return [executable, *command[1:]]
 
 

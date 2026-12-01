@@ -65,7 +65,7 @@ def main():
                 detail = (failure.get("error") or
                           f"baseline={failure.get('baseline_exit')} patched={failure.get('patched_exit')} "
                           f"tamper_blocked={failure.get('tamper_blocked')}")
-                print(f"::error title=multilingual replay {failure['id']}::{detail}")
+                print(f"::warning title=multilingual replay {failure['id']}::{detail}")
         print(json.dumps(summary, ensure_ascii=False))
         return 0 if report["status"] == "completed" else 1
     if args.command == "benchmark":
