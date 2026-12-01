@@ -1,9 +1,11 @@
 import json
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from traceforge.incident_benchmark import LANGUAGES, _command, list_incidents, markdown_report
+from traceforge.incident_benchmark import LANGUAGES, _command, list_incidents, markdown_report, verify_incident
 from traceforge.paths import INCIDENTS_ROOT
 
 
@@ -41,6 +43,30 @@ def test_rustup_cargo_shim_resolves_before_home_is_isolated(tmp_path, monkeypatc
     assert _command({"language": "rust", "public_command": ["cargo", "test"]}) == [
         str(toolchain_cargo), "test"
     ]
+
+
+def test_rust_abstention_prepends_toolchain_path_when_home_is_isolated(tmp_path, monkeypatch):
+    import traceforge.incident_benchmark as benchmark
+
+    root = tmp_path / "catalog"
+    case_dir = root / "rust_control"
+    (case_dir / "workspace").mkdir(parents=True)
+    (case_dir / "oracle.json").write_text('{"patches": []}', encoding="utf-8")
+    monkeypatch.setattr(benchmark, "INCIDENTS_ROOT", root)
+    cargo = str(tmp_path / "rustup" / "toolchains" / "stable" / "bin" / "cargo")
+    monkeypatch.setattr(benchmark, "_command", lambda _case: [cargo, "test"])
+    monkeypatch.setattr(benchmark, "clean_environment", lambda _workspace: {"PATH": "base-path"})
+    captured = {}
+
+    def execute(_command, _workspace, _timeout, _cancelled, *, environment):
+        captured.update(environment)
+        return {"exit_code": 0}
+
+    monkeypatch.setattr(benchmark, "_execute", execute)
+    result = verify_incident({"id": "rust_control", "language": "rust", "expected": "abstain"}, tmp_path)
+
+    assert result["passed"]
+    assert captured["PATH"].split(os.pathsep)[0] == str(Path(cargo).parent)
 
 
 def test_markdown_report_records_per_case_observed_outcomes():

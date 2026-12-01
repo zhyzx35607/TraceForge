@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -83,6 +84,9 @@ def verify_incident(case: dict, work_root: Path, *, go_cache: Path | None = None
                                    GOCACHE=str(go_cache or work / "gocache"), CARGO_NET_OFFLINE="true",
                                    CARGO_HOME=str(work / "cargo-home"), CARGO_TARGET_DIR=str(work / "cargo-target"),
                                    GOENV="off")
+                if case["language"] == "rust":
+                    cargo_bin = str(Path(command[0]).parent)
+                    environment["PATH"] = cargo_bin + os.pathsep + environment.get("PATH", "")
                 baseline = _execute(command, workspace, TEST_TIMEOUT, lambda: False, environment=environment)
                 result["baseline_exit"] = baseline["exit_code"]
                 result["passed"] = result["baseline_exit"] == 0 and not patches
