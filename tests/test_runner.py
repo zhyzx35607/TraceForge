@@ -110,6 +110,26 @@ def test_clean_environment_and_bounded_output(repository, monkeypatch):
     assert '[output truncated]' in result['baseline']['stdout']
 
 
+def test_clean_environment_preserves_msvc_build_settings_on_windows(repository, monkeypatch):
+    root, _settings, _project, _patch = repository
+    monkeypatch.setattr('traceforge.runner.sys.platform', 'win32')
+    monkeypatch.setenv('LIB', 'C:\\VisualStudio\\VC\\Lib')
+    monkeypatch.setenv('LIBPATH', 'C:\\WindowsSDK\\Lib')
+    monkeypatch.setenv('INCLUDE', 'C:\\VisualStudio\\VC\\Include')
+    monkeypatch.setenv('VCToolsInstallDir', 'C:\\VisualStudio\\VC\\Tools')
+    monkeypatch.setenv('WindowsSDKLibVersion', '10.0.26100.0')
+    monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'private-cloud-key')
+
+    environment = clean_environment(root)
+
+    assert environment['LIB'] == 'C:\\VisualStudio\\VC\\Lib'
+    assert environment['LIBPATH'] == 'C:\\WindowsSDK\\Lib'
+    assert environment['INCLUDE'] == 'C:\\VisualStudio\\VC\\Include'
+    assert environment['VCToolsInstallDir'] == 'C:\\VisualStudio\\VC\\Tools'
+    assert environment['WindowsSDKLibVersion'] == '10.0.26100.0'
+    assert 'AWS_SECRET_ACCESS_KEY' not in environment
+
+
 def test_timeout_and_cancellation(repository):
     _, settings, project, patch = repository
     settings.test_timeout = 0.15

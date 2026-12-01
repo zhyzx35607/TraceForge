@@ -133,6 +133,15 @@ def _snapshot(root: Path, destination: Path, manifest: dict[str, str]) -> None:
 def clean_environment(workspace: Path) -> dict[str, str]:
     # Do not inherit tokens, proxy credentials, cloud credentials or Python injection settings.
     allowed = {'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE'}
+    if sys.platform == 'win32':
+        # MSVC's linker needs these paths and selectors from the Visual Studio developer
+        # environment to find the Windows SDK libraries (for example ucrt.lib).
+        allowed.update({
+            'LIB', 'LIBPATH', 'INCLUDE', 'VCTOOLSINSTALLDIR', 'VCINSTALLDIR', 'VSINSTALLDIR',
+            'VISUALSTUDIOVERSION', 'WINDOWSSDKDIR', 'WINDOWSSDKVERSION', 'WINDOWSSDKLIBVERSION',
+            'WINDOWSSDKBINPATH', 'WINDOWSSDKVERBINPATH', 'UNIVERSALCRTSDKDIR', 'UCRTVERSION',
+            'VSCMD_ARG_TGT_ARCH', 'VSCMD_ARG_HOST_ARCH', 'VSCMD_ARG_APP_PLAT', 'VSCMD_VER', 'PLATFORM',
+        })
     result = {key: value for key, value in os.environ.items() if key.upper() in allowed}
     home = workspace / '.traceforge-home'
     home.mkdir(exist_ok=True)
