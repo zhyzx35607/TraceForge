@@ -18,7 +18,9 @@ from traceforge.observers.multilang import (
 from traceforge.runner import (
     VerificationError,
     _docker_command,
+    _msvc_environment,
     _test_invocation,
+    clean_environment,
     observed_command,
     run_verification,
 )
@@ -165,7 +167,13 @@ def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path, lo
     # user package-cache lock held by another job or local Cargo process.
     cargo_home = tmp_path / 'cargo-home'
     cargo_home.mkdir()
-    cargo_env = {**os.environ, 'CARGO_HOME': str(cargo_home)}
+    cargo_env = clean_environment(tmp_path)
+    cargo_env['CARGO_HOME'] = str(cargo_home)
+    if os.name == 'nt':
+        # `cargo generate-lockfile` also invokes the compiler/linker to inspect
+        # targets on Windows, so it needs the same initialized MSVC environment
+        # as the later observed verification process.
+        cargo_env.update(_msvc_environment())
     (root / 'src').mkdir(parents=True)
     (root / 'tests').mkdir()
     (root / 'Cargo.toml').write_text(
