@@ -136,8 +136,8 @@ def test_clean_environment_loads_msvc_settings_when_missing(repository, monkeypa
     root, _settings, _project, _patch = repository
     monkeypatch.setattr('traceforge.runner.sys.platform', 'win32')
     monkeypatch.setenv('ProgramFiles(x86)', str(tmp_path))
-    for key in ('LIB', 'INCLUDE'):
-        monkeypatch.delenv(key, raising=False)
+    for key in ('LIB', 'INCLUDE', 'LIBPATH', 'VCToolsInstallDir', 'WindowsSDKDir'):
+        monkeypatch.setenv(key, '')
 
     vswhere = tmp_path / 'Microsoft Visual Studio' / 'Installer' / 'vswhere.exe'
     vswhere.parent.mkdir(parents=True)

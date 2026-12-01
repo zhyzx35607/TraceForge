@@ -144,7 +144,9 @@ def clean_environment(workspace: Path) -> dict[str, str]:
         # environment to find the Windows SDK libraries (for example ucrt.lib).
         allowed.update(_WINDOWS_TOOLCHAIN_ENV)
     result = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    if sys.platform == 'win32' and not {'LIB', 'INCLUDE'} <= result.keys():
+    required_msvc_settings = {'LIB', 'INCLUDE', 'LIBPATH', 'VCTOOLSINSTALLDIR', 'WINDOWSSDKDIR'}
+    if (sys.platform == 'win32'
+            and not all(result.get(key, '').strip() for key in required_msvc_settings)):
         result.update(_msvc_environment())
     home = workspace / '.traceforge-home'
     home.mkdir(exist_ok=True)
