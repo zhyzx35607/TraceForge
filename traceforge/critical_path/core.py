@@ -1,4 +1,5 @@
 """Span normalization, causal graph validation, and latency attribution."""
+
 from __future__ import annotations
 
 import heapq
@@ -16,6 +17,8 @@ class Span:
     end: float
     parent_id: str | None = None
     links: tuple[str, ...] = ()
+    service: str = "unknown"
+    operation: str = "unknown"
 
     @property
     def duration(self) -> float:
@@ -50,9 +53,15 @@ def parse_trace(data: Any, *, max_spans: int = 100_000) -> tuple[list[Span], lis
                 diagnostics.append(f"duplicate_span:{sid}")
                 continue
             start, end = row.get("start"), row.get("end")
-            if (isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, (int, float))
-                    or not isinstance(end, (int, float)) or not math.isfinite(start) or not math.isfinite(end)
-                    or end < start):
+            if (
+                isinstance(start, bool)
+                or isinstance(end, bool)
+                or not isinstance(start, (int, float))
+                or not isinstance(end, (int, float))
+                or not math.isfinite(start)
+                or not math.isfinite(end)
+                or end < start
+            ):
                 diagnostics.append(f"invalid_interval:{sid}")
                 continue
             parent = row.get("parent_id", row.get("parent_span_id"))
@@ -62,7 +71,13 @@ def parse_trace(data: Any, *, max_spans: int = 100_000) -> tuple[list[Span], lis
                 diagnostics.append(f"invalid_links:{sid}")
                 raw_links = []
             links = tuple(sorted({_identifier(link, f"span[{index}].link") for link in raw_links}))
-            spans.append(Span(sid, float(start), float(end), parent, links))
+            service = row.get("service", row.get("service_name", "unknown"))
+            operation = row.get("operation", row.get("name", "unknown"))
+            if not isinstance(service, str) or not service:
+                service = "unknown"
+            if not isinstance(operation, str) or not operation:
+                operation = "unknown"
+            spans.append(Span(sid, float(start), float(end), parent, links, service, operation))
             seen.add(sid)
         except TraceInputError as exc:
             diagnostics.append(f"invalid_span:{index}:{exc}")
@@ -202,20 +217,21 @@ def analyze(spans: list[Span], diagnostics: list[str] | None = None, *, include_
         contributions[sid] = _union_length(covered) - before
     gaps = max(0.0, duration - path_coverage)
     off_path = [(span.start, span.end) for span in spans if span.span_id not in path]
-    overlap = _union_length([
-        (max(a, c), min(b, d))
-        for a, b in path_intervals for c, d in off_path
-        if min(b, d) > max(a, c)
-    ])
+    overlap = _union_length(
+        [(max(a, c), min(b, d)) for a, b in path_intervals for c, d in off_path if min(b, d) > max(a, c)]
+    )
     rankings = sorted(
-        ({"span_id": sid, "contribution": value, "duration": by_id[sid].duration}
-         for sid, value in contributions.items()),
+        (
+            {"span_id": sid, "contribution": value, "duration": by_id[sid].duration}
+            for sid, value in contributions.items()
+        ),
         key=lambda row: (-row["contribution"], row["span_id"]),
     )
     # Include all span IDs in rankings, with zero contribution for parallel/non-path work.
     ranked_ids = {row["span_id"] for row in rankings}
-    rankings.extend({"span_id": sid, "contribution": 0.0, "duration": by_id[sid].duration}
-                    for sid in by_id if sid not in ranked_ids)
+    rankings.extend(
+        {"span_id": sid, "contribution": 0.0, "duration": by_id[sid].duration} for sid in by_id if sid not in ranked_ids
+    )
     rankings.sort(key=lambda row: (-row["contribution"], row["span_id"]))
     trace_start = min((span.start for span in spans), default=0.0)
     trace_end = max((span.end for span in spans), default=trace_start)
@@ -252,14 +268,59 @@ def analyze(spans: list[Span], diagnostics: list[str] | None = None, *, include_
             "unresolved_gaps": gaps,
             "contribution_total": sum(contributions.values()),
             "per_span": rankings,
+            "per_service": _group_contributions(path, contributions, by_id, "service"),
+            "per_operation": _group_contributions(path, contributions, by_id, "operation"),
         },
         "diagnostics": sorted(messages),
         "diagnostics_structured": structured,
     }
 
 
-def report(source: str | Path, *, max_bytes: int = 16 * 1024 * 1024,
-           max_spans: int = 100_000, include_links: bool = True) -> dict[str, Any]:
+def _group_contributions(
+    path: list[str], contributions: dict[str, float], by_id: dict[str, Span], field: str
+) -> list[dict[str, Any]]:
+    totals: dict[str, float] = {}
+    for sid in path:
+        key = getattr(by_id[sid], field)
+        totals[key] = totals.get(key, 0.0) + contributions[sid]
+    return [{field: key, "contribution": totals[key]} for key in sorted(totals)]
+
+
+def aggregate_reports(reports: list[dict[str, Any]], *, tail_quantile: float = 0.95) -> dict[str, Any]:
+    """Summarize causal contribution totals for the slowest traces."""
+    if not reports or isinstance(tail_quantile, bool) or not 0 < tail_quantile <= 1:
+        raise TraceInputError("reports must be non-empty and tail_quantile must be in (0, 1]")
+    ordered = sorted(reports, key=lambda item: item["critical_path_duration"])
+    cutoff_index = min(len(ordered) - 1, math.ceil((len(ordered) - 1) * tail_quantile))
+    cutoff = ordered[cutoff_index]["critical_path_duration"]
+    tail = [item for item in ordered if item["critical_path_duration"] >= cutoff]
+    services: dict[str, float] = {}
+    operations: dict[str, float] = {}
+    for item in tail:
+        for row in item["attribution"]["per_service"]:
+            services[row["service"]] = services.get(row["service"], 0.0) + row["contribution"]
+        for row in item["attribution"]["per_operation"]:
+            operations[row["operation"]] = operations.get(row["operation"], 0.0) + row["contribution"]
+
+    def rows(values: dict[str, float], field: str) -> list[dict[str, Any]]:
+        return [
+            {field: key, "contribution": values[key]} for key in sorted(values, key=lambda key: (-values[key], key))
+        ]
+
+    return {
+        "trace_count": len(reports),
+        "tail_quantile": tail_quantile,
+        "tail_trace_count": len(tail),
+        "tail_cutoff": cutoff,
+        "tail_mean_duration": sum(item["critical_path_duration"] for item in tail) / len(tail),
+        "per_service": rows(services, "service"),
+        "per_operation": rows(operations, "operation"),
+    }
+
+
+def report(
+    source: str | Path, *, max_bytes: int = 16 * 1024 * 1024, max_spans: int = 100_000, include_links: bool = True
+) -> dict[str, Any]:
     path = Path(source)
     if max_bytes < 0 or path.stat().st_size > max_bytes:
         raise TraceInputError(f"input exceeds {max_bytes} bytes")
