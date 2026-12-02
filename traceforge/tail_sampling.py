@@ -90,7 +90,8 @@ class TailSampler:
         self.events: list[dict[str, Any]] = []
 
     def _decide(self, trace: Trace, decision: bool, reason: str) -> dict[str, Any]:
-        result = {"trace_id": trace.trace_id, "decision": "retained" if decision else "dropped", "reason": reason,
+        result = {"trace_id": trace.trace_id, "decision": "retained" if decision else "dropped",
+                  "reason": reason, "reason_code": reason, "incomplete": reason.startswith(("decision_timeout", "incomplete")),
                   "span_count": len(trace.spans)}
         self.counters[result["decision"]] += 1
         self.events.append(result)
@@ -107,7 +108,7 @@ class TailSampler:
             trace = self._remove(next(iter(self.traces)))
             self.counters["capacity_evicted"] += 1
             result = {"trace_id": trace.trace_id, "decision": "dropped", "reason": "capacity_evicted",
-                      "span_count": len(trace.spans)}
+                      "reason_code": "capacity_evicted", "incomplete": True, "span_count": len(trace.spans)}
             self.counters["dropped"] += 1
             self.events.append(result)
 
@@ -132,6 +133,16 @@ class TailSampler:
         trace.last_seen = timestamp
         self._spans += 1
         self._bytes += encoded_size
+        # Enforce per-trace constraints immediately. An oversized trace cannot
+        # be made admissible by evicting unrelated traces.
+        if len(trace.spans) > self.max_spans or trace.byte_size > self.max_bytes:
+            self._remove(trace_id)
+            self.counters["capacity_evicted"] += 1
+            self.counters["dropped"] += 1
+            self.events.append({"trace_id": trace_id, "decision": "dropped", "reason": "capacity_evicted",
+                                "reason_code": "capacity_evicted", "incomplete": True,
+                                "span_count": len(trace.spans)})
+            return self.events[before:]
         if span.get("complete") is True:
             trace = self._remove(trace_id)
             result = self.policy.evaluate(list(trace.spans.values()))
@@ -184,16 +195,32 @@ def replay(lines: Iterable[str], sampler: TailSampler) -> dict[str, Any]:
     return {"decisions": sampler.events, "counters": sampler.counters}
 
 
+def stream(lines: Iterable[str], sampler: TailSampler) -> dict[str, Any]:
+    """Consume JSONL incrementally and report all terminal outcomes by class."""
+    for line in lines:
+        if line.strip():
+            item = json.loads(line)
+            sampler.add_span(item["span"], now=float(item.get("time", 0)))
+    sampler.finish()
+    return {"events": sampler.events, "counters": dict(sampler.counters),
+            "retained": sampler.counters["retained"], "dropped": sampler.counters["dropped"],
+            "timed_out": sampler.counters["timed_out"],
+            "capacity_evicted": sampler.counters["capacity_evicted"]}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Replay JSONL spans through a deterministic tail sampler")
     parser.add_argument("--input", default="-", help="JSONL file, or - for stdin")
     parser.add_argument("--latency-ms", type=float, default=float("inf"))
     parser.add_argument("--sample-rate", type=float, default=0.0)
     parser.add_argument("--seed", default="")
+    parser.add_argument("--stream", action="store_true", help="include streaming outcome counts")
     args = parser.parse_args(argv)
     def run(source: Iterable[str]) -> None:
         policy = any_policy(error_policy(), latency_policy(args.latency_ms), probability_policy(args.sample_rate, args.seed))
-        print(json.dumps(replay(source, TailSampler(policy)), sort_keys=True))
+        sampler = TailSampler(policy)
+        result = stream(source, sampler) if args.stream else replay(source, sampler)
+        print(json.dumps(result, sort_keys=True))
     if args.input == "-":
         run(sys.stdin)
     else:
