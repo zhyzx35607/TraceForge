@@ -2,7 +2,7 @@ import json
 import subprocess
 import sys
 
-from traceforge.critical_path import analyze, parse_trace
+from traceforge.critical_path import analyze, build_graph, parse_trace
 
 
 def test_overlapping_parallel_branches_and_linked_causal_path():
@@ -15,6 +15,57 @@ def test_overlapping_parallel_branches_and_linked_causal_path():
     result = analyze(spans, diagnostics)
     assert result["critical_path"] == ["root", "slow", "async"]
     assert result["critical_path_duration"] == 22
+    attribution = result["attribution"]
+    assert attribution["on_path_duration"] == 22
+    assert attribution["contribution_total"] == 22
+    assert attribution["parallel_overlap"] == 3
+    assert attribution["unresolved_gaps"] == 0
+    assert [(row["span_id"], row["contribution"]) for row in attribution["per_span"][:3]] == [
+        ("root", 10), ("async", 7), ("slow", 5),
+    ]
+
+
+def test_serial_parallel_gaps_and_link_policy():
+    spans, diagnostics = parse_trace({"spans": [
+        {"id": "root", "start": 0, "end": 4},
+        {"id": "serial", "start": 4, "end": 7, "parent_id": "root"},
+        {"id": "parallel", "start": 1, "end": 3, "parent_id": "root"},
+        {"id": "linked", "start": 9, "end": 11, "links": ["serial"]},
+    ]})
+    result = analyze(spans, diagnostics)
+    assert result["critical_path"] == ["root", "serial", "linked"]
+    assert result["critical_path_duration"] == 11
+    assert result["attribution"] == {
+        "on_path_duration": 9,
+        "parallel_overlap": 2,
+        "unresolved_gaps": 2,
+        "contribution_total": 9,
+        "per_span": [
+            {"span_id": "root", "contribution": 4, "duration": 4},
+            {"span_id": "serial", "contribution": 3, "duration": 3},
+            {"span_id": "linked", "contribution": 2, "duration": 2},
+            {"span_id": "parallel", "contribution": 0.0, "duration": 2},
+        ],
+    }
+    edges, edge_diagnostics = build_graph(spans, include_links=False)
+    assert "linked" not in edges["serial"]
+    assert edge_diagnostics == []
+    without_links = analyze(spans, include_links=False)
+    assert without_links["critical_path"] == ["root", "serial"]
+
+
+def test_duplicate_invalid_timing_and_cycle_are_diagnosed():
+    spans, diagnostics = parse_trace({"spans": [
+        {"id": "dup", "start": 0, "end": 2},
+        {"id": "dup", "start": 0, "end": 3},
+        {"id": "negative", "start": 3, "end": 2},
+        {"id": "a", "start": 0, "end": 1, "parent_id": "b"},
+        {"id": "b", "start": 1, "end": 2, "parent_id": "a"},
+    ]})
+    result = analyze(spans, diagnostics)
+    assert "duplicate_span:dup" in result["diagnostics"]
+    assert "invalid_interval:negative" in result["diagnostics"]
+    assert "cycle:a,b" in result["diagnostics"]
 
 
 def test_deterministic_tie_and_malformed_graph_diagnostics():

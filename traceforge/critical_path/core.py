@@ -1,0 +1,223 @@
+"""Span normalization, causal graph validation, and latency attribution."""
+from __future__ import annotations
+
+import heapq
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True, slots=True)
+class Span:
+    span_id: str
+    start: float
+    end: float
+    parent_id: str | None = None
+    links: tuple[str, ...] = ()
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+class TraceInputError(ValueError):
+    """Invalid or over-limit trace input."""
+
+
+def _identifier(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value or len(value) > 256 or any(ord(c) < 32 for c in value):
+        raise TraceInputError(f"{field} must be a non-empty string of at most 256 characters")
+    return value
+
+
+def parse_trace(data: Any, *, max_spans: int = 100_000) -> tuple[list[Span], list[str]]:
+    """Normalize JSON span rows; malformed rows are excluded and diagnosed."""
+    rows = data.get("spans") if isinstance(data, dict) else data
+    if not isinstance(rows, list) or isinstance(max_spans, bool) or max_spans < 0 or len(rows) > max_spans:
+        raise TraceInputError(f"spans must be an array with at most {max_spans} entries")
+    spans: list[Span] = []
+    diagnostics: list[str] = []
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            diagnostics.append(f"invalid_span:{index}:not_object")
+            continue
+        try:
+            sid = _identifier(row.get("span_id", row.get("id")), f"span[{index}].id")
+            if sid in seen:
+                diagnostics.append(f"duplicate_span:{sid}")
+                continue
+            start, end = row.get("start"), row.get("end")
+            if (isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, (int, float))
+                    or not isinstance(end, (int, float)) or not math.isfinite(start) or not math.isfinite(end)
+                    or end < start):
+                diagnostics.append(f"invalid_interval:{sid}")
+                continue
+            parent = row.get("parent_id", row.get("parent_span_id"))
+            parent = _identifier(parent, f"span[{index}].parent_id") if parent is not None else None
+            raw_links = row.get("links", [])
+            if not isinstance(raw_links, list):
+                diagnostics.append(f"invalid_links:{sid}")
+                raw_links = []
+            links = tuple(sorted({_identifier(link, f"span[{index}].link") for link in raw_links}))
+            spans.append(Span(sid, float(start), float(end), parent, links))
+            seen.add(sid)
+        except TraceInputError as exc:
+            diagnostics.append(f"invalid_span:{index}:{exc}")
+    return sorted(spans, key=lambda span: span.span_id), diagnostics
+
+
+def build_graph(spans: list[Span], *, include_links: bool = True) -> tuple[dict[str, set[str]], list[str]]:
+    """Build predecessor-to-dependent edges; links may be disabled by policy."""
+    by_id = {span.span_id: span for span in spans}
+    edges = {sid: set() for sid in by_id}
+    diagnostics: list[str] = []
+    for span in spans:
+        refs = ([span.parent_id] if span.parent_id else []) + (list(span.links) if include_links else [])
+        for ref in refs:
+            if ref not in by_id:
+                diagnostics.append(f"missing_reference:{span.span_id}:{ref}")
+            else:
+                edges[ref].add(span.span_id)
+    return edges, diagnostics
+
+
+def _union_length(intervals: list[tuple[float, float]]) -> float:
+    intervals = sorted((start, end) for start, end in intervals if end > start)
+    if not intervals:
+        return 0.0
+    total, left, right = 0.0, *intervals[0]
+    for start, end in intervals[1:]:
+        if start > right:
+            total += right - left
+            left, right = start, end
+        else:
+            right = max(right, end)
+    return total + right - left
+
+
+def analyze(spans: list[Span], diagnostics: list[str] | None = None, *, include_links: bool = True) -> dict[str, Any]:
+    """Return a deterministic causal path and interval-based latency attribution.
+
+    Path contributions are incremental timeline coverage in path order, so nested
+    parent/child time is not counted twice. Gaps are elapsed path time without a
+    selected span. Parallel overlap is the union of off-path work intersecting
+    selected-path coverage; it is descriptive and does not inflate path duration.
+    """
+    messages = list(diagnostics or [])
+    by_id = {span.span_id: span for span in spans}
+    edges, graph_messages = build_graph(spans, include_links=include_links)
+    messages.extend(graph_messages)
+    indegree = {sid: 0 for sid in by_id}
+    for targets in edges.values():
+        for target in targets:
+            indegree[target] += 1
+    roots = sorted(sid for sid, degree in indegree.items() if degree == 0)
+    ready = roots.copy()
+    heapq.heapify(ready)
+    order: list[str] = []
+    while ready:
+        sid = heapq.heappop(ready)
+        order.append(sid)
+        for target in sorted(edges[sid]):
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                heapq.heappush(ready, target)
+    cyclic = sorted(set(by_id) - set(order))
+    if cyclic:
+        messages.append("cycle:" + ",".join(cyclic))
+    undirected = {sid: set() for sid in by_id}
+    for source, targets in edges.items():
+        for target in targets:
+            undirected[source].add(target)
+            undirected[target].add(source)
+    components = 0
+    unseen = set(by_id)
+    while unseen:
+        components += 1
+        stack = [min(unseen)]
+        unseen.remove(stack[0])
+        while stack:
+            for neighbor in undirected[stack.pop()] & unseen:
+                unseen.remove(neighbor)
+                stack.append(neighbor)
+    if components > 1:
+        messages.append(f"disconnected_components:{components}")
+
+    # Longest elapsed causal route, including idle gaps between linked spans.
+    best: dict[str, float] = {}
+    finish: dict[str, float] = {}
+    successor: dict[str, str | None] = {}
+    for sid in reversed(order):
+        span = by_id[sid]
+        children = [child for child in sorted(edges[sid]) if child in best]
+        if children:
+            child = min(children, key=lambda item: (-best[item], item))
+            finish[sid] = max(span.end, finish[child])
+            best[sid] = max(0.0, finish[sid] - span.start)
+            successor[sid] = child
+        else:
+            finish[sid] = span.end
+            best[sid] = span.duration
+            successor[sid] = None
+    root = min((sid for sid in roots if sid in best), key=lambda sid: (-best[sid], sid), default=None)
+    path: list[str] = []
+    cursor = root
+    while cursor is not None:
+        path.append(cursor)
+        cursor = successor[cursor]
+    path_intervals = [(by_id[sid].start, by_id[sid].end) for sid in path]
+    path_coverage = _union_length(path_intervals)
+    path_start = min((by_id[sid].start for sid in path), default=0.0)
+    path_end = max((by_id[sid].end for sid in path), default=path_start)
+    duration = max(0.0, path_end - path_start) if path else 0.0
+
+    contributions: dict[str, float] = {}
+    covered: list[tuple[float, float]] = []
+    for sid in path:
+        interval = (by_id[sid].start, by_id[sid].end)
+        before = _union_length(covered)
+        covered.append(interval)
+        contributions[sid] = _union_length(covered) - before
+    gaps = max(0.0, duration - path_coverage)
+    off_path = [(span.start, span.end) for span in spans if span.span_id not in path]
+    overlap = _union_length([
+        (max(a, c), min(b, d))
+        for a, b in path_intervals for c, d in off_path
+        if min(b, d) > max(a, c)
+    ])
+    rankings = sorted(
+        ({"span_id": sid, "contribution": value, "duration": by_id[sid].duration}
+         for sid, value in contributions.items()),
+        key=lambda row: (-row["contribution"], row["span_id"]),
+    )
+    # Include all span IDs in rankings, with zero contribution for parallel/non-path work.
+    ranked_ids = {row["span_id"] for row in rankings}
+    rankings.extend({"span_id": sid, "contribution": 0.0, "duration": by_id[sid].duration}
+                    for sid in by_id if sid not in ranked_ids)
+    rankings.sort(key=lambda row: (-row["contribution"], row["span_id"]))
+    return {
+        "critical_path_duration": duration,
+        "critical_path": path,
+        "contributing_spans": path,
+        "span_count": len(spans),
+        "attribution": {
+            "on_path_duration": path_coverage,
+            "parallel_overlap": overlap,
+            "unresolved_gaps": gaps,
+            "contribution_total": sum(contributions.values()),
+            "per_span": rankings,
+        },
+        "diagnostics": sorted(messages),
+    }
+
+
+def report(source: str | Path, *, max_bytes: int = 16 * 1024 * 1024,
+           max_spans: int = 100_000, include_links: bool = True) -> dict[str, Any]:
+    path = Path(source)
+    if max_bytes < 0 or path.stat().st_size > max_bytes:
+        raise TraceInputError(f"input exceeds {max_bytes} bytes")
+    spans, diagnostics = parse_trace(json.loads(path.read_text(encoding="utf-8")), max_spans=max_spans)
+    return analyze(spans, diagnostics, include_links=include_links)
