@@ -10,33 +10,57 @@ from pathlib import Path
 from typing import Any
 
 _HEX = re.compile(r"^[0-9a-fA-F]+$")
+_U64_MAX = 2**64 - 1
 
 
 @dataclass(frozen=True)
 class IngestLimits:
     max_payload_bytes: int = 16_000_000
     max_resources: int = 10_000
+    max_scopes: int = 50_000
     max_spans: int = 100_000
     max_attributes_per_record: int = 256
     max_attribute_value_bytes: int = 16_384
     max_string_bytes: int = 4_096
+    max_nesting_depth: int = 32
 
 
 @dataclass
 class IngestResult:
     spans: list[dict[str, Any]] = field(default_factory=list)
     diagnostics: list[dict[str, Any]] = field(default_factory=list)
-    summary: dict[str, int] = field(default_factory=lambda: {
-        "accepted": 0, "rejected": 0, "truncated_resources": 0,
-        "truncated_spans": 0, "truncated_attributes": 0,
-    })
+    summary: dict[str, int] = field(
+        default_factory=lambda: {
+            "accepted": 0,
+            "rejected": 0,
+            "truncated_resources": 0,
+            "truncated_scopes": 0,
+            "truncated_spans": 0,
+            "truncated_attributes": 0,
+        }
+    )
 
 
 def _diag(result: IngestResult, code: str, record: str, message: str) -> None:
     result.diagnostics.append({"code": code, "record": record, "message": message[:256]})
 
 
-def _bounded_value(value: Any, limit: int) -> tuple[Any, bool]:
+def _check_depth(value: Any, max_depth: int, depth: int = 0) -> bool:
+    if depth > max_depth:
+        return False
+    if isinstance(value, dict):
+        return all(
+            _check_depth(key, max_depth, depth + 1) and _check_depth(child, max_depth, depth + 1)
+            for key, child in value.items()
+        )
+    if isinstance(value, list):
+        return all(_check_depth(child, max_depth, depth + 1) for child in value)
+    return True
+
+
+def _bounded_value(value: Any, limit: int, max_depth: int, depth: int = 0) -> tuple[Any, bool]:
+    if depth > max_depth:
+        raise ValueError("attribute nesting depth exceeds configured limit")
     if isinstance(value, dict):
         if len(value) != 1:
             raise ValueError("OTLP AnyValue must contain exactly one value")
@@ -61,67 +85,87 @@ def _bounded_value(value: Any, limit: int) -> tuple[Any, bool]:
             except (ValueError, OverflowError) as exc:
                 raise ValueError("invalid intValue") from exc
         if key == "doubleValue":
-            number = float(val)
+            try:
+                number = float(val)
+            except (ValueError, TypeError, OverflowError) as exc:
+                raise ValueError("invalid doubleValue") from exc
             if not math.isfinite(number):
                 raise ValueError("doubleValue must be finite")
             return number, False
         if key == "bytesValue":
-            raw = str(val).encode("utf-8")
+            if not isinstance(val, str):
+                raise ValueError("bytesValue must be base64 text")
+            raw = val.encode("utf-8")
             return {"bytes": raw[:limit].decode("utf-8", "ignore")}, len(raw) > limit
         if key == "arrayValue":
-            values = val.get("values", []) if isinstance(val, dict) else []
+            values = val.get("values", []) if isinstance(val, dict) else None
+            if not isinstance(values, list):
+                raise ValueError("arrayValue.values must be a list")
             out = []
             truncated = False
             for item in values[:limit]:
-                converted, cut = _bounded_value(item, limit)
+                converted, cut = _bounded_value(item, limit, max_depth, depth + 1)
                 out.append(converted)
                 truncated |= cut
             return out, truncated or len(values) > limit
-        values = val.get("values", []) if isinstance(val, dict) else []
-        attrs, _ = _attributes(values, limit, limit)
+        values = val.get("values", []) if isinstance(val, dict) else None
+        if not isinstance(values, list):
+            raise TypeError("kvlistValue.values must be a list")
+        attrs, _ = _attributes(values, limit, limit, max_depth, depth + 1)
         return attrs, False
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        if isinstance(value, str):
-            raw = value.encode("utf-8")
-            return raw[:limit].decode("utf-8", "ignore"), len(raw) > limit
+    if isinstance(value, str):
+        raw = value.encode("utf-8")
+        return raw[:limit].decode("utf-8", "ignore"), len(raw) > limit
+    if isinstance(value, (int, float, bool)) or value is None:
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("attribute number must be finite")
         return value, False
     raise ValueError("invalid attribute value")
 
 
-def _attributes(items: Any, count_limit: int, value_limit: int) -> tuple[list[dict[str, Any]], int]:
+def _attributes(
+    items: Any, count_limit: int, value_limit: int, max_depth: int, depth: int = 0
+) -> tuple[list[dict[str, Any]], int, int]:
     if not isinstance(items, list):
         raise TypeError("attributes must be a list")
     found: dict[str, Any] = {}
     duplicates = 0
+    truncated_values = 0
     for item in items[:count_limit]:
         if not isinstance(item, dict) or not isinstance(item.get("key"), str) or "value" not in item:
             raise ValueError("malformed attribute")
         key = item["key"]
-        val, _cut = _bounded_value(item["value"], value_limit)
+        if len(key.encode("utf-8")) > value_limit:
+            key = key.encode("utf-8")[:value_limit].decode("utf-8", "ignore")
+            truncated_values += 1
+        val, cut = _bounded_value(item["value"], value_limit, max_depth, depth)
+        truncated_values += int(cut)
         if key in found:
             duplicates += 1
         found[key] = val
-    return [{"key": key, "value": found[key]} for key in sorted(found)], duplicates
+    return [{"key": key, "value": found[key]} for key in sorted(found)], duplicates, truncated_values
 
 
 def _timestamp(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, (str, int)):
         raise TypeError("timestamp must be decimal nanoseconds")
+    if isinstance(value, str) and not value.isdecimal():
+        raise ValueError("timestamp must be decimal nanoseconds")
     number = int(value)
-    if number < 0 or number > 2**64 - 1:
+    if number < 0 or number > _U64_MAX:
         raise ValueError("timestamp outside uint64 range")
     return number
 
 
 def _id(value: Any, digits: int, label: str, optional: bool = False) -> str | None:
-    if optional and not value:
+    if optional and value == "":
         return None
     if not isinstance(value, str) or len(value) != digits or not _HEX.fullmatch(value) or int(value, 16) == 0:
         raise ValueError(f"invalid {label}")
     return value.lower()
 
 
-def _status(span: dict[str, Any]) -> dict[str, Any]:
+def _status(span: dict[str, Any], string_limit: int) -> dict[str, Any]:
     raw = span.get("status", {}) or {}
     if not isinstance(raw, dict):
         raise TypeError("status must be an object")
@@ -135,12 +179,41 @@ def _status(span: dict[str, Any]) -> dict[str, Any]:
     message = raw.get("message", "")
     if not isinstance(message, str):
         raise TypeError("status message must be a string")
-    return {"code": code, "message": message}
+    return {"code": code, "message": message.encode("utf-8")[:string_limit].decode("utf-8", "ignore")}
+
+
+def _scope_info(scope: dict[str, Any], limits: IngestLimits, record: str, result: IngestResult) -> dict[str, Any]:
+    raw = scope.get("scope", {}) or {}
+    if not isinstance(raw, dict):
+        raise TypeError("scope must be an object")
+    name, version = raw.get("name", ""), raw.get("version", "")
+    if not isinstance(name, str) or not isinstance(version, str):
+        raise TypeError("scope name and version must be strings")
+    attrs, duplicates, truncated = _attributes(
+        raw.get("attributes", []),
+        limits.max_attributes_per_record,
+        limits.max_attribute_value_bytes,
+        limits.max_nesting_depth,
+    )
+    if duplicates:
+        _diag(result, "duplicate_attribute", record, f"{duplicates} duplicate scope attribute key(s); last value kept")
+    result.summary["truncated_attributes"] += truncated
+    if len(raw.get("attributes", [])) > limits.max_attributes_per_record:
+        result.summary["truncated_attributes"] += len(raw["attributes"]) - limits.max_attributes_per_record
+    return {
+        "name": name.encode("utf-8")[: limits.max_string_bytes].decode("utf-8", "ignore"),
+        "version": version.encode("utf-8")[: limits.max_string_bytes].decode("utf-8", "ignore"),
+        "attributes": attrs,
+    }
 
 
 def ingest(payload: dict[str, Any], limits: IngestLimits | None = None) -> IngestResult:
     limits = limits or IngestLimits()
     result = IngestResult()
+    if not _check_depth(payload, limits.max_nesting_depth):
+        _diag(result, "nesting_too_deep", "payload", "payload exceeds configured nesting depth")
+        result.summary["rejected"] += 1
+        return result
     resources = payload.get("resourceSpans") if isinstance(payload, dict) else None
     if not isinstance(resources, list):
         _diag(result, "invalid_payload", "payload", "resourceSpans must be a list")
@@ -148,80 +221,166 @@ def ingest(payload: dict[str, Any], limits: IngestLimits | None = None) -> Inges
         return result
     if len(resources) > limits.max_resources:
         result.summary["truncated_resources"] += len(resources) - limits.max_resources
-        resources = resources[:limits.max_resources]
+        resources = resources[: limits.max_resources]
+    scope_count = 0
+    seen_spans: set[tuple[str, str]] = set()
+    parent_links: list[tuple[str, str, str]] = []
     for ri, resource_span in enumerate(resources):
         rid = f"resourceSpans[{ri}]"
         if not isinstance(resource_span, dict):
             result.summary["rejected"] += 1
             _diag(result, "invalid_resource", rid, "resource entry must be an object")
             continue
+        raw_resource = resource_span.get("resource", {}) or {}
         try:
-            attrs, duplicates = _attributes(resource_span.get("resource", {}).get("attributes", []),
-                                            limits.max_attributes_per_record, limits.max_attribute_value_bytes)
+            if not isinstance(raw_resource, dict):
+                raise TypeError("resource must be an object")
+            attrs, duplicates, truncated = _attributes(
+                raw_resource.get("attributes", []),
+                limits.max_attributes_per_record,
+                limits.max_attribute_value_bytes,
+                limits.max_nesting_depth,
+            )
         except (ValueError, TypeError, AttributeError) as exc:
             result.summary["rejected"] += 1
             _diag(result, "invalid_resource", rid, str(exc))
             continue
         if duplicates:
-            _diag(result, "duplicate_attribute", rid, f"{duplicates} duplicate resource attribute key(s); last value kept")
+            _diag(
+                result, "duplicate_attribute", rid, f"{duplicates} duplicate resource attribute key(s); last value kept"
+            )
+        result.summary["truncated_attributes"] += truncated
+        raw_resource_attrs = raw_resource.get("attributes", [])
+        if len(raw_resource_attrs) > limits.max_attributes_per_record:
+            result.summary["truncated_attributes"] += len(raw_resource_attrs) - limits.max_attributes_per_record
         scopes = resource_span.get("scopeSpans", [])
         if not isinstance(scopes, list):
             result.summary["rejected"] += 1
             _diag(result, "invalid_scope", rid, "scopeSpans must be a list")
             continue
         for si, scope in enumerate(scopes):
-            spans = scope.get("spans", []) if isinstance(scope, dict) else None
+            if scope_count >= limits.max_scopes:
+                result.summary["truncated_scopes"] += len(scopes) - si
+                result.summary["truncated_spans"] += sum(
+                    len(s.get("spans", []))
+                    for s in scopes[si:]
+                    if isinstance(s, dict) and isinstance(s.get("spans", []), list)
+                )
+                break
+            scope_count += 1
+            scope_record = f"{rid}.scopeSpans[{si}]"
+            if not isinstance(scope, dict):
+                result.summary["rejected"] += 1
+                _diag(result, "invalid_scope", scope_record, "scope entry must be an object")
+                continue
+            try:
+                scope_data = _scope_info(scope, limits, scope_record, result)
+            except (ValueError, TypeError, AttributeError) as exc:
+                result.summary["rejected"] += 1
+                _diag(result, "invalid_scope", scope_record, str(exc))
+                scope_data = {"name": "", "version": "", "attributes": []}
+            spans = scope.get("spans", [])
             if not isinstance(spans, list):
                 result.summary["rejected"] += 1
-                _diag(result, "invalid_scope", f"{rid}.scopeSpans[{si}]", "spans must be a list")
+                _diag(result, "invalid_scope", scope_record, "spans must be a list")
                 continue
             for pi, span in enumerate(spans):
-                record = f"{rid}.scopeSpans[{si}].spans[{pi}]"
+                record = f"{scope_record}.spans[{pi}]"
                 if result.summary["accepted"] + result.summary["rejected"] >= limits.max_spans:
-                    result.summary["truncated_spans"] += 1
-                    continue
+                    result.summary["truncated_spans"] += len(spans) - pi
+                    break
                 try:
                     if not isinstance(span, dict):
                         raise TypeError("span must be an object")
-                    trace_id = _id(span.get("traceId"), 32, "trace ID")
-                    span_id = _id(span.get("spanId"), 16, "span ID")
-                    parent = _id(span.get("parentSpanId", ""), 16, "parent span ID", optional=True)
-                    start, end = _timestamp(span.get("startTimeUnixNano")), _timestamp(span.get("endTimeUnixNano"))
+                    try:
+                        trace_id = _id(span.get("traceId"), 32, "trace ID")
+                        span_id = _id(span.get("spanId"), 16, "span ID")
+                        parent = _id(span.get("parentSpanId", ""), 16, "parent span ID", optional=True)
+                    except ValueError as exc:
+                        _diag(result, "invalid_identifier", record, str(exc))
+                        raise
+                    try:
+                        start, end = _timestamp(span.get("startTimeUnixNano")), _timestamp(span.get("endTimeUnixNano"))
+                    except (TypeError, ValueError) as exc:
+                        _diag(result, "invalid_timestamp", record, str(exc))
+                        raise
                     if end < start:
+                        _diag(result, "timestamp_order", record, "end timestamp precedes start timestamp")
                         raise ValueError("end timestamp precedes start timestamp")
-                    span_attrs, dups = _attributes(span.get("attributes", []), limits.max_attributes_per_record,
-                                                  limits.max_attribute_value_bytes)
+                    span_attrs, dups, truncated = _attributes(
+                        span.get("attributes", []),
+                        limits.max_attributes_per_record,
+                        limits.max_attribute_value_bytes,
+                        limits.max_nesting_depth,
+                    )
                     if dups:
-                        _diag(result, "duplicate_attribute", record, f"{dups} duplicate span attribute key(s); last value kept")
-                    if len(span.get("attributes", [])) > limits.max_attributes_per_record:
-                        result.summary["truncated_attributes"] += len(span["attributes"]) - limits.max_attributes_per_record
-                    if any(isinstance(a["value"], str) and len(a["value"].encode()) >= limits.max_attribute_value_bytes for a in span_attrs):
-                        result.summary["truncated_attributes"] += 1
-                    result.spans.append({"trace_id": trace_id, "span_id": span_id, "parent_span_id": parent,
-                                         "start_time_unix_nano": start, "end_time_unix_nano": end,
-                                         "name": str(span.get("name", ""))[:limits.max_string_bytes],
-                                         "kind": int(span.get("kind", 0)), "status": _status(span),
-                                         "resource_attributes": attrs, "attributes": span_attrs})
+                        _diag(
+                            result,
+                            "duplicate_attribute",
+                            record,
+                            f"{dups} duplicate span attribute key(s); last value kept",
+                        )
+                    result.summary["truncated_attributes"] += truncated
+                    raw_span_attrs = span.get("attributes", [])
+                    if len(raw_span_attrs) > limits.max_attributes_per_record:
+                        result.summary["truncated_attributes"] += len(raw_span_attrs) - limits.max_attributes_per_record
+                    name = span.get("name", "")
+                    if not isinstance(name, str):
+                        raise TypeError("span name must be a string")
+                    kind = span.get("kind", 0)
+                    if isinstance(kind, bool) or not isinstance(kind, int):
+                        raise TypeError("span kind must be an integer")
+                    if (trace_id, span_id) in seen_spans:
+                        _diag(result, "duplicate_span_id", record, "span ID is duplicated within the trace")
+                        raise ValueError("duplicate span ID")
+                    seen_spans.add((trace_id, span_id))
+                    result.spans.append(
+                        {
+                            "trace_id": trace_id,
+                            "span_id": span_id,
+                            "parent_span_id": parent,
+                            "start_time_unix_nano": start,
+                            "end_time_unix_nano": end,
+                            "name": name.encode("utf-8")[: limits.max_string_bytes].decode("utf-8", "ignore"),
+                            "kind": kind,
+                            "status": _status(span, limits.max_string_bytes),
+                            "resource_attributes": attrs,
+                            "scope": scope_data,
+                            "attributes": span_attrs,
+                        }
+                    )
                     result.summary["accepted"] += 1
+                    if parent:
+                        parent_links.append((trace_id, parent, record))
                 except (ValueError, TypeError, OverflowError, AttributeError) as exc:
                     result.summary["rejected"] += 1
                     _diag(result, "invalid_span", record, str(exc))
+    known = {(span["trace_id"], span["span_id"]) for span in result.spans}
+    for trace_id, parent_id, record in parent_links:
+        if (trace_id, parent_id) not in known:
+            _diag(result, "unresolved_parent", record, "parent span ID was not found in this trace payload")
     return result
 
 
 def read_otlp_json(path: str | Path, limits: IngestLimits | None = None) -> IngestResult:
     limits = limits or IngestLimits()
     file_path = Path(path)
-    if file_path.stat().st_size > limits.max_payload_bytes:
-        result = IngestResult()
-        result.summary["rejected"] = 1
+    result = IngestResult()
+    try:
+        with file_path.open("rb") as stream:
+            raw = stream.read(limits.max_payload_bytes + 1)
+    except OSError as exc:
+        result.summary["rejected"] += 1
+        _diag(result, "input_error", "payload", str(exc))
+        return result
+    if len(raw) > limits.max_payload_bytes:
+        result.summary["rejected"] += 1
         _diag(result, "payload_too_large", "payload", "payload exceeds configured byte limit")
         return result
     try:
-        payload = json.loads(file_path.read_text(encoding="utf-8"))
-    except (UnicodeError, json.JSONDecodeError) as exc:
-        result = IngestResult()
-        result.summary["rejected"] = 1
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        result.summary["rejected"] += 1
         _diag(result, "invalid_json", "payload", str(exc))
         return result
     return ingest(payload, limits)

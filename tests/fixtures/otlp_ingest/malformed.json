@@ -1,0 +1,2 @@
+{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","parentSpanId":"dddddddddddddddd","startTimeUnixNano":"20","endTimeUnixNano":"10"},{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"cccccccccccccccc","parentSpanId":"eeeeeeeeeeeeeeee","startTimeUnixNano":"10","endTimeUnixNano":"20"},{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"cccccccccccccccc","startTimeUnixNano":"10","endTimeUnixNano":"20"},{"traceId":"bad","spanId":"ffffffffffffffff","startTimeUnixNano":"10","endTimeUnixNano":"20"}]}]}]}
+
