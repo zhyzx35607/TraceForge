@@ -69,12 +69,30 @@ def parse_trace(data: Any, *, max_spans: int = 100_000) -> tuple[list[Span], lis
     return sorted(spans, key=lambda span: span.span_id), diagnostics
 
 
-def build_graph(spans: list[Span], *, include_links: bool = True) -> tuple[dict[str, set[str]], list[str]]:
-    """Build predecessor-to-dependent edges; links may be disabled by policy."""
+def build_graph(spans: list[Span], *, include_links: bool = True,
+                max_spans: int = 100_000) -> tuple[dict[str, set[str]], list[str]]:
+    """Build a bounded predecessor-to-dependent graph."""
+    if (not isinstance(spans, list) or isinstance(max_spans, bool)
+            or not isinstance(max_spans, int) or max_spans < 0 or len(spans) > max_spans):
+        raise TraceInputError(f"spans must be an array with at most {max_spans} entries")
     by_id = {span.span_id: span for span in spans}
+    if len(by_id) != len(spans):
+        raise TraceInputError("spans must have unique identifiers")
     edges = {sid: set() for sid in by_id}
     diagnostics: list[str] = []
     for span in spans:
+        if span.duration < 0:
+            diagnostics.append(f"negative_duration:{span.span_id}")
+        if not math.isfinite(span.start) or not math.isfinite(span.end):
+            diagnostics.append(f"invalid_timestamp:{span.span_id}")
+        if span.end < span.start:
+            diagnostics.append(f"inconsistent_timestamps:{span.span_id}")
+        if span.parent_id in by_id and span.start < by_id[span.parent_id].start:
+            diagnostics.append(f"inconsistent_timestamps:{span.span_id}")
+        if include_links:
+            for link in span.links:
+                if link in by_id and span.start < by_id[link].start:
+                    diagnostics.append(f"inconsistent_timestamps:{span.span_id}")
         refs = ([span.parent_id] if span.parent_id else []) + (list(span.links) if include_links else [])
         for ref in refs:
             if ref not in by_id:
@@ -203,6 +221,18 @@ def analyze(spans: list[Span], diagnostics: list[str] | None = None, *, include_
     trace_end = max((span.end for span in spans), default=trace_start)
     wall_clock = max(0.0, trace_end - trace_start)
     summed_duration = sum(span.duration for span in spans)
+    structured = []
+    for message in sorted(set(messages)):
+        if message.startswith("cycle:"):
+            structured.append({"code": "cycle", "span_ids": message.partition(":")[2].split(",")})
+        elif message.startswith("negative_duration:"):
+            structured.append({"code": "negative_duration", "span_id": message.partition(":")[2]})
+        elif message.startswith("inconsistent_timestamps:"):
+            structured.append({"code": "inconsistent_timestamps", "span_id": message.partition(":")[2]})
+        elif message.startswith("invalid_timestamp:"):
+            structured.append({"code": "invalid_timestamp", "span_id": message.partition(":")[2]})
+        else:
+            structured.append({"code": message.partition(":")[0], "message": message})
     return {
         "critical_path_duration": duration,
         "critical_path": path,
@@ -224,6 +254,7 @@ def analyze(spans: list[Span], diagnostics: list[str] | None = None, *, include_
             "per_span": rankings,
         },
         "diagnostics": sorted(messages),
+        "diagnostics_structured": structured,
     }
 
 

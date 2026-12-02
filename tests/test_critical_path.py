@@ -2,7 +2,9 @@ import json
 import subprocess
 import sys
 
-from traceforge.critical_path import analyze, build_graph, parse_trace
+import pytest
+
+from traceforge.critical_path import Span, analyze, build_graph, parse_trace
 
 
 def test_overlapping_parallel_branches_and_linked_causal_path():
@@ -116,3 +118,24 @@ def test_reports_wall_clock_and_summed_duration_with_parent_diagnostic():
         "critical_path_contribution": 10,
     }
     assert "missing_parent:orphan:missing" in result["diagnostics"]
+
+
+def test_bounded_graph_and_machine_readable_timing_and_cycle_diagnostics():
+    spans = [
+        # Span permits direct callers to supply invalid timestamps; analyze must still diagnose them.
+        Span("negative", 4, 2),
+        Span("a", 0, 1, "b"),
+        Span("b", 0, 1, "a"),
+    ]
+    result = analyze(spans)
+    diagnostics = result["diagnostics_structured"]
+    assert {item["code"] for item in diagnostics} >= {"cycle", "negative_duration", "inconsistent_timestamps"}
+    assert {"code": "cycle", "span_ids": ["a", "b"]} in diagnostics
+    with pytest.raises(ValueError, match="at most 2"):
+        build_graph(spans, max_spans=2)
+    ordered, input_diagnostics = parse_trace({"spans": [
+        {"id": "parent", "start": 5, "end": 9},
+        {"id": "child", "start": 2, "end": 4, "parent_id": "parent"},
+    ]})
+    result = analyze(ordered, input_diagnostics)
+    assert {"code": "inconsistent_timestamps", "span_id": "child"} in result["diagnostics_structured"]
