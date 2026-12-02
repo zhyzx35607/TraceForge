@@ -78,7 +78,8 @@ def build_graph(spans: list[Span], *, include_links: bool = True) -> tuple[dict[
         refs = ([span.parent_id] if span.parent_id else []) + (list(span.links) if include_links else [])
         for ref in refs:
             if ref not in by_id:
-                diagnostics.append(f"missing_reference:{span.span_id}:{ref}")
+                kind = "missing_parent" if ref == span.parent_id else "missing_link"
+                diagnostics.append(f"{kind}:{span.span_id}:{ref}")
             else:
                 edges[ref].add(span.span_id)
     return edges, diagnostics
@@ -198,11 +199,23 @@ def analyze(spans: list[Span], diagnostics: list[str] | None = None, *, include_
     rankings.extend({"span_id": sid, "contribution": 0.0, "duration": by_id[sid].duration}
                     for sid in by_id if sid not in ranked_ids)
     rankings.sort(key=lambda row: (-row["contribution"], row["span_id"]))
+    trace_start = min((span.start for span in spans), default=0.0)
+    trace_end = max((span.end for span in spans), default=trace_start)
+    wall_clock = max(0.0, trace_end - trace_start)
+    summed_duration = sum(span.duration for span in spans)
     return {
         "critical_path_duration": duration,
         "critical_path": path,
         "contributing_spans": path,
         "span_count": len(spans),
+        "timing": {
+            "wall_clock_duration": wall_clock,
+            "summed_span_duration": summed_duration,
+            "overlap_duration": max(0.0, summed_duration - _union_length(
+                [(span.start, span.end) for span in spans]
+            )),
+            "critical_path_contribution": sum(contributions.values()),
+        },
         "attribution": {
             "on_path_duration": path_coverage,
             "parallel_overlap": overlap,

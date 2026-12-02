@@ -81,7 +81,7 @@ def test_deterministic_tie_and_malformed_graph_diagnostics():
     result = analyze(spans, diagnostics)
     assert result["critical_path"] == ["r", "a"]
     assert any(item.startswith("invalid_interval:bad") for item in result["diagnostics"])
-    assert any(item.startswith("missing_reference:x:absent") for item in result["diagnostics"])
+    assert any(item.startswith("missing_parent:x:absent") for item in result["diagnostics"])
     assert any(item.startswith("cycle:") for item in result["diagnostics"])
     assert any(item.startswith("disconnected_components:") for item in result["diagnostics"])
 
@@ -97,3 +97,22 @@ def test_cli_output_is_byte_identical(tmp_path):
     second = subprocess.check_output(command)
     assert first == second
     assert json.loads(first)["critical_path"] == ["a", "b"]
+
+
+def test_reports_wall_clock_and_summed_duration_with_parent_diagnostic():
+    spans, diagnostics = parse_trace({"spans": [
+        {"id": "root", "start": 0, "end": 10},
+        {"id": "left", "start": 1, "end": 8, "parent_id": "root"},
+        {"id": "right", "start": 2, "end": 6, "parent_id": "root"},
+        {"id": "orphan", "start": 12, "end": 14, "parent_id": "missing"},
+    ]})
+    result = analyze(spans, diagnostics)
+    assert result["critical_path"] == ["root", "left"]
+    assert result["critical_path_duration"] == 10
+    assert result["timing"] == {
+        "wall_clock_duration": 14,
+        "summed_span_duration": 23,
+        "overlap_duration": 11,
+        "critical_path_contribution": 10,
+    }
+    assert "missing_parent:orphan:missing" in result["diagnostics"]
