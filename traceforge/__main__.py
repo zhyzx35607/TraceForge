@@ -18,6 +18,8 @@ def main(argv=None):
         return join_main(argv[1:])
     if argv and argv[0] == "ingest":
         from .ingest.otlp import main as ingest_main
+    elif argv and argv[0] == "otlp-ingest":
+        from .otlp_ingest.cli import main as ingest_main
         return ingest_main(argv[1:])
     parser = argparse.ArgumentParser(prog="traceforge")
     commands = parser.add_subparsers(dest="command")
