@@ -29,6 +29,18 @@ In live mode, select two to six parallel read-only branches. Compare their evide
 
 The [60-case offline report](docs/benchmark-60.md) records reference outcomes and refusal and test-editing controls. Run `traceforge incidents-verify --report docs/benchmark-60.md` with Node.js 22+, Go and Cargo available. Cargo verification requires the project's up-to-date lockfile and runs offline.
 
+## Incident reports
+
+Turn a Chrome Trace Event JSON recording into a self-contained HTML timeline with nested spans, searchable messages, recorded errors and outcomes, slow-span highlights, and selectable excerpts:
+
+```sh
+python -m traceforge incident-report trace.json --out incident.html
+# Equivalent module command:
+python -m traceforge.incident_report trace.json --out incident.html
+```
+
+The report opens locally without a TraceForge server. Span messages, error locations, and outcomes are shown when recorded in the trace event fields. Use `--slow-ms 250` to change the measured-duration highlight threshold.
+
 ## Docker 演示
 
 ```sh

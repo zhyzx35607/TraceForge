@@ -35,6 +35,8 @@ def main(argv=None):
     benchmark.add_argument("--case", action="append", dest="cases", help="Case ID; repeat to select several")
     incidents = commands.add_parser("incidents-verify", help="Verify generated multilingual incidents offline")
     incidents.add_argument("--report", default="docs/benchmark-60.md")
+    from .incident_report.cli import add_parser as add_incident_report_parser
+    add_incident_report_parser(commands)
     profile = commands.add_parser("profile", help="Analyze a Chrome Trace Event JSON file")
     profile.add_argument("trace", help="Path to trace JSON")
     profile.add_argument("--format", choices=["json", "text"], default="text")
@@ -48,6 +50,9 @@ def main(argv=None):
         from .diagnostics import doctor
         print(json.dumps(asyncio.run(doctor(Settings.from_env(), smoke=args.smoke)), ensure_ascii=False, indent=2))
         return 0
+    if args.command == "incident-report":
+        from .incident_report.cli import write_report
+        return write_report(args.trace, args.out, args.slow_ms)
     if args.command == "evaluate":
         from .evaluation import main as evaluate
         return evaluate()
