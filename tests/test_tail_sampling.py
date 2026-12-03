@@ -8,6 +8,7 @@ from traceforge.tail_sampling import (
     latency_policy,
     probability_policy,
     replay,
+    stream,
 )
 
 
@@ -45,3 +46,31 @@ def test_jsonl_replay_is_identical():
         return replay(fixture, TailSampler(any_policy(error_policy(), probability_policy(0.5, "seed"))))
     assert run() == run()
     assert run()["decisions"][0]["reason"] == "policy_match"
+
+
+def test_span_and_byte_limits_evict_oversized_trace_with_reason_code():
+    sampler = TailSampler(any_policy(error_policy()), max_spans=1, max_bytes=100)
+    sampler.add_span(span("t", "1"), now=0)
+    event = sampler.add_span(span("t", "2"), now=1)[0]
+    assert event["reason_code"] == "capacity_evicted"
+    assert event["incomplete"] is True
+    assert not sampler.traces
+
+    byte_limited = TailSampler(any_policy(error_policy()), max_bytes=20)
+    event = byte_limited.add_span(span("large", "1", payload="x" * 100), now=0)[0]
+    assert event["reason_code"] == "capacity_evicted"
+    assert byte_limited.counters["dropped"] == 1
+
+
+def test_incomplete_reason_and_stream_accounting():
+    sampler = TailSampler(any_policy(error_policy(), probability_policy(0)), max_traces=1,
+                          decision_timeout=2)
+    lines = [json.dumps({"time": 0, "span": span("evicted", "1")}),
+             json.dumps({"time": 1, "span": span("timed", "1")}),
+             json.dumps({"time": 4, "span": span("kept", "1", complete=True, error=True)})]
+    result = stream(lines, sampler)
+    timed = next(event for event in result["events"] if event["trace_id"] == "timed")
+    assert timed["reason_code"] == "decision_timeout_drop"
+    assert timed["incomplete"] is True
+    assert (result["retained"], result["dropped"], result["timed_out"],
+            result["capacity_evicted"]) == (1, 2, 1, 1)
