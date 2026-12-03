@@ -105,6 +105,31 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS trace_spans_start ON trace_spans(start_time_unix_nano);
                 CREATE INDEX IF NOT EXISTS trace_spans_trace ON trace_spans(trace_id, start_time_unix_nano);
+                CREATE TABLE IF NOT EXISTS span_annotations (
+                    trace_id TEXT NOT NULL, span_id TEXT NOT NULL, data TEXT NOT NULL,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    PRIMARY KEY(trace_id,span_id),
+                    FOREIGN KEY(trace_id,span_id) REFERENCES trace_spans(trace_id,span_id)
+                );
+                CREATE TABLE IF NOT EXISTS investigations (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS investigation_spans (
+                    investigation_id TEXT NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
+                    trace_id TEXT NOT NULL, span_id TEXT NOT NULL, position INTEGER NOT NULL,
+                    PRIMARY KEY(investigation_id,trace_id,span_id),
+                    FOREIGN KEY(trace_id,span_id) REFERENCES trace_spans(trace_id,span_id)
+                );
+                CREATE INDEX IF NOT EXISTS investigation_spans_order
+                    ON investigation_spans(investigation_id,position);
+                CREATE TABLE IF NOT EXISTS investigation_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, object_type TEXT NOT NULL,
+                    object_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS investigation_events_object
+                    ON investigation_events(object_type,object_id,id);
                 PRAGMA user_version=1;
             """)
 
@@ -424,5 +449,156 @@ class Store:
 
     def trace_details(self, trace_id: str) -> list[dict]:
         with self.connect() as db:
-            return [json.loads(row[0]) for row in db.execute(
-                "SELECT data FROM trace_spans WHERE trace_id=? ORDER BY start_time_unix_nano,span_id", (trace_id,))]
+            rows = db.execute("""SELECT s.data,a.data AS annotation FROM trace_spans s
+                LEFT JOIN span_annotations a USING(trace_id,span_id)
+                WHERE s.trace_id=? ORDER BY s.start_time_unix_nano,s.span_id""", (trace_id,))
+            return [{**json.loads(row["data"]), **self._annotation(json.loads(row["annotation"]) if row["annotation"] else None)}
+                    for row in rows]
+
+    @staticmethod
+    def _annotation(data: dict | None) -> dict:
+        return data or {"bookmarked": False, "labels": [], "note": "", "severity": "medium"}
+
+    @staticmethod
+    def _span_reference(value: dict) -> tuple[str, str]:
+        return str(value["trace_id"]).lower(), str(value["span_id"]).lower()
+
+    @staticmethod
+    def _investigation_event(db, object_type: str, object_id: str, kind: str, payload: dict) -> None:
+        now = utcnow()
+        db.execute("INSERT INTO investigation_events(object_type,object_id,kind,payload,created_at) VALUES(?,?,?,?,?)",
+                   (object_type, object_id, kind, encode(sanitized(payload)), now))
+
+    def set_span_annotation(self, trace_id: str, span_id: str, data: dict) -> dict:
+        from .retrieval import redact
+
+        annotation = {
+            "bookmarked": bool(data.get("bookmarked", False)),
+            "labels": [redact(str(label)).strip()[:80] for label in data.get("labels", []) if str(label).strip()][:20],
+            "note": redact(str(data.get("note", "")))[:4000],
+            "severity": data.get("severity", "medium"),
+        }
+        now = utcnow()
+        with self.transaction() as db:
+            span = db.execute("SELECT 1 FROM trace_spans WHERE trace_id=? AND span_id=?", (trace_id, span_id)).fetchone()
+            if not span:
+                raise KeyError((trace_id, span_id))
+            row = db.execute("SELECT data FROM span_annotations WHERE trace_id=? AND span_id=?",
+                             (trace_id, span_id)).fetchone()
+            previous = self._annotation(json.loads(row[0]) if row else None)
+            if previous == annotation:
+                return annotation
+            db.execute("""INSERT INTO span_annotations(trace_id,span_id,data,created_at,updated_at)
+                VALUES(?,?,?,?,?) ON CONFLICT(trace_id,span_id) DO UPDATE SET
+                data=excluded.data,updated_at=excluded.updated_at""",
+                       (trace_id, span_id, encode(annotation), now, now))
+            self._investigation_event(db, "span", f"{trace_id}/{span_id}", "span.annotation.updated",
+                                      {"before": previous, "after": annotation})
+            workspaces = db.execute("SELECT investigation_id FROM investigation_spans WHERE trace_id=? AND span_id=?",
+                                    (trace_id, span_id)).fetchall()
+            db.execute("UPDATE investigations SET updated_at=? WHERE id IN "
+                       "(SELECT investigation_id FROM investigation_spans WHERE trace_id=? AND span_id=?)",
+                       (now, trace_id, span_id))
+            for workspace in workspaces:
+                self._investigation_event(db, "investigation", workspace["investigation_id"],
+                                          "investigation.span_annotation.updated",
+                                          {"trace_id": trace_id, "span_id": span_id, "annotation": annotation})
+        return annotation
+
+    def _investigation(self, db, investigation_id: str, filters: dict | None = None) -> dict | None:
+        row = db.execute("SELECT * FROM investigations WHERE id=?", (investigation_id,)).fetchone()
+        if not row:
+            return None
+        spans = []
+        selected_ids = []
+        sql = """SELECT s.data, a.data AS annotation FROM investigation_spans i
+                 JOIN trace_spans s USING(trace_id,span_id)
+                 LEFT JOIN span_annotations a USING(trace_id,span_id)
+                 WHERE i.investigation_id=? ORDER BY i.position,i.trace_id,i.span_id"""
+        for span_row in db.execute(sql, (investigation_id,)):
+            span = {**json.loads(span_row["data"]), **self._annotation(json.loads(span_row["annotation"]) if span_row["annotation"] else None)}
+            selected_ids.append({"trace_id": span["trace_id"], "span_id": span["span_id"]})
+            span["duration_ns"] = span["end_time_unix_nano"] - span["start_time_unix_nano"]
+            span["status"] = span.get("error_message") or span.get("status_code")
+            span["source_url"] = f"/api/traces/{span['trace_id']}"
+            if filters:
+                label = filters.get("label")
+                severity = filters.get("severity")
+                errors_only = filters.get("errors_only", False)
+                if label and label.casefold() not in {item.casefold() for item in span["labels"]}:
+                    continue
+                if severity and span["severity"] != severity:
+                    continue
+                if errors_only and not span.get("error"):
+                    continue
+            spans.append(span)
+        return {"id": row["id"], "title": row["title"], "owner": row["owner"],
+                "span_ids": selected_ids,
+                "spans": spans, "created_at": row["created_at"], "updated_at": row["updated_at"]}
+
+    def list_investigations(self) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT id FROM investigations ORDER BY updated_at DESC,id")
+            result = []
+            for row in rows:
+                investigation = self._investigation(db, row["id"])
+                result.append({key: investigation[key] for key in ("id", "title", "owner", "created_at", "updated_at")}
+                              | {"span_count": len(investigation["spans"])})
+            return result
+
+    def get_investigation(self, investigation_id: str, *, label: str | None = None,
+                          severity: str | None = None, errors_only: bool = False) -> dict | None:
+        with self.connect() as db:
+            return self._investigation(db, investigation_id,
+                                       {"label": label, "severity": severity, "errors_only": errors_only})
+
+    def create_investigation(self, title: str, owner: str, span_ids: list[dict]) -> dict:
+        from .retrieval import redact
+
+        investigation_id, now = uuid.uuid4().hex, utcnow()
+        title, owner = redact(title.strip())[:200], redact(owner.strip())[:120]
+        references = list(dict.fromkeys(self._span_reference(value) for value in span_ids))
+        with self.transaction() as db:
+            self._check_spans_exist(db, references)
+            db.execute("INSERT INTO investigations VALUES(?,?,?,?,?)", (investigation_id, title, owner, now, now))
+            db.executemany("INSERT INTO investigation_spans VALUES(?,?,?,?)",
+                           [(investigation_id, trace_id, span_id, position)
+                            for position, (trace_id, span_id) in enumerate(references)])
+            self._investigation_event(db, "investigation", investigation_id, "investigation.created",
+                                      {"title": title, "owner": owner, "span_ids": span_ids})
+            return self._investigation(db, investigation_id)
+
+    @staticmethod
+    def _check_spans_exist(db, references: list[tuple[str, str]]) -> None:
+        for trace_id, span_id in references:
+            if not db.execute("SELECT 1 FROM trace_spans WHERE trace_id=? AND span_id=?",
+                              (trace_id, span_id)).fetchone():
+                raise KeyError((trace_id, span_id))
+
+    def update_investigation(self, investigation_id: str, title: str, owner: str,
+                             span_ids: list[dict]) -> dict | None:
+        from .retrieval import redact
+
+        title, owner = redact(title.strip())[:200], redact(owner.strip())[:120]
+        references = list(dict.fromkeys(self._span_reference(value) for value in span_ids))
+        now = utcnow()
+        with self.transaction() as db:
+            current = db.execute("SELECT id FROM investigations WHERE id=?", (investigation_id,)).fetchone()
+            if not current:
+                return None
+            self._check_spans_exist(db, references)
+            db.execute("UPDATE investigations SET title=?,owner=?,updated_at=? WHERE id=?",
+                       (title, owner, now, investigation_id))
+            db.execute("DELETE FROM investigation_spans WHERE investigation_id=?", (investigation_id,))
+            db.executemany("INSERT INTO investigation_spans VALUES(?,?,?,?)",
+                           [(investigation_id, trace_id, span_id, position)
+                            for position, (trace_id, span_id) in enumerate(references)])
+            self._investigation_event(db, "investigation", investigation_id, "investigation.updated",
+                                      {"title": title, "owner": owner, "span_ids": span_ids})
+            return self._investigation(db, investigation_id)
+
+    def investigation_events(self, investigation_id: str) -> list[dict]:
+        with self.connect() as db:
+            return [{**dict(row), "payload": json.loads(row["payload"])} for row in db.execute(
+                "SELECT * FROM investigation_events WHERE object_id=? OR object_id LIKE ? ORDER BY id",
+                (investigation_id, f"%/{investigation_id}"))]

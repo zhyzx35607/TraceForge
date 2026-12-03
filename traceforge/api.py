@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
 
 from . import __version__
 from .config import DEMO_ROOT, Settings
@@ -27,6 +28,38 @@ from .service_map import build_service_map, edge_trace_details, normalize_span
 from .store import TERMINAL, ConflictError, LeaseLostError, Store, encode
 
 log = logging.getLogger("traceforge")
+
+
+class SpanReference(BaseModel):
+    trace_id: str = Field(pattern=r"^[0-9a-fA-F]{32}$")
+    span_id: str = Field(pattern=r"^[0-9a-fA-F]{16}$")
+
+
+class SpanAnnotation(BaseModel):
+    bookmarked: bool = False
+    labels: list[str] = Field(default_factory=list, max_length=20)
+    note: str = Field(default="", max_length=4000)
+    severity: Literal["low", "medium", "high", "critical"] = "medium"
+
+
+class InvestigationMetadata(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    owner: str = Field(default="", max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def title_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("调查标题不能为空")
+        return value.strip()
+
+
+class InvestigationCreate(InvestigationMetadata):
+    span_ids: list[SpanReference] = Field(min_length=1, max_length=500)
+
+
+class InvestigationUpdate(InvestigationMetadata):
+    span_ids: list[SpanReference] = Field(default_factory=list, max_length=500)
 
 
 def docker_available() -> bool:
@@ -254,6 +287,66 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         if not spans:
             raise HTTPException(404, "Trace 不存在")
         return {"trace_id": trace_id.lower(), "spans": spans}
+
+    @app.put("/api/traces/{trace_id}/spans/{span_id}/annotation")
+    def annotate_span(trace_id: str, span_id: str, data: SpanAnnotation):
+        if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
+                or len(span_id) != 16 or any(char not in "0123456789abcdefABCDEF" for char in span_id)):
+            raise HTTPException(422, "Trace 和 span ID 必须分别是 32 位和 16 位十六进制值")
+        labels = [label.strip() for label in data.labels if label.strip()]
+        if any(len(label) > 80 for label in labels):
+            raise HTTPException(422, "单个标签最多 80 字符")
+        try:
+            return store.set_span_annotation(trace_id.lower(), span_id.lower(), {**data.model_dump(), "labels": labels})
+        except KeyError as exc:
+            raise HTTPException(404, "Span 不存在") from exc
+
+    @app.get("/api/investigations")
+    def list_investigations():
+        return store.list_investigations()
+
+    @app.post("/api/investigations", status_code=201)
+    def create_investigation(data: InvestigationCreate):
+        try:
+            return store.create_investigation(data.title, data.owner,
+                                              [item.model_dump() for item in data.span_ids])
+        except KeyError as exc:
+            raise HTTPException(404, "所选 trace 或 span 不存在") from exc
+
+    @app.get("/api/investigations/{investigation_id}")
+    def get_investigation(investigation_id: str, label: str | None = None,
+                          severity: Literal["low", "medium", "high", "critical"] | None = None,
+                          errors_only: bool = False):
+        investigation = store.get_investigation(investigation_id, label=label,
+                                                severity=severity, errors_only=errors_only)
+        if investigation is None:
+            raise HTTPException(404, "调查工作区不存在")
+        return investigation
+
+    @app.put("/api/investigations/{investigation_id}")
+    def update_investigation(investigation_id: str, data: InvestigationUpdate):
+        try:
+            investigation = store.update_investigation(investigation_id, data.title, data.owner,
+                                                       [item.model_dump() for item in data.span_ids])
+        except KeyError as exc:
+            raise HTTPException(404, "所选 trace 或 span 不存在") from exc
+        if investigation is None:
+            raise HTTPException(404, "调查工作区不存在")
+        return investigation
+
+    @app.get("/api/investigations/{investigation_id}/export")
+    def export_investigation(investigation_id: str, format: Literal["html", "markdown"] = "html"):
+        from .investigations import render_html, render_markdown
+
+        investigation = store.get_investigation(investigation_id)
+        if investigation is None:
+            raise HTTPException(404, "调查工作区不存在")
+        html = format == "html"
+        content = render_html(investigation) if html else render_markdown(investigation)
+        media_type = "text/html; charset=utf-8" if html else "text/markdown; charset=utf-8"
+        return Response(content, media_type=media_type,
+                        headers={"Content-Disposition": f'attachment; filename="traceforge-investigation-{investigation_id}.{"html" if html else "md"}"',
+                                 "Cache-Control": "no-store"})
 
     @app.get("/api/projects")
     def list_projects():

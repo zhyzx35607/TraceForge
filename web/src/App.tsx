@@ -9,7 +9,7 @@ import ReportExport from './ReportExport'
 import IncidentCatalog from './IncidentCatalog'
 import SwarmPanel from './SwarmPanel'
 import SymbolGraph from './SymbolGraph'
-import ServiceMap from './ServiceMap'
+import InvestigationWorkbench from './InvestigationWorkbench'
 import './incident-workbench.css'
 import { isVerified, verificationLimitations } from './verification'
 import type { DetailTab, Diagnosis, Evidence, Health, IncidentCase, Memory, Metrics, Patch, Project, Run, TestResult, TraceEvent, Verification, View } from './types'
@@ -48,7 +48,7 @@ function Modal({ title, subtitle, onClose, children, wide = false }: { title: st
 }
 
 export default function App() {
-  const [view, setView] = useState<View>('runs')
+  const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('view') === 'service_map' ? 'service_map' : 'runs')
   const [health, setHealth] = useState<Health | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
   const [runs, setRuns] = useState<Run[]>([])
@@ -188,7 +188,7 @@ export default function App() {
         {view === 'projects' && <section className="content-panel"><PanelTitle icon={<FolderGit2 size={19}/>} title="已连接的仓库" subtitle={`${projects.length} 个项目 · 原始仓库始终保持只读`} right={<span className="small-tag">PROJECT REGISTRY</span>}/>{loading ? <Loading/> : projects.length ? <div className="project-grid">{projects.map(project => <article className="project-card" key={project.id}><div className="project-card-heading"><div className="project-icon"><FolderGit2 size={23}/></div><span className={`runner-tag ${project.runner === 'local' ? 'local-runner' : ''}`}><ShieldCheck size={12}/>{project.runner === 'docker' ? 'Docker 隔离' : '可信本地'}</span></div><h3>{project.name}</h3><p className="project-path" title={project.root}>{project.root}</p><div className="project-command"><Terminal size={13}/><code>{project.test_command.join(' ')}</code></div><div className="project-card-meta"><span><GitBranch size={13}/>{project.github_repo || '仅本地代码'}</span><span>{date(project.created_at)}</span></div>{!demoOnly && <button className="project-action" onClick={() => { setMemoryProject(project.id); setModal('run') }}>发起调查<ArrowUpRight size={15}/></button>}</article>)}</div> : <Empty icon={<FolderGit2 size={32}/>} title="连接你的第一个项目" action={!demoOnly && <button className="button primary" onClick={() => setModal('project')}><Plus size={15}/>注册项目</button>}>注册本地路径和测试命令，为每次调查提供明确的代码与执行边界。</Empty>}<div className="boundary-note"><LockKeyhole size={16}/><div><strong>仓库访问边界</strong><p>项目路径必须位于后端 TRACEFORGE_ALLOWED_ROOTS 允许的目录内。当前允许：{health?.allowed_roots?.length ? health.allowed_roots.join(' · ') : '等待后端配置'}。修改此环境变量后需重启后端服务。</p></div></div></section>}
         {view === 'memories' && <section className="content-panel"><PanelTitle icon={<BookOpen size={19}/>} title="从验证中积累经验" subtitle="仅在基线失败、修复后测试通过时写入知识记忆" right={<select className="compact-select" aria-label="选择知识记忆项目" value={memoryProject} onChange={event => setMemoryProject(event.target.value)}>{!projects.length && <option value="">暂无项目</option>}{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select>}/>{extraLoading ? <Loading label="读取已验证经验…"/> : memories.length ? <div className="memory-list">{memories.map((memory, index) => <article className="memory-card" key={memory.id || `${memory.run_id}-${index}`}><span className="memory-icon"><CheckCheck size={20}/></span><div><div className="memory-meta"><span>VERIFIED KNOWLEDGE</span><time>{date(memory.created_at)}</time></div><p>{memory.summary}</p><div className="memory-citations">{memory.evidence_ids?.map(id => <code key={id}>{id.slice(0, 16)}</code>)}</div><button className="link-button" onClick={() => openRun(memory.run_id)}>查看来源调查 #{memory.run_id.slice(0, 8)}<ArrowUpRight size={13}/></button></div></article>)}</div> : <Empty icon={<BookOpen size={30}/>} title="知识从可靠的修复开始">这个项目还没有通过回归验证的修复记录。完成调查、审批补丁并通过验证后，经验将自动出现在这里。</Empty>}</section>}
         {view === 'compare' && <><div className="compare-toolbar"><span>所有比较数据均来自保存的调查记录</span><button className="button secondary small" onClick={() => setRefreshTick(value => value + 1)}><Activity size={13}/>刷新对比</button></div><ComparisonPanel runs={runs} projects={projects} refreshTick={refreshTick} onOpen={openRun}/></>}
-        {view === 'service_map' && <ServiceMap refreshKey={refreshTick}/>}
+        {view === 'service_map' && <InvestigationWorkbench refreshKey={refreshTick}/>}
         {view === 'evaluation' && <section className="content-panel">
           <div className="evaluation-switch" role="group" aria-label="评测类型">
             <button className={evaluationType === 'harness' ? 'active' : ''} aria-pressed={evaluationType === 'harness'} onClick={() => setEvaluationType('harness')}><ShieldCheck size={14}/>执行链路评测</button>

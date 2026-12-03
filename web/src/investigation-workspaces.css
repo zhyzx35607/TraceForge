@@ -1,0 +1,65 @@
+.investigation-workbench { display: grid; gap: 16px; min-width: 0; }
+.investigation-workspaces { min-width: 0; border: 1px solid #263541; border-radius: 7px; background: linear-gradient(145deg, #111a23, #0e151d); padding: 17px; }
+.investigation-workspaces-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.investigation-workspaces-heading .eyebrow, .investigation-detail-title .eyebrow { color: #69aaa7; font: 7px var(--mono); letter-spacing: 1px; }
+.investigation-workspaces-heading h2 { margin: 6px 0; color: #d6e2e8; font-size: 14px; font-weight: 550; }
+.investigation-workspaces-heading h2 span { margin-left: 4px; color: #7492a0; font: 9px var(--mono); }
+.investigation-workspaces-heading p { color: #7893a1; font-size: 9px; }
+.investigation-notice { margin-bottom: 12px; padding: 9px 11px; border: 1px solid #2b594e; border-radius: 4px; color: #8bd0bc; background: #1a443222; font-size: 9px; overflow-wrap: anywhere; }
+.investigation-notice.error { color: #e9a5a7; border-color: #684047; background: #351b2333; }
+.investigation-workspaces-grid { display: grid; grid-template-columns: minmax(220px, .7fr) minmax(0, 1.7fr); gap: 12px; align-items: stretch; }
+.investigation-create, .investigation-detail { min-width: 0; padding: 13px; border: 1px solid #263843; border-radius: 5px; background: #101922; }
+.investigation-panel-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: #70aaa8; }
+.investigation-panel-title h3 { margin: 0; color: #c6d9df; font-size: 10px; font-weight: 500; }
+.investigation-panel-title p { margin-top: 4px; color: #718d9a; font-size: 8px; }
+.investigation-create>label, .investigation-edit-meta>label { display: grid; gap: 5px; margin-bottom: 9px; color: #829ca8; font-size: 8px; }
+.investigation-create input, .investigation-edit-meta input, .investigation-share-link input { width: 100%; min-width: 0; height: 31px; border: 1px solid #2d4655; border-radius: 3px; padding: 0 8px; color: #c3d4db; background: #0d1821; font-size: 9px; }
+.investigation-create>.button { width: 100%; justify-content: center; margin-top: 2px; }
+.investigation-hint { display: block; margin-top: 8px; color: #668596; font-size: 8px; line-height: 1.6; }
+.investigation-list-heading { display: flex; justify-content: space-between; margin-top: 17px; padding: 9px 0 7px; border-top: 1px solid #263843; color: #9bb2bb; font-size: 8px; }
+.investigation-list-heading span { color: #718d9a; font-family: var(--mono); }
+.investigation-list { display: grid; gap: 5px; max-height: 250px; overflow: auto; }
+.investigation-list-item { display: grid; gap: 4px; width: 100%; padding: 8px; border: 1px solid transparent; border-radius: 4px; color: #839ba5; text-align: left; background: #16232c; cursor: pointer; }
+.investigation-list-item:hover, .investigation-list-item.selected { border-color: #3b716e; background: #1a3435; }
+.investigation-list-item strong { color: #c4d8dd; font-size: 9px; font-weight: 500; overflow-wrap: anywhere; }
+.investigation-list-item span, .investigation-list-item small { color: #75909d; font-size: 7px; }
+.investigation-list-item small { font-family: var(--mono); }
+.investigation-empty { padding: 13px 4px; color: #688391; font-size: 8px; }
+.investigation-empty-detail { display: flex; min-height: 205px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #6f9c9f; text-align: center; }
+.investigation-empty-detail strong { color: #bdcfd6; font-size: 10px; font-weight: 500; }
+.investigation-empty-detail span { color: #718a98; font-size: 8px; line-height: 1.7; }
+.investigation-detail-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #273b47; }
+.investigation-detail-title h3 { margin: 6px 0 4px; color: #d1e0e5; font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
+.investigation-detail-title>div:first-child>span:last-child { color: #77929d; font-size: 8px; }
+.investigation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.investigation-actions .button { white-space: nowrap; }
+.investigation-share-link { display: flex; align-items: center; gap: 7px; margin-top: 10px; padding: 7px; border: 1px solid #304653; border-radius: 4px; color: #7898a5; font-size: 8px; }
+.investigation-share-link input { height: 26px; flex: 1; font: 7px var(--mono); }
+.investigation-share-link a, .investigation-source { display: inline-flex; align-items: center; gap: 3px; color: #76c5b6; font-size: 8px; text-decoration: none; white-space: nowrap; }
+.investigation-edit-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.investigation-edit-meta>label { margin-bottom: 0; }
+.investigation-span-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 13px 0 7px; }
+.investigation-span-heading>div { display: grid; gap: 4px; }
+.investigation-span-heading strong { color: #b5cbd1; font-size: 9px; font-weight: 500; }
+.investigation-span-heading span { color: #708c98; font-size: 7px; }
+.investigation-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; padding: 7px; border: 1px solid #253944; border-radius: 4px; background: #0e1820; }
+.investigation-filters>label:not(.investigation-errors-filter) { display: grid; flex: 1 1 90px; gap: 4px; color: #718b97; font-size: 7px; }
+.investigation-filters input:not([type="checkbox"]), .investigation-filters select { width: 100%; min-width: 0; height: 26px; border: 1px solid #2d4655; border-radius: 3px; padding: 0 6px; color: #c3d4db; background: #0d1821; font-size: 8px; }
+.investigation-filters .investigation-errors-filter { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; color: #9aabb0; font-size: 7px; white-space: nowrap; }
+.investigation-errors-filter input { accent-color: #65c8b7; }
+.investigation-filters .button { min-height: 26px; }
+.investigation-span-list { display: grid; gap: 6px; max-height: 300px; overflow: auto; }
+.investigation-span-list article { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 5px 8px; padding: 8px; border: 1px solid #273b45; border-radius: 4px; background: #111d26; }
+.investigation-span-select { display: flex; grid-column: 1 / 3; align-items: flex-start; gap: 7px; min-width: 0; cursor: pointer; }
+.investigation-span-select>span { display: grid; min-width: 0; gap: 4px; }
+.investigation-span-select strong { color: #afd0ce; font-size: 8px; font-weight: 500; overflow-wrap: anywhere; }
+.investigation-span-select small { color: #77909a; font: 7px var(--mono); overflow-wrap: anywhere; }
+.investigation-span-list article>p { grid-column: 1 / -1; color: #b1c1c7; font-size: 8px; line-height: 1.6; overflow-wrap: anywhere; }
+.investigation-span-list article>.investigation-span-error { color: #e39a9d; }
+.investigation-span-list article>time { grid-column: 1 / 2; color: #718894; font-size: 7px; }
+.investigation-bookmark, .investigation-label { padding: 3px 5px; border: 1px solid #6d6241; border-radius: 3px; color: #d4c58a; font-size: 7px; background: #514a252b; }
+.investigation-label { border-color: #335c63; color: #81bbb6; background: #18393b55; }
+.investigation-span-list .investigation-source { grid-column: 2 / 4; justify-self: end; }
+.investigation-detail-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 9px; border-top: 1px solid #273b47; color: #718c98; font: 7px var(--mono); }
+@media (max-width: 850px) { .investigation-workspaces-grid { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); } .investigation-detail-title { flex-direction: column; } .investigation-actions { justify-content: flex-start; } }
+@media (max-width: 680px) { .investigation-workspaces { padding: 12px; } .investigation-workspaces-grid { grid-template-columns: 1fr; } .investigation-list { display: flex; max-height: none; overflow-x: auto; } .investigation-list-item { flex: 0 0 190px; } .investigation-edit-meta { grid-template-columns: 1fr; } .investigation-share-link { align-items: stretch; flex-direction: column; } .investigation-share-link input { width: 100%; } .investigation-span-heading { align-items: flex-start; flex-direction: column; } }

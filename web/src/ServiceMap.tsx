@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, ArrowRight, Clock3, FileJson2, LoaderCircle, Search, Share2 } from 'lucide-react'
+import { AlertCircle, ArrowRight, Bookmark, Clock3, FileJson2, LoaderCircle, Search, Share2 } from 'lucide-react'
 import { api, importTraceFile } from './api'
-import type { ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan } from './types'
+import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan } from './types'
 import './service-map.css'
 
 type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: string[] }
@@ -24,7 +24,11 @@ function point(index: number, count: number) {
   return { x: 390 + Math.cos(angle) * 290, y: 218 + Math.sin(angle) * 142 }
 }
 
-export default function ServiceMap({ refreshKey = 0 }: { refreshKey?: number }) {
+export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onToggleSpan }: {
+  refreshKey?: number
+  selectedSpanIds?: InvestigationSpanRef[]
+  onToggleSpan?: (span: InvestigationSpanRef) => void
+}) {
   const fileInput = useRef<HTMLInputElement>(null)
   const [data, setData] = useState<ServiceMapData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -38,6 +42,7 @@ export default function ServiceMap({ refreshKey = 0 }: { refreshKey?: number }) 
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState('')
   const [manualRefresh, setManualRefresh] = useState(0)
+  const [savingSpan, setSavingSpan] = useState('')
 
   useEffect(() => {
     let disposed = false
@@ -87,6 +92,36 @@ export default function ServiceMap({ refreshKey = 0 }: { refreshKey?: number }) 
     setError('')
     try { setSelectedTrace(await api<TraceDetails>(`/traces/${encodeURIComponent(traceId)}`)) }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
+  }
+
+  function updateSpan(spanId: string, changes: Partial<ServiceTraceSpan>) {
+    setSelectedTrace(current => current && ({ ...current, spans: current.spans.map(span => span.span_id === spanId ? { ...span, ...changes } : span) }))
+  }
+
+  async function toggleBookmark(span: ServiceTraceSpan) {
+    const bookmarked = !span.bookmarked
+    const annotation = { bookmarked, labels: span.labels || [], note: span.note || '', severity: span.severity || 'medium' as InvestigationSeverity }
+    updateSpan(span.span_id, annotation)
+    try {
+      const saved = await api<Partial<ServiceTraceSpan>>(`/traces/${encodeURIComponent(span.trace_id)}/spans/${encodeURIComponent(span.span_id)}/annotation`, annotation, 'PUT')
+      updateSpan(span.span_id, { ...annotation, ...saved })
+    } catch (reason) {
+      updateSpan(span.span_id, { bookmarked: span.bookmarked })
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  async function saveAnnotation(span: ServiceTraceSpan) {
+    const annotation = { bookmarked: span.bookmarked || false, labels: span.labels || [], note: span.note || '', severity: span.severity || 'medium' as InvestigationSeverity }
+    const key = `${span.trace_id}/${span.span_id}`
+    setSavingSpan(key)
+    try {
+      const saved = await api<Partial<ServiceTraceSpan>>(`/traces/${encodeURIComponent(span.trace_id)}/spans/${encodeURIComponent(span.span_id)}/annotation`, annotation, 'PUT')
+      updateSpan(span.span_id, { ...annotation, ...saved })
+      setError('')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally { setSavingSpan('') }
   }
 
   const query = search.trim().toLowerCase()
@@ -164,11 +199,21 @@ export default function ServiceMap({ refreshKey = 0 }: { refreshKey?: number }) 
             <code>{call.trace_id.slice(0, 16)}…</code>
             <button className="link-button" onClick={() => void openTrace(call.trace_id)}>查看实际 spans <ArrowRight size={12}/></button>
           </article>)}</div>
-          {selectedTrace && <section className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="service-map-span-list">{selectedTrace.spans.map(span => <article key={`${span.trace_id}-${span.span_id}`}>
-            <div><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span></div>
-            <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
-            <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>
-          </article>)}</div></section>}
+          {selectedTrace && <section className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="service-map-span-list">{selectedTrace.spans.map(span => {
+            const selected = selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)
+            const annotationKey = `${span.trace_id}/${span.span_id}`
+            return <article key={annotationKey}>
+              <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selected} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
+              <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
+              <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>
+              <div className="span-annotation-controls">
+                <label>标签<input aria-label={`${span.name || span.span_id} 标签`} value={(span.labels || []).join(', ')} onChange={event => updateSpan(span.span_id, { labels: event.target.value.split(',').map(label => label.trim()).filter(Boolean) })} placeholder="incident, latency"/></label>
+                <label>严重性<select aria-label={`${span.name || span.span_id} 严重性`} value={span.severity || 'medium'} onChange={event => updateSpan(span.span_id, { severity: event.target.value as InvestigationSeverity })}><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="critical">严重</option></select></label>
+                <label className="span-note-field">备注<textarea aria-label={`${span.name || span.span_id} 备注`} rows={2} value={span.note || ''} onChange={event => updateSpan(span.span_id, { note: event.target.value })} placeholder="记录排查线索…"/></label>
+                <button className="button secondary small" disabled={savingSpan === annotationKey} onClick={() => void saveAnnotation(span)}>{savingSpan === annotationKey ? <LoaderCircle size={12} className="spin"/> : null}保存标注</button>
+              </div>
+            </article>
+          })}</div></section>}
         </>}
       </aside>
     </div>

@@ -37,6 +37,15 @@ def normalize_span(span: dict[str, Any]) -> dict[str, Any]:
         grpc_status = int(grpc_status) if grpc_status is not None else None
     except (TypeError, ValueError):
         grpc_status = None
+    error = bool(span.get("error", False)) or status_code == 2 or (http_status is not None and http_status >= 500) \
+        or (grpc_status is not None and grpc_status != 0)
+    error_message = (span.get("error_message") or status.get("message") or attributes.get("exception.message")
+                     or attributes.get("error.message"))
+    if error and isinstance(error_message, str) and error_message.strip():
+        from ..retrieval import redact
+        error_message = redact(error_message.strip())[:1000]
+    else:
+        error_message = None
     try:
         start = int(span.get("start_time_unix_nano", 0))
         end = int(span.get("end_time_unix_nano", 0))
@@ -58,11 +67,11 @@ def normalize_span(span: dict[str, Any]) -> dict[str, Any]:
         "status_code": status_code,
         "http_status_code": http_status,
         "grpc_status_code": grpc_status,
+        "error_message": error_message,
         "peer_service": span.get("peer_service") or next((str(attributes[key]).strip()[:256] for key in
                                ("peer.service", "server.address", "net.peer.name", "http.host")
                                if isinstance(attributes.get(key), (str, int)) and str(attributes[key]).strip()), None),
-        "error": bool(span.get("error", False)) or status_code == 2 or (http_status is not None and http_status >= 500)
-        or (grpc_status is not None and grpc_status != 0),
+        "error": error,
     }
 
 

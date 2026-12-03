@@ -65,6 +65,19 @@
 .service-map-span-list article strong { color: #8ecbc4; font-size: 9px; font-weight: 500; }
 .service-map-span-list article>span { color: #b9c7d2; overflow-wrap: anywhere; }
 .service-map-span-list code { color: #738b9c; font-size: 7px; overflow-wrap: anywhere; }
+.service-map-span-list { max-height: 540px; }
+.service-map-span-list .service-map-span-heading { justify-content: flex-start; gap: 9px; flex-wrap: wrap; }
+.service-map-span-heading .span-select { display: inline-flex; align-items: center; gap: 5px; color: #8ba3ad; font-size: 8px; cursor: pointer; }
+.service-map-span-heading input, .investigation-span-select input { accent-color: #65c8b7; }
+.service-map-span-list .service-map-span-heading strong { margin-right: auto; }
+.service-map-span-heading .span-bookmark { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #314854; border-radius: 4px; padding: 4px 6px; color: #8aa7b4; background: #172630; font-size: 8px; cursor: pointer; }
+.service-map-span-heading .span-bookmark.bookmarked { color: #d6c483; border-color: #766c45; background: #514a252b; }
+.service-map-span-list .span-annotation-controls { display: grid; grid-template-columns: minmax(0, 1fr) 95px; align-items: end; gap: 7px; margin-top: 3px; }
+.span-annotation-controls label { display: grid; gap: 4px; color: #7893a1; font-size: 7px; }
+.span-annotation-controls input, .span-annotation-controls select, .span-annotation-controls textarea { width: 100%; min-width: 0; border: 1px solid #2d4655; border-radius: 3px; padding: 6px 7px; color: #c3d4db; background: #0d1821; font: 8px var(--mono); }
+.span-annotation-controls textarea { resize: vertical; }
+.span-annotation-controls .span-note-field { grid-column: 1 / -1; }
+.span-annotation-controls .button { justify-self: end; min-height: 27px; }
 @media (max-width: 1000px) { .service-map-layout { grid-template-columns: minmax(0, 1fr); } .service-map-details { min-height: 260px; } }
 @media (max-width: 680px) {
   .service-map-toolbar { align-items: stretch; }

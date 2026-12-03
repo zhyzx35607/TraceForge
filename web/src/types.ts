@@ -62,5 +62,13 @@ export type ServiceCall = {
 export type ServiceTraceSpan = {
   trace_id: string; span_id: string; parent_span_id: string | null; service: string; name: string; kind_name: string
   start_time_unix_nano: number; end_time_unix_nano: number; status_code: number; http_status_code: number | null
-  grpc_status_code: number | null; error: boolean
+  grpc_status_code: number | null; error: boolean; error_message?: string | null
+  bookmarked?: boolean; labels?: string[]; note?: string; severity?: InvestigationSeverity
+}
+export type InvestigationSeverity = 'low' | 'medium' | 'high' | 'critical'
+export type InvestigationSpanRef = { trace_id: string; span_id: string }
+export type InvestigationSpan = ServiceTraceSpan & { source_url?: string | null }
+export type Investigation = {
+  id: string; title: string; owner: string; span_ids: InvestigationSpanRef[]; spans: InvestigationSpan[]
+  created_at: string; updated_at: string
 }

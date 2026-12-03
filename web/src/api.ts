@@ -1,12 +1,12 @@
 export const TOKEN_KEY = 'traceforge-api-token'
 
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 15000)
   const token = sessionStorage.getItem(TOKEN_KEY)
   try {
     const response = await fetch(`/api${path}`, {
-      method: body === undefined ? 'GET' : 'POST',
+      method: body === undefined ? 'GET' : method,
       headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal,
     })
@@ -64,6 +64,26 @@ export async function downloadArtifact(id: string) {
 }
 
 export type ReportFormat = 'markdown' | 'json'
+
+export async function downloadInvestigationExport(id: string, format: 'html' | 'markdown') {
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  const response = await fetch(`/api/investigations/${encodeURIComponent(id)}/export?format=${format}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    const detail = typeof data?.detail === 'string' ? data.detail : `导出失败（HTTP ${response.status}）`
+    throw new Error(response.status === 401 ? '访问凭证无效或缺失，请在连接设置中填写 API Token。' : detail)
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `traceforge-investigation-${id}.${format === 'html' ? 'html' : 'md'}`
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 export async function downloadReport(id: string, format: ReportFormat, signal: AbortSignal) {
   const controller = new AbortController()
