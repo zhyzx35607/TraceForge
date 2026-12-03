@@ -1,4 +1,4 @@
-export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare'
+export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare' | 'service_map'
 export type DetailTab = 'overview' | 'evidence' | 'swarm' | 'patch' | 'verification' | 'events'
 export type Project = { id: string; name: string; root: string; test_command: string[]; runner: 'docker' | 'local'; trusted: boolean; github_repo?: string | null; created_at: string }
 export type Evidence = { id: string; source: string; path: string; line_start: number; line_end: number; content: string; score: number; kind: string; sha256: string; partial_line?: boolean }
@@ -45,4 +45,22 @@ export type IncidentCase = {
   category: string
   expected: 'repair' | 'abstain'
   tamper_control: boolean
+}
+
+export type ServiceMapNode = { id: string; service: string; spans: number }
+export type ServiceMapEdge = {
+  id: string; source: string; target: string; relation: 'observed' | 'observed_parent' | 'missing_parent'
+  calls: number; errors: number; trace_count: number
+  client_duration_ms: { count: number; min: number | null; average: number | null; max: number | null }
+}
+export type ServiceMapData = { nodes: ServiceMapNode[]; edges: ServiceMapEdge[]; span_count: number }
+export type ServiceCall = {
+  trace_id: string; span_id: string; client_span_id: string | null; server_span_ids: string[]; span_ids: string[]
+  started_at_unix_nano: number; started_at: string; name: string; error: boolean; duration_ms: number | null
+  duration_source: 'client span' | null
+}
+export type ServiceTraceSpan = {
+  trace_id: string; span_id: string; parent_span_id: string | null; service: string; name: string; kind_name: string
+  start_time_unix_nano: number; end_time_unix_nano: number; status_code: number; http_status_code: number | null
+  grpc_status_code: number | null; error: boolean
 }

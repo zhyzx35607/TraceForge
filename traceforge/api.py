@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import logging
+import math
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from .config import DEMO_ROOT, Settings
 from .models import Approval, ProjectCreate, RunCreate
 from .paths import WEB_ROOT
 from .reports import build_report, render_markdown
+from .service_map import build_service_map, edge_trace_details, normalize_span
 from .store import TERMINAL, ConflictError, LeaseLostError, Store, encode
 
 log = logging.getLogger("traceforge")
@@ -193,6 +195,65 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
                              "api_style": settings.api_style},
                 "capabilities": {"docker_available": app.state.docker_available, "demo_only": settings.demo_only},
                 "allowed_roots": [str(p) for p in settings.allowed_roots]}
+
+    def service_map_window(after: float | None, before: float | None) -> tuple[int | None, int | None]:
+        if ((after is not None and (not math.isfinite(after) or after < 0))
+                or (before is not None and (not math.isfinite(before) or before < 0))
+                or (after is not None and before is not None and before < after)):
+            raise HTTPException(422, "时间范围无效")
+        return (int(after * 1_000_000_000) if after is not None else None,
+                int(before * 1_000_000_000) if before is not None else None)
+
+    @app.post("/api/traces/import", status_code=201)
+    async def import_traces(request: Request):
+        from .otlp_ingest.core import IngestLimits, ingest
+
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > IngestLimits().max_payload_bytes:
+                raise HTTPException(413, "OTLP JSON 超过 16 MB 限制")
+        try:
+            payload = json.loads(body)
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
+            raise HTTPException(400, "请求必须是有效的 OTLP JSON") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(422, "OTLP JSON 顶层必须是对象")
+        result = ingest(payload, IngestLimits())
+        if not result.spans:
+            raise HTTPException(422, {"detail": "没有可导入的有效 span", "summary": result.summary,
+                                      "diagnostics": result.diagnostics[:50]})
+        spans = [normalize_span(span) for span in result.spans]
+        imported = store.import_trace_spans(spans, result.summary)
+        return {**imported, "summary": result.summary, "diagnostics": result.diagnostics[:50],
+                "diagnostics_truncated": len(result.diagnostics) > 50}
+
+    @app.get("/api/service-map")
+    def service_map(after: float | None = None, before: float | None = None):
+        after_ns, before_ns = service_map_window(after, before)
+        result = build_service_map(store.trace_spans(), after_ns, before_ns)
+        return result
+
+    @app.get("/api/service-map/edges/{edge_id}")
+    def service_edge_details(edge_id: str, after: float | None = None, before: float | None = None):
+        after_ns, before_ns = service_map_window(after, before)
+        spans = store.trace_spans()
+        edge = next((item for item in build_service_map(spans, after_ns, before_ns)["edges"]
+                     if item["id"] == edge_id), None)
+        if edge is None:
+            raise HTTPException(404, "此时间范围内没有匹配的服务调用")
+        calls = edge_trace_details(spans, edge_id, after_ns, before_ns)
+        return {"edge": edge, "calls": calls,
+                "trace_ids": sorted({call["trace_id"] for call in calls})}
+
+    @app.get("/api/traces/{trace_id}")
+    def trace_details(trace_id: str):
+        if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
+            raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
+        spans = store.trace_details(trace_id.lower())
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+        return {"trace_id": trace_id.lower(), "spans": spans}
 
     @app.get("/api/projects")
     def list_projects():

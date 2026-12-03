@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ServiceMap from './ServiceMap'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('service map navigation', () => {
+  it('opens the exact edge calls and follows a call into its actual trace spans', async () => {
+    const edge = {
+      id: 'edge-a', source: 'gateway', target: 'billing', relation: 'observed', calls: 1, errors: 0,
+      trace_count: 1, client_duration_ms: { count: 1, min: 3, average: 3, max: 3 },
+    }
+    const calls = [{ trace_id: 'a'.repeat(32), span_id: 'client-span', client_span_id: 'client-span',
+      server_span_ids: ['server-span'], span_ids: ['client-span', 'server-span'], started_at_unix_nano: 1,
+      started_at: '2026-01-01T00:00:00+00:00', name: 'GET billing/charge', error: false, duration_ms: 3,
+      duration_source: 'client span' }]
+    const trace = { trace_id: 'a'.repeat(32), spans: [
+      { trace_id: 'a'.repeat(32), span_id: 'client-span', parent_span_id: 'gateway-root', service: 'gateway',
+        name: 'GET billing/charge', kind_name: 'CLIENT', start_time_unix_nano: 1, end_time_unix_nano: 2,
+        status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
+      { trace_id: 'a'.repeat(32), span_id: 'server-span', parent_span_id: 'client-span', service: 'billing',
+        name: '/charge', kind_name: 'SERVER', start_time_unix_nano: 2, end_time_unix_nano: 3,
+        status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
+    ] }
+    const responses: Record<string, unknown> = {
+      '/api/service-map': { nodes: [{ id: 'gateway', service: 'gateway', spans: 2 }, { id: 'billing', service: 'billing', spans: 1 }], edges: [edge], span_count: 3 },
+      '/api/service-map/edges/edge-a': { edge, calls, trace_ids: [trace.trace_id] },
+      [`/api/traces/${trace.trace_id}`]: trace,
+    }
+    const request = vi.fn(async (path: string) => {
+      if (!(path in responses)) throw new Error(`Unexpected API path ${path}`)
+      return Response.json(responses[path])
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    render(<ServiceMap/>)
+
+    await user.click(await screen.findByRole('button', { name: /gateway 到 billing/ }))
+    expect(await screen.findByText('Observed client-span duration')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '查看实际 spans' }))
+    expect(await screen.findByText(/parent gateway-root/)).toBeTruthy()
+    expect(screen.getByText(/SERVER.*\/charge/)).toBeTruthy()
+    await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${trace.trace_id}`, expect.any(Object)))
+  }, 20_000)
+})

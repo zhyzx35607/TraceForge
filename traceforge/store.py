@@ -94,6 +94,17 @@ class Store:
                     run_id TEXT NOT NULL UNIQUE REFERENCES runs(id), summary TEXT NOT NULL,
                     evidence_ids TEXT NOT NULL, created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS trace_imports (
+                    id TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at TEXT NOT NULL,
+                    accepted INTEGER NOT NULL, rejected INTEGER NOT NULL, summary TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS trace_spans (
+                    trace_id TEXT NOT NULL, span_id TEXT NOT NULL, import_id TEXT NOT NULL,
+                    start_time_unix_nano INTEGER NOT NULL, data TEXT NOT NULL,
+                    PRIMARY KEY(trace_id, span_id)
+                );
+                CREATE INDEX IF NOT EXISTS trace_spans_start ON trace_spans(start_time_unix_nano);
+                CREATE INDEX IF NOT EXISTS trace_spans_trace ON trace_spans(trace_id, start_time_unix_nano);
                 PRAGMA user_version=1;
             """)
 
@@ -387,3 +398,31 @@ class Store:
         for key in ("provider_calls", "input_tokens", "output_tokens"):
             result[key] = sum(int(s.get("usage", {}).get(key, 0)) for s in states)
         return result
+
+    def import_trace_spans(self, spans: list[dict], summary: dict) -> dict:
+        """Persist imported spans and their audit summary in one SQLite transaction."""
+        import_id = uuid.uuid4().hex
+        created_at = utcnow()
+        accepted = int(summary.get("accepted", len(spans)))
+        rejected = int(summary.get("rejected", 0))
+        with self.transaction() as db:
+            db.execute("INSERT INTO trace_imports VALUES(?,?,?,?,?,?)",
+                       (import_id, "trace.imported", created_at, accepted, rejected, encode(summary)))
+            db.executemany(
+                """INSERT INTO trace_spans(trace_id,span_id,import_id,start_time_unix_nano,data)
+                   VALUES(?,?,?,?,?) ON CONFLICT(trace_id,span_id) DO UPDATE SET
+                   import_id=excluded.import_id,start_time_unix_nano=excluded.start_time_unix_nano,data=excluded.data""",
+                [(span["trace_id"], span["span_id"], import_id, span["start_time_unix_nano"], encode(span))
+                 for span in spans],
+            )
+        return {"import_id": import_id, "created_at": created_at, "accepted": accepted, "rejected": rejected}
+
+    def trace_spans(self) -> list[dict]:
+        with self.connect() as db:
+            return [json.loads(row[0]) for row in db.execute(
+                "SELECT data FROM trace_spans ORDER BY start_time_unix_nano,trace_id,span_id")]
+
+    def trace_details(self, trace_id: str) -> list[dict]:
+        with self.connect() as db:
+            return [json.loads(row[0]) for row in db.execute(
+                "SELECT data FROM trace_spans WHERE trace_id=? ORDER BY start_time_unix_nano,span_id", (trace_id,))]

@@ -26,6 +26,30 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   } finally { window.clearTimeout(timeout) }
 }
 
+export async function importTraceFile<T>(file: File): Promise<T> {
+  if (file.size > 16_000_000) throw new Error('OTLP JSON 超过 16 MB 限制。')
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 15000)
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  try {
+    const response = await fetch('/api/traces/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: file, signal: controller.signal,
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      const detail = data?.detail
+      const message = typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : `请求失败（HTTP ${response.status}）`
+      throw new Error(response.status === 401 ? `访问凭证无效或缺失。请在连接设置中填写 API Token。${message}` : message)
+    }
+    return data as T
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('导入超时，请检查后端服务是否正在运行。')
+    if (error instanceof TypeError) throw new Error('无法连接后端服务。请确认 TraceForge 服务已在 127.0.0.1:8710 启动。')
+    throw error
+  } finally { window.clearTimeout(timeout) }
+}
+
 export async function downloadArtifact(id: string) {
   const token = sessionStorage.getItem(TOKEN_KEY)
   const response = await fetch(`/api/runs/${encodeURIComponent(id)}/artifact`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })

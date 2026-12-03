@@ -1,0 +1,74 @@
+from fastapi.testclient import TestClient
+
+from traceforge.api import create_app
+from traceforge.config import Settings
+
+
+def attribute(key, value):
+    kind = "intValue" if isinstance(value, int) else "stringValue"
+    return {"key": key, "value": {kind: str(value) if isinstance(value, int) else value}}
+
+
+def span(trace, ident, parent, name, kind, start, status=1, http_status=200, peer=None):
+    attrs = [attribute("http.status_code", http_status)]
+    if peer:
+        attrs.append(attribute("peer.service", peer))
+    return {"traceId": trace, "spanId": ident, "parentSpanId": parent or "", "name": name,
+            "kind": kind, "startTimeUnixNano": str(start), "endTimeUnixNano": str(start + 3_000_000),
+            "status": {"code": status}, "attributes": attrs}
+
+
+def otlp_payload():
+    successful = "a" * 32
+    failed = "b" * 32
+    unrelated = "c" * 32
+    orphaned = "d" * 32
+    grouped = {
+        "gateway": [
+            span(successful, "0000000000000001", None, "GET /checkout", 2, 1_000_000_000),
+            span(successful, "0000000000000002", "0000000000000001", "GET billing/charge", 3, 2_000_000_000, peer="billing"),
+            span(failed, "0000000000000003", None, "GET /checkout", 2, 3_000_000_000),
+            span(failed, "0000000000000004", "0000000000000003", "GET billing/charge", 3, 4_000_000_000,
+                 status=2, http_status=500, peer="billing"),
+            span(unrelated, "0000000000000005", None, "GET /search", 2, 5_000_000_000),
+            span(unrelated, "0000000000000006", "0000000000000005", "GET search", 3, 6_000_000_000, peer="search"),
+        ],
+        "billing": [
+            span(successful, "0000000000000011", "0000000000000002", "/charge", 2, 2_100_000_000),
+            span(failed, "0000000000000012", "0000000000000004", "/charge", 2, 4_100_000_000,
+                 status=2, http_status=500),
+            span(orphaned, "0000000000000013", "ffffffffffffffff", "/orphan", 2, 7_000_000_000),
+        ],
+    }
+    return {"resourceSpans": [
+        {"resource": {"attributes": [attribute("service.name", service)]},
+         "scopeSpans": [{"spans": service_spans}]}
+        for service, service_spans in grouped.items()
+    ]}
+
+
+def test_imported_client_server_pairs_are_counted_once_and_details_are_exact(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    with TestClient(app) as client:
+        imported = client.post("/api/traces/import", json=otlp_payload())
+        assert imported.status_code == 201
+        assert imported.json()["accepted"] == 9
+
+        graph = client.get("/api/service-map").json()
+        edge = next(item for item in graph["edges"] if item["source"] == "gateway" and item["target"] == "billing")
+        assert (edge["calls"], edge["errors"], edge["client_duration_ms"]["count"]) == (2, 1, 2)
+        details = client.get(f"/api/service-map/edges/{edge['id']}").json()
+        assert set(details["trace_ids"]) == {"a" * 32, "b" * 32}
+        assert {span_id for call in details["calls"] for span_id in call["span_ids"]} == {
+            "0000000000000002", "0000000000000011", "0000000000000004", "0000000000000012"
+        }
+        assert {call["error"] for call in details["calls"]} == {False, True}
+        assert len(details["calls"]) == 2
+
+        missing = next(item for item in graph["edges"] if item["relation"] == "missing_parent")
+        missing_details = client.get(f"/api/service-map/edges/{missing['id']}").json()
+        assert missing_details["trace_ids"] == ["d" * 32]
+        assert client.get(f"/api/traces/{'a' * 32}").json()["spans"]
+        with app.state.store.connect() as db:
+            event = db.execute("SELECT kind FROM trace_imports WHERE id=?", (imported.json()["import_id"],)).fetchone()
+        assert event[0] == "trace.imported"
