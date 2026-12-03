@@ -4,7 +4,16 @@ import sys
 
 import pytest
 
-from traceforge.critical_path import Span, aggregate_reports, analyze, build_graph, parse_trace
+from traceforge.critical_path import (
+    Span,
+    adapt_repository_trace,
+    aggregate_reports,
+    analyze,
+    build_dependency_graph,
+    build_graph,
+    parse_input,
+    parse_trace,
+)
 
 
 def test_overlapping_parallel_branches_and_linked_causal_path():
@@ -23,13 +32,18 @@ def test_overlapping_parallel_branches_and_linked_causal_path():
     assert result["critical_path_duration"] == 22
     attribution = result["attribution"]
     assert attribution["on_path_duration"] == 22
-    assert attribution["contribution_total"] == 22
+    assert attribution["contribution_total"] == 21
     assert attribution["parallel_overlap"] == 3
     assert attribution["unresolved_gaps"] == 0
-    assert [(row["span_id"], row["contribution"]) for row in attribution["per_span"][:3]] == [
-        ("root", 10),
+    assert result["timing"]["critical_path_exclusive_time"] == 21
+    assert {item["code"] for item in result["clock_skew_findings"]} == {
+        "causal_link_time_overlap",
+        "child_ends_after_parent",
+    }
+    assert [(row["span_id"], row["critical_path_contribution"]) for row in attribution["per_span"][:3]] == [
+        ("slow", 13),
         ("async", 7),
-        ("slow", 5),
+        ("root", 1),
     ]
 
 
@@ -45,27 +59,17 @@ def test_serial_parallel_gaps_and_link_policy():
         }
     )
     result = analyze(spans, diagnostics)
-    assert result["critical_path"] == ["root", "serial", "linked"]
+    assert result["critical_path"] == ["root", "parallel", "serial", "linked"]
     assert result["critical_path_duration"] == 11
-    assert result["attribution"] == {
-        "on_path_duration": 9,
-        "parallel_overlap": 2,
-        "unresolved_gaps": 2,
-        "contribution_total": 9,
-        "per_span": [
-            {"span_id": "root", "contribution": 4, "duration": 4},
-            {"span_id": "serial", "contribution": 3, "duration": 3},
-            {"span_id": "linked", "contribution": 2, "duration": 2},
-            {"span_id": "parallel", "contribution": 0.0, "duration": 2},
-        ],
-        "per_service": [{"service": "unknown", "contribution": 9}],
-        "per_operation": [{"operation": "unknown", "contribution": 9}],
-    }
+    assert result["attribution"]["on_path_duration"] == 9
+    assert result["attribution"]["parallel_overlap"] == 0
+    assert result["attribution"]["unresolved_gaps"] == 2
+    assert result["attribution"]["contribution_total"] == 9
     edges, edge_diagnostics = build_graph(spans, include_links=False)
     assert "linked" not in edges["serial"]
     assert edge_diagnostics == []
     without_links = analyze(spans, include_links=False)
-    assert without_links["critical_path"] == ["root", "serial"]
+    assert without_links["critical_path"] == ["root", "parallel", "serial"]
 
 
 def test_duplicate_invalid_timing_and_cycle_are_diagnosed():
@@ -84,15 +88,25 @@ def test_duplicate_invalid_timing_and_cycle_are_diagnosed():
     assert "duplicate_span:dup" in result["diagnostics"]
     assert "invalid_interval:negative" in result["diagnostics"]
     assert "cycle:a,b" in result["diagnostics"]
+    assert result["status"] == "invalid"
+    assert result["critical_path"] == []
 
 
 def test_deterministic_tie_and_malformed_graph_diagnostics():
-    spans, diagnostics = parse_trace(
+    valid_spans, valid_diagnostics = parse_trace(
         {
             "spans": [
                 {"id": "r", "start": 0, "end": 1},
                 {"id": "b", "start": 1, "end": 3, "parent_id": "r"},
                 {"id": "a", "start": 1, "end": 3, "parent_id": "r"},
+            ]
+        }
+    )
+    result = analyze(valid_spans, valid_diagnostics)
+    assert result["critical_path"] == ["r", "a"]
+    invalid_spans, invalid_diagnostics = parse_trace(
+        {
+            "spans": [
                 {"id": "bad", "start": 5, "end": 4},
                 {"id": "x", "start": 0, "end": 1, "parent_id": "absent"},
                 {"id": "y", "start": 0, "end": 1, "parent_id": "z"},
@@ -100,12 +114,12 @@ def test_deterministic_tie_and_malformed_graph_diagnostics():
             ]
         }
     )
-    result = analyze(spans, diagnostics)
-    assert result["critical_path"] == ["r", "a"]
-    assert any(item.startswith("invalid_interval:bad") for item in result["diagnostics"])
-    assert any(item.startswith("missing_parent:x:absent") for item in result["diagnostics"])
-    assert any(item.startswith("cycle:") for item in result["diagnostics"])
-    assert any(item.startswith("disconnected_components:") for item in result["diagnostics"])
+    invalid_result = analyze(invalid_spans, invalid_diagnostics)
+    assert invalid_result["status"] == "invalid"
+    assert invalid_result["critical_path"] == []
+    assert any(item.startswith("invalid_interval:bad") for item in invalid_result["diagnostics"])
+    assert any(item.startswith("missing_parent:x:absent") for item in invalid_result["diagnostics"])
+    assert any(item.startswith("cycle:") for item in invalid_result["diagnostics"])
 
 
 def test_cli_output_is_byte_identical(tmp_path):
@@ -127,6 +141,122 @@ def test_cli_output_is_byte_identical(tmp_path):
     assert first == second
     assert json.loads(first)["critical_path"] == ["a", "b"]
 
+    invalid = tmp_path / "cycle.json"
+    invalid.write_text(
+        json.dumps(
+            {
+                "spans": [
+                    {"id": "a", "start": 0, "end": 1},
+                    {"id": "b", "start": 1, "end": 2},
+                ],
+                "causal_links": [
+                    {"source_span_id": "a", "target_span_id": "b"},
+                    {"source_span_id": "b", "target_span_id": "a"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    completed = subprocess.run(command[:3] + [str(invalid)], capture_output=True, check=False, text=True)
+    assert completed.returncode == 1
+    invalid_report = json.loads(completed.stdout)
+    assert invalid_report["status"] == "invalid"
+    assert invalid_report["critical_path"] == []
+    assert any(item.startswith("cycle:") for item in invalid_report["diagnostics"])
+
+
+def test_explicit_causal_links_choose_measured_fork_branch_and_report_tied_alternative():
+    spans, diagnostics = parse_trace(
+        {
+            "spans": [
+                {"span_id": "root", "start": 0, "end": 1},
+                {"span_id": "left", "start": 1, "end": 5},
+                {"span_id": "right", "start": 1, "end": 8},
+                {"span_id": "join", "start": 8, "end": 10},
+            ],
+            "causal_links": [
+                {"source_span_id": "root", "target_span_id": "left", "kind": "follows"},
+                {"source_span_id": "root", "target_span_id": "right", "kind": "follows"},
+                {"source_span_id": "left", "target_span_id": "join", "kind": "follows"},
+                {"source_span_id": "right", "target_span_id": "join", "kind": "follows"},
+            ],
+        }
+    )
+    result = analyze(spans, diagnostics, max_slack=0)
+    assert result["critical_path"] == ["root", "right", "join"]
+    assert result["timing"]["critical_path_exclusive_time"] == 10
+    assert result["timing"]["inferred_wait_duration"] == 0
+    assert result["bounded_slack_alternatives"] == [
+        {
+            "path": ["root", "left", "join"],
+            "score": 10.0,
+            "elapsed_duration": 10.0,
+            "exclusive_time": 7.0,
+            "inferred_wait": 3.0,
+            "slack": 0.0,
+        }
+    ]
+
+    typed_spans, links, typed_diagnostics = parse_input(
+        {
+            "spans": [
+                {"span_id": "source", "start": 0, "end": 2},
+                {"span_id": "target", "start": 5, "end": 7},
+            ],
+            "causal_links": [{"source_span_id": "source", "target_span_id": "target"}],
+        }
+    )
+    typed_result = analyze(typed_spans, typed_diagnostics, causal_links=links)
+    assert typed_result["critical_path"] == ["source", "target"]
+    assert typed_result["timing"]["inferred_wait_duration"] == 3
+
+
+def test_overlapping_siblings_are_not_serialized_and_repository_units_are_preserved():
+    spans, diagnostics = parse_trace(
+        {
+            "spans": [
+                {"id": "root", "start": 0, "end": 10},
+                {"id": "left", "start": 1, "end": 8, "parent_id": "root"},
+                {"id": "right", "start": 2, "end": 9, "parent_id": "root"},
+            ]
+        }
+    )
+    graph = build_dependency_graph(spans)
+    assert not any(edge.source.span_id == "left" and edge.target.span_id == "right" for edge in graph.edges)
+    result = analyze(spans, diagnostics)
+    assert len(set(result["critical_path"]).intersection({"left", "right"})) == 1
+    assert result["timing"]["critical_path_exclusive_time"] == 9
+
+    adapted, links, input_diagnostics = adapt_repository_trace(
+        {
+            "spans": [
+                {
+                    "trace_id": "trace-a",
+                    "span_id": "parent",
+                    "start_time_unix_nano": 100,
+                    "end_time_unix_nano": 300,
+                    "service_name": "gateway",
+                    "name": "request",
+                },
+                {
+                    "trace_id": "trace-a",
+                    "span_id": "child",
+                    "start_time_unix_nano": 150,
+                    "end_time_unix_nano": 250,
+                    "parent_span_id": "parent",
+                    "service_name": "worker",
+                    "name": "task",
+                },
+            ]
+        }
+    )
+    assert not links
+    assert not input_diagnostics
+    assert [(span.span_id, span.start, span.timestamp_unit) for span in adapted] == [
+        ("child", 150, "ns"),
+        ("parent", 100, "ns"),
+    ]
+
 
 def test_reports_wall_clock_and_summed_duration_with_parent_diagnostic():
     spans, diagnostics = parse_trace(
@@ -140,13 +270,16 @@ def test_reports_wall_clock_and_summed_duration_with_parent_diagnostic():
         }
     )
     result = analyze(spans, diagnostics)
-    assert result["critical_path"] == ["root", "left"]
-    assert result["critical_path_duration"] == 10
+    assert result["status"] == "invalid"
+    assert result["critical_path"] == []
     assert result["timing"] == {
         "wall_clock_duration": 14,
         "summed_span_duration": 23,
         "overlap_duration": 11,
-        "critical_path_contribution": 10,
+        "critical_path_elapsed": 0.0,
+        "critical_path_exclusive_time": 0.0,
+        "inferred_wait_duration": 0.0,
+        "critical_path_contribution": 0.0,
     }
     assert "missing_parent:orphan:missing" in result["diagnostics"]
 
@@ -160,7 +293,11 @@ def test_bounded_graph_and_machine_readable_timing_and_cycle_diagnostics():
     ]
     result = analyze(spans)
     diagnostics = result["diagnostics_structured"]
-    assert {item["code"] for item in diagnostics} >= {"cycle", "negative_duration", "inconsistent_timestamps"}
+    assert {item["code"] for item in diagnostics} >= {
+        "cycle",
+        "negative_duration",
+        "inconsistent_timestamps",
+    }
     assert {"code": "cycle", "span_ids": ["a", "b"]} in diagnostics
     with pytest.raises(ValueError, match="at most 2"):
         build_graph(spans, max_spans=2)
@@ -173,7 +310,16 @@ def test_bounded_graph_and_machine_readable_timing_and_cycle_diagnostics():
         }
     )
     result = analyze(ordered, input_diagnostics)
-    assert {"code": "inconsistent_timestamps", "span_id": "child"} in result["diagnostics_structured"]
+    assert result["clock_skew_findings"] == [
+        {
+            "code": "child_starts_before_parent",
+            "source_span_id": "parent",
+            "target_span_id": "child",
+            "source_timestamp": 5.0,
+            "target_timestamp": 2.0,
+        }
+    ]
+    assert "clock_skew" in result["uncertainty_flags"]
 
 
 def test_service_operation_tail_attribution_and_aggregate_cli(tmp_path):
@@ -196,12 +342,12 @@ def test_service_operation_tail_attribution_and_aggregate_cli(tmp_path):
     result = aggregate_reports(reports, tail_quantile=0.5)
     assert result["tail_trace_count"] == 1
     assert result["per_service"] == [
-        {"service": "gateway", "contribution": 4},
-        {"service": "search", "contribution": 4},
+        {"service": "search", "contribution": 7},
+        {"service": "gateway", "contribution": 1},
     ]
     assert result["per_operation"] == [
-        {"operation": "query", "contribution": 4},
-        {"operation": "request", "contribution": 4},
+        {"operation": "query", "contribution": 7},
+        {"operation": "request", "contribution": 1},
     ]
     inputs = []
     for index, trace in enumerate(traces):

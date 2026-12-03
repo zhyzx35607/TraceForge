@@ -18,10 +18,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ignore-links", action="store_true", help="use parent-child edges only")
     parser.add_argument("--aggregate", action="store_true", help="aggregate tail attribution across trace files")
     parser.add_argument("--tail-quantile", type=float, default=0.95)
+    parser.add_argument(
+        "--max-slack",
+        type=float,
+        default=0.0,
+        help="include alternative paths no slower than this measured/inferred time",
+    )
     args = parser.parse_args(argv)
     try:
         results = [
-            report(source, max_bytes=args.max_bytes, max_spans=args.max_spans, include_links=not args.ignore_links)
+            report(
+                source,
+                max_bytes=args.max_bytes,
+                max_spans=args.max_spans,
+                include_links=not args.ignore_links,
+                max_slack=args.max_slack,
+            )
             for source in args.trace
         ]
         if args.aggregate:
@@ -34,4 +46,4 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"error": str(exc)}, sort_keys=True), file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
-    return 0
+    return 1 if result.get("status") == "invalid" else 0
