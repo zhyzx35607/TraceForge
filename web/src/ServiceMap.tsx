@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, ArrowRight, Bookmark, Clock3, FileJson2, LoaderCircle, Search, Share2 } from 'lucide-react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, Search, Share2, Trash2, X } from 'lucide-react'
 import { api, importTraceFile } from './api'
 import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan } from './types'
 import './service-map.css'
@@ -7,6 +7,10 @@ import './service-map.css'
 type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: string[] }
 type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[] }
 type ImportResult = { import_id: string; accepted: number; rejected: number; summary: Record<string, number> }
+type TraceSearchFilters = { search: string; from: string; until: string }
+type MatchingTrace = { trace_id: string; span_count: number; services: string[]; started_at: string }
+type TraceSearchResult = { traces: MatchingTrace[]; total: number }
+type SavedQuery = { id: string; name: string; filters: TraceSearchFilters; result_count: number; updated_at: string }
 
 function formatDuration(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
@@ -17,6 +21,28 @@ function rangeQuery(from: string, until: string) {
   if (from && Number.isFinite(Date.parse(from))) query.set('after', String(Date.parse(from) / 1000))
   if (until && Number.isFinite(Date.parse(until))) query.set('before', String(Date.parse(until) / 1000))
   return query.toString() ? `?${query}` : ''
+}
+
+function traceSearchQuery(filters: TraceSearchFilters) {
+  const query = new URLSearchParams()
+  if (filters.search.trim()) query.set('search', filters.search.trim())
+  if (filters.from && Number.isFinite(Date.parse(filters.from))) query.set('after', String(Date.parse(filters.from) / 1000))
+  if (filters.until && Number.isFinite(Date.parse(filters.until))) query.set('before', String(Date.parse(filters.until) / 1000))
+  return query.toString() ? `?${query}` : ''
+}
+
+function utcDateTime(value: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isFinite(date.getTime()) ? date.toISOString() : ''
+}
+
+function localDateTime(value: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isFinite(date.getTime())
+    ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+    : ''
 }
 
 function point(index: number, count: number) {
@@ -43,6 +69,48 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [imported, setImported] = useState('')
   const [manualRefresh, setManualRefresh] = useState(0)
   const [savingSpan, setSavingSpan] = useState('')
+  const [matchingTraces, setMatchingTraces] = useState<MatchingTrace[]>([])
+  const [traceCount, setTraceCount] = useState(0)
+  const [traceLoading, setTraceLoading] = useState(true)
+  const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([])
+  const [queryError, setQueryError] = useState('')
+  const [saveName, setSaveName] = useState('')
+  const [showSave, setShowSave] = useState(false)
+  const [editingQuery, setEditingQuery] = useState('')
+  const [editingName, setEditingName] = useState('')
+  const [queryBusy, setQueryBusy] = useState(false)
+
+  const filters: TraceSearchFilters = { search, from, until }
+
+  useEffect(() => {
+    let disposed = false
+    api<SavedQuery[]>('/saved-queries').then(result => {
+      if (!disposed) setSavedQueries(result)
+    }).catch(reason => {
+      if (!disposed) setQueryError(reason instanceof Error ? reason.message : String(reason))
+    })
+    return () => { disposed = true }
+  }, [])
+
+  useEffect(() => {
+    let disposed = false
+    if (from && until && Date.parse(from) > Date.parse(until)) {
+      setMatchingTraces([])
+      setTraceCount(0)
+      setTraceLoading(false)
+      return
+    }
+    setTraceLoading(true)
+    api<TraceSearchResult>(`/traces/search${traceSearchQuery(filters)}`).then(result => {
+      if (!disposed) {
+        setMatchingTraces(result.traces)
+        setTraceCount(result.total)
+      }
+    }).catch(reason => {
+      if (!disposed) setQueryError(reason instanceof Error ? reason.message : String(reason))
+    }).finally(() => { if (!disposed) setTraceLoading(false) })
+    return () => { disposed = true }
+  }, [search, from, until, imported, refreshKey, manualRefresh])
 
   useEffect(() => {
     let disposed = false
@@ -124,6 +192,60 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     } finally { setSavingSpan('') }
   }
 
+  async function refreshSavedQueries() {
+    const result = await api<SavedQuery[]>('/saved-queries')
+    setSavedQueries(result)
+  }
+
+  async function saveQuery(event: FormEvent) {
+    event.preventDefault()
+    if (!saveName.trim()) return
+    setQueryBusy(true)
+    setQueryError('')
+    try {
+      await api<SavedQuery>('/saved-queries', { name: saveName.trim(), filters: { ...filters, from: utcDateTime(from), until: utcDateTime(until) } })
+      await refreshSavedQueries()
+      setShowSave(false)
+      setSaveName('')
+    } catch (reason) {
+      setQueryError(reason instanceof Error ? reason.message : String(reason))
+    } finally { setQueryBusy(false) }
+  }
+
+  async function renameQuery(event: FormEvent, queryId: string) {
+    event.preventDefault()
+    if (!editingName.trim()) return
+    setQueryBusy(true)
+    setQueryError('')
+    try {
+      await api<SavedQuery>(`/saved-queries/${encodeURIComponent(queryId)}`, { name: editingName.trim() }, 'PATCH')
+      await refreshSavedQueries()
+      setEditingQuery('')
+      setEditingName('')
+    } catch (reason) {
+      setQueryError(reason instanceof Error ? reason.message : String(reason))
+    } finally { setQueryBusy(false) }
+  }
+
+  async function removeQuery(queryId: string) {
+    setQueryBusy(true)
+    setQueryError('')
+    try {
+      await api(`/saved-queries/${encodeURIComponent(queryId)}`, undefined, 'DELETE')
+      setSavedQueries(current => current.filter(query => query.id !== queryId))
+    } catch (reason) {
+      setQueryError(reason instanceof Error ? reason.message : String(reason))
+    } finally { setQueryBusy(false) }
+  }
+
+  function openQuery(query: SavedQuery) {
+    setSearch(query.filters.search || '')
+    setFrom(localDateTime(query.filters.from || ''))
+    setUntil(localDateTime(query.filters.until || ''))
+    setSelectedEdge('')
+    setSelectedTrace(null)
+  }
+
   const query = search.trim().toLowerCase()
   const edges = (data?.edges || []).filter(edge => !query || `${edge.source} ${edge.target}`.toLowerCase().includes(query))
   const matchingServices = (data?.nodes || []).filter(node => !query || node.service.toLowerCase().includes(query))
@@ -150,7 +272,22 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       </button>
     </div>
     {error && <div className="service-map-error" role="alert"><AlertCircle size={15}/>{error}</div>}
+    {queryError && <div className="service-map-error" role="alert"><AlertCircle size={15}/>{queryError}<button className="link-button" onClick={() => setQueryError('')}>关闭</button></div>}
     {imported && <div className="service-map-success">{imported}</div>}
+    <section className="saved-query-panel" aria-label="已保存的查询">
+      <div className="saved-query-heading"><div><h2>已保存的查询</h2><span>保存当前服务与时间筛选，随时恢复结果。</span></div><button className="button secondary small" onClick={() => setShowSave(value => !value)}><Plus size={13}/>{showSave ? '取消' : '保存当前查询'}</button></div>
+      {showSave && <form className="saved-query-save" onSubmit={event => void saveQuery(event)}><label><span>查询名称</span><input autoFocus aria-label="查询名称" maxLength={80} value={saveName} onChange={event => setSaveName(event.target.value)} placeholder="例如：结算服务近一小时错误"/></label><button className="button primary small" type="submit" disabled={queryBusy || !saveName.trim()}>{queryBusy ? <LoaderCircle size={13} className="spin"/> : <Check size={13}/>}保存</button></form>}
+      {savedQueries.length ? <div className="saved-query-list">{savedQueries.map(query => <article className="saved-query-item" key={query.id}>
+        {editingQuery === query.id ? <form className="saved-query-rename" onSubmit={event => void renameQuery(event, query.id)}><input aria-label={`重命名 ${query.name}`} maxLength={80} value={editingName} onChange={event => setEditingName(event.target.value)} autoFocus/><button aria-label="确认重命名" className="icon-button" disabled={queryBusy || !editingName.trim()}><Check size={14}/></button><button type="button" aria-label="取消重命名" className="icon-button" onClick={() => setEditingQuery('')}><X size={14}/></button></form> : <button className="saved-query-open" onClick={() => openQuery(query)}><strong>{query.name}</strong><span>{query.result_count.toLocaleString('zh-CN')} 条匹配 trace · {query.filters.search || '所有服务'}{query.filters.from || query.filters.until ? ' · 时间范围' : ''}</span></button>}
+        {editingQuery !== query.id && <div className="saved-query-actions"><button className="icon-button" aria-label={`重命名 ${query.name}`} title="重命名" disabled={queryBusy} onClick={() => { setEditingQuery(query.id); setEditingName(query.name) }}><Pencil size={13}/></button><button className="icon-button" aria-label={`删除 ${query.name}`} title="删除" disabled={queryBusy} onClick={() => void removeQuery(query.id)}><Trash2 size={13}/></button></div>}
+      </article>)}</div> : <p className="saved-query-empty">尚未保存查询。调整上方筛选条件后即可保存。</p>}
+    </section>
+    <section className="trace-search-results" aria-label="匹配的 trace">
+      <div className="trace-search-heading"><div><h2>匹配的 traces</h2><span>{traceLoading ? '正在查询…' : `${traceCount.toLocaleString('zh-CN')} 条结果`}</span></div></div>
+      {traceLoading ? <div className="trace-search-empty"><LoaderCircle size={16} className="spin"/>正在搜索导入的 traces…</div>
+        : matchingTraces.length ? <div className="trace-search-list">{matchingTraces.map(trace => <article className="trace-search-item" key={trace.trace_id}><div><code>{trace.trace_id}</code><span>{trace.span_count} spans{trace.services.length ? ` · ${trace.services.join(', ')}` : ''}</span></div><time>{new Date(trace.started_at).toLocaleString('zh-CN')}</time><button className="link-button" onClick={() => void openTrace(trace.trace_id)}>打开 <ArrowRight size={12}/></button></article>)}</div>
+          : <p className="trace-search-empty">{traceCount ? '没有可显示的结果。' : '当前筛选没有匹配 trace。'}</p>}
+    </section>
     <div className="service-map-layout">
       <section className="service-map-graph" aria-label="服务调用图">
         <div className="service-map-graph-heading"><div><h2>服务调用</h2><span>{data?.span_count.toLocaleString('zh-CN') || 0} spans · {edges.length} 条关系</span></div><button className="icon-button" title="刷新服务图" aria-label="刷新服务图" onClick={() => setManualRefresh(value => value + 1)}><Share2 size={16}/></button></div>
@@ -189,7 +326,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         <div className="service-map-legend"><span><i className="legend-observed"/>Observed cross-service call</span><span><i className="legend-unknown"/>Missing parent</span><span>Durations use the observed client span</span></div>
       </section>
       <aside className="service-map-details" aria-live="polite">
-        {!edgeDetails ? <div className="service-map-empty"><ArrowRight size={19}/><strong>选择一条连接</strong><span>查看边缘计数和对应的 trace。</span></div> : <>
+        {!edgeDetails && !selectedTrace ? <div className="service-map-empty"><ArrowRight size={19}/><strong>选择一条连接</strong><span>查看边缘计数和对应的 trace。</span></div> : edgeDetails ? <>
           <div className="service-map-detail-heading"><span className="eyebrow">{edgeDetails.edge.relation === 'missing_parent' ? 'UNKNOWN PARENT' : 'OBSERVED RELATION'}</span><h2>{edgeDetails.edge.source}<ArrowRight size={16}/>{edgeDetails.edge.target}</h2><div className="service-map-stats"><span><strong>{edgeDetails.edge.calls}</strong> calls</span><span className="service-map-error-count"><strong>{edgeDetails.edge.errors}</strong> errors</span></div></div>
           <div className="service-map-duration"><Clock3 size={14}/><div><strong>Observed client-span duration</strong><span>{edgeDetails.edge.client_duration_ms.count ? `${formatDuration(edgeDetails.edge.client_duration_ms.average)} avg · ${formatDuration(edgeDetails.edge.client_duration_ms.min)}–${formatDuration(edgeDetails.edge.client_duration_ms.max)}` : 'No client-span duration recorded'}</span></div></div>
           <div className="service-map-call-list">{edgeDetails.calls.map(call => <article className={`service-map-call ${call.error ? 'call-error' : ''}`} key={`${call.trace_id}-${call.span_id}`}>
@@ -199,22 +336,18 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
             <code>{call.trace_id.slice(0, 16)}…</code>
             <button className="link-button" onClick={() => void openTrace(call.trace_id)}>查看实际 spans <ArrowRight size={12}/></button>
           </article>)}</div>
-          {selectedTrace && <section className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="service-map-span-list">{selectedTrace.spans.map(span => {
-            const selected = selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)
-            const annotationKey = `${span.trace_id}/${span.span_id}`
-            return <article key={annotationKey}>
-              <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selected} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
-              <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
-              <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>
-              <div className="span-annotation-controls">
-                <label>标签<input aria-label={`${span.name || span.span_id} 标签`} value={(span.labels || []).join(', ')} onChange={event => updateSpan(span.span_id, { labels: event.target.value.split(',').map(label => label.trim()).filter(Boolean) })} placeholder="incident, latency"/></label>
-                <label>严重性<select aria-label={`${span.name || span.span_id} 严重性`} value={span.severity || 'medium'} onChange={event => updateSpan(span.span_id, { severity: event.target.value as InvestigationSeverity })}><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="critical">严重</option></select></label>
-                <label className="span-note-field">备注<textarea aria-label={`${span.name || span.span_id} 备注`} rows={2} value={span.note || ''} onChange={event => updateSpan(span.span_id, { note: event.target.value })} placeholder="记录排查线索…"/></label>
-                <button className="button secondary small" disabled={savingSpan === annotationKey} onClick={() => void saveAnnotation(span)}>{savingSpan === annotationKey ? <LoaderCircle size={12} className="spin"/> : null}保存标注</button>
-              </div>
-            </article>
-          })}</div></section>}
-        </>}
+        </> : null}
+        {selectedTrace && <section className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="service-map-span-list">{selectedTrace.spans.map(span => <article key={`${span.trace_id}-${span.span_id}`}>
+          <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
+          <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
+          <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>
+          <div className="span-annotation-controls">
+            <label>标签<input aria-label={`${span.name || span.span_id} 标签`} value={(span.labels || []).join(', ')} onChange={event => updateSpan(span.span_id, { labels: event.target.value.split(',').map(label => label.trim()).filter(Boolean) })} placeholder="incident, latency"/></label>
+            <label>严重性<select aria-label={`${span.name || span.span_id} 严重性`} value={span.severity || 'medium'} onChange={event => updateSpan(span.span_id, { severity: event.target.value as InvestigationSeverity })}><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="critical">严重</option></select></label>
+            <label className="span-note-field">备注<textarea aria-label={`${span.name || span.span_id} 备注`} rows={2} value={span.note || ''} onChange={event => updateSpan(span.span_id, { note: event.target.value })} placeholder="记录排查线索…"/></label>
+            <button className="button secondary small" disabled={savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => void saveAnnotation(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? <LoaderCircle size={12} className="spin"/> : null}保存标注</button>
+          </div>
+        </article>)}</div></section>}
       </aside>
     </div>
   </section>

@@ -1,13 +1,24 @@
 export const TOKEN_KEY = 'traceforge-api-token'
+const USER_KEY = 'traceforge-user-id'
 
-export async function api<T>(path: string, body?: unknown, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+function userId() {
+  let id = localStorage.getItem(USER_KEY)
+  if (!id || !/^[a-f0-9]{32}$/.test(id)) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    id = [...bytes].map(value => value.toString(16).padStart(2, '0')).join('')
+    localStorage.setItem(USER_KEY, id)
+  }
+  return id
+}
+
+export async function api<T>(path: string, body?: unknown, method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE'): Promise<T> {
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 15000)
   const token = sessionStorage.getItem(TOKEN_KEY)
   try {
     const response = await fetch(`/api${path}`, {
-      method: body === undefined ? 'GET' : method,
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      method: method || (body === undefined ? 'GET' : 'POST'),
+      headers: { 'X-TraceForge-User': userId(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal,
     })
     const data = await response.json().catch(() => null)

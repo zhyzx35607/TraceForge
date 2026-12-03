@@ -30,6 +30,8 @@ describe('service map navigation', () => {
     const responses: Record<string, unknown> = {
       '/api/service-map': { nodes: [{ id: 'gateway', service: 'gateway', spans: 2 }, { id: 'billing', service: 'billing', spans: 1 }, { id: 'catalog', service: 'catalog', spans: 1 }], edges: [edge], span_count: 4 },
       '/api/service-map/edges/edge-a': { edge, calls, trace_ids: [trace.trace_id] },
+      '/api/saved-queries': [],
+      '/api/traces/search': { traces: [], total: 0 },
       [`/api/traces/${trace.trace_id}`]: trace,
     }
     const request = vi.fn(async (path: string) => {
@@ -52,4 +54,28 @@ describe('service map navigation', () => {
     expect(screen.queryByRole('button', { name: /gateway 到 billing/ })).toBeNull()
     expect(await screen.findByText('选择一条连接')).toBeTruthy()
   }, 20_000)
+
+  it('restores a saved query and opens a matching trace', async () => {
+    const traceId = 'b'.repeat(32)
+    const saved = { id: 'saved-1', name: 'Billing errors', filters: { search: 'billing', from: '', until: '' }, result_count: 1, updated_at: '2026-01-01T00:00:00Z' }
+    const trace = { trace_id: traceId, spans: [] }
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/saved-queries') return Response.json([saved])
+      if (path.startsWith('/api/traces/search')) return Response.json({ traces: [{ trace_id: traceId, span_count: 2, services: ['billing'], started_at: '2026-01-01T00:00:00Z' }], total: 1 })
+      if (path === '/api/service-map') return Response.json({ nodes: [], edges: [], span_count: 0 })
+      if (path === `/api/traces/${traceId}`) return Response.json(trace)
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    render(<ServiceMap/>)
+
+    await user.click(await screen.findByRole('button', { name: /1 条匹配 trace/ }))
+    expect((screen.getByRole('textbox', { name: '搜索服务' }) as HTMLInputElement).value).toBe('billing')
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/api/traces/search?search=billing', expect.any(Object)))
+    expect(await screen.findByText('1 条结果')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '打开' }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${traceId}`, expect.any(Object)))
+    expect(await screen.findByText('TRACE DETAIL')).toBeTruthy()
+  })
 })

@@ -5,11 +5,14 @@ import hmac
 import json
 import logging
 import math
+import re
 import shutil
 import subprocess
 import sys
 import uuid
+from collections import defaultdict
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -24,6 +27,7 @@ from .config import DEMO_ROOT, Settings
 from .models import Approval, ProjectCreate, RunCreate
 from .paths import WEB_ROOT
 from .reports import build_report, render_markdown
+from .saved_queries import SavedQueryConflict, SavedQueryNotFound, SavedQueryStore, filter_spans
 from .service_map import build_service_map, edge_trace_details, normalize_span
 from .store import TERMINAL, ConflictError, LeaseLostError, Store, encode
 
@@ -144,6 +148,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
 
     app = FastAPI(title="TraceForge", version=__version__, lifespan=lifespan)
     app.state.store = store
+    saved_queries = SavedQueryStore(settings.data_dir / "traceforge.db")
     app.state.settings = settings
     app.state.docker_available = False
 
@@ -237,6 +242,35 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         return (int(after * 1_000_000_000) if after is not None else None,
                 int(before * 1_000_000_000) if before is not None else None)
 
+    def query_owner(value: str | None) -> str:
+        if value is None or re.fullmatch(r"[0-9a-f]{32}", value) is None:
+            raise HTTPException(400, "X-TraceForge-User must be a 32-character lowercase hex ID")
+        return value
+
+    def trace_search(filters: dict) -> dict:
+        spans = store.trace_spans()
+        matches = filter_spans(spans, filters)
+        match_ids = {span["trace_id"] for span in matches}
+        grouped: dict[str, list[dict]] = defaultdict(list)
+        for span in spans:
+            if span["trace_id"] in match_ids:
+                grouped[span["trace_id"]].append(span)
+        traces = []
+        for trace_id, trace_spans in grouped.items():
+            first = min(span["start_time_unix_nano"] for span in trace_spans)
+            traces.append({
+                "trace_id": trace_id,
+                "span_count": len(trace_spans),
+                "services": sorted({span["service"] for span in trace_spans}),
+                "started_at": datetime.fromtimestamp(first / 1_000_000_000, UTC).isoformat(),
+            })
+        traces.sort(key=lambda trace: (trace["started_at"], trace["trace_id"]), reverse=True)
+        return {"traces": traces, "total": len(traces)}
+
+    def saved_query_response(row: dict, spans: list[dict] | None = None) -> dict:
+        count = len({span["trace_id"] for span in filter_spans(spans if spans is not None else store.trace_spans(), row["filters"])})
+        return {key: value for key, value in row.items() if key != "owner_id"} | {"result_count": count}
+
     @app.post("/api/traces/import", status_code=201)
     async def import_traces(request: Request):
         from .otlp_ingest.core import IngestLimits, ingest
@@ -260,6 +294,80 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         imported = store.import_trace_spans(spans, result.summary)
         return {**imported, "summary": result.summary, "diagnostics": result.diagnostics[:50],
                 "diagnostics_truncated": len(result.diagnostics) > 50}
+
+    @app.get("/api/traces/search")
+    def search_traces(search: str = "", after: float | None = None, before: float | None = None,
+                      status: Literal["error", "ok"] | None = None):
+        if len(search) > 256:
+            raise HTTPException(422, "搜索内容最长 256 字符")
+        service_map_window(after, before)
+        filters: dict = {"search": search}
+        try:
+            if after is not None:
+                filters["from"] = datetime.fromtimestamp(after, UTC).isoformat()
+            if before is not None:
+                filters["until"] = datetime.fromtimestamp(before, UTC).isoformat()
+            if status is not None:
+                filters["status"] = status
+            return trace_search(filters)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise HTTPException(422, "Trace 搜索过滤条件无效") from exc
+
+    @app.get("/api/saved-queries")
+    def list_saved_queries(x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):
+        owner = query_owner(x_traceforge_user)
+        spans = store.trace_spans()
+        try:
+            return [saved_query_response(row, spans) for row in saved_queries.list(owner)]
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/saved-queries", status_code=201)
+    async def create_saved_query(request: Request, x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):
+        owner = query_owner(x_traceforge_user)
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise HTTPException(400, "请求必须是有效 JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(422, "请求必须是 JSON 对象")
+        try:
+            row = saved_queries.create(owner, body.get("name"), body.get("filters", {}))
+            return saved_query_response(row)
+        except SavedQueryConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.patch("/api/saved-queries/{query_id}")
+    async def rename_saved_query(query_id: str, request: Request,
+                                 x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):
+        owner = query_owner(x_traceforge_user)
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise HTTPException(400, "请求必须是有效 JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(422, "请求必须是 JSON 对象")
+        try:
+            return saved_query_response(saved_queries.rename(owner, query_id, body.get("name")))
+        except SavedQueryConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except SavedQueryNotFound as exc:
+            raise HTTPException(404, "已保存的查询不存在") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.delete("/api/saved-queries/{query_id}", status_code=204)
+    def delete_saved_query(query_id: str, x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):
+        owner = query_owner(x_traceforge_user)
+        try:
+            saved_queries.delete(owner, query_id)
+        except SavedQueryNotFound as exc:
+            raise HTTPException(404, "已保存的查询不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return Response(status_code=204)
 
     @app.get("/api/service-map")
     def service_map(after: float | None = None, before: float | None = None):
