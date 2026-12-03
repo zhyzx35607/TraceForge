@@ -24,6 +24,7 @@ def otlp_payload():
     unrelated = "c" * 32
     orphaned = "d" * 32
     grouped = {
+        "catalog": [span("e" * 32, "0000000000000014", None, "catalog warmup", 1, 8_000_000_000)],
         "gateway": [
             span(successful, "0000000000000001", None, "GET /checkout", 2, 1_000_000_000),
             span(successful, "0000000000000002", "0000000000000001", "GET billing/charge", 3, 2_000_000_000, peer="billing"),
@@ -52,9 +53,10 @@ def test_imported_client_server_pairs_are_counted_once_and_details_are_exact(tmp
     with TestClient(app) as client:
         imported = client.post("/api/traces/import", json=otlp_payload())
         assert imported.status_code == 201
-        assert imported.json()["accepted"] == 9
+        assert imported.json()["accepted"] == 10
 
         graph = client.get("/api/service-map").json()
+        assert next(node for node in graph["nodes"] if node["service"] == "catalog")["spans"] == 1
         edge = next(item for item in graph["edges"] if item["source"] == "gateway" and item["target"] == "billing")
         assert (edge["calls"], edge["errors"], edge["client_duration_ms"]["count"]) == (2, 1, 2)
         details = client.get(f"/api/service-map/edges/{edge['id']}").json()

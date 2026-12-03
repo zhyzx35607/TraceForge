@@ -91,9 +91,18 @@ export default function ServiceMap({ refreshKey = 0 }: { refreshKey?: number }) 
 
   const query = search.trim().toLowerCase()
   const edges = (data?.edges || []).filter(edge => !query || `${edge.source} ${edge.target}`.toLowerCase().includes(query))
-  const serviceNames = [...new Set(edges.flatMap(edge => [edge.source, edge.target]))]
+  const matchingServices = (data?.nodes || []).filter(node => !query || node.service.toLowerCase().includes(query))
+  const serviceNames = [...new Set([...matchingServices.map(node => node.service), ...edges.flatMap(edge => [edge.source, edge.target])])]
   const points = new Map(serviceNames.map((service, index) => [service, point(index, serviceNames.length)]))
   const nodes = (data?.nodes || []).filter(node => serviceNames.includes(node.service))
+
+  useEffect(() => {
+    if (selectedEdge && !edges.some(edge => edge.id === selectedEdge)) {
+      setSelectedEdge('')
+      setEdgeDetails(null)
+      setSelectedTrace(null)
+    }
+  }, [selectedEdge, edges])
 
   return <section className="service-map-page">
     <div className="service-map-toolbar">
@@ -111,7 +120,7 @@ export default function ServiceMap({ refreshKey = 0 }: { refreshKey?: number }) 
       <section className="service-map-graph" aria-label="服务调用图">
         <div className="service-map-graph-heading"><div><h2>服务调用</h2><span>{data?.span_count.toLocaleString('zh-CN') || 0} spans · {edges.length} 条关系</span></div><button className="icon-button" title="刷新服务图" aria-label="刷新服务图" onClick={() => setManualRefresh(value => value + 1)}><Share2 size={16}/></button></div>
         {loading ? <div className="service-map-empty"><LoaderCircle className="spin" size={20}/>正在读取导入的 spans…</div>
-          : !edges.length ? <div className="service-map-empty"><Share2 size={24}/><strong>{data?.span_count ? '没有匹配的调用关系' : '导入 trace 后查看调用关系'}</strong><span>{data?.span_count ? '调整服务搜索或时间范围。' : '选择 OTLP JSON 导出文件，或将本地服务 trace 导入此视图。'}</span></div>
+          : !edges.length && !nodes.length ? <div className="service-map-empty"><Share2 size={24}/><strong>{data?.span_count ? '没有匹配的服务或调用关系' : '导入 trace 后查看调用关系'}</strong><span>{data?.span_count ? '调整服务搜索或时间范围。' : '选择 OTLP JSON 导出文件，或将本地服务 trace 导入此视图。'}</span></div>
             : <svg className="service-map-svg" viewBox="0 0 780 440" role="img" aria-label="可点击的服务调用关系图">
               <defs><marker id="service-map-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="context-stroke"/></marker></defs>
               {edges.map((edge, index) => {

@@ -28,7 +28,7 @@ describe('service map navigation', () => {
         status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
     ] }
     const responses: Record<string, unknown> = {
-      '/api/service-map': { nodes: [{ id: 'gateway', service: 'gateway', spans: 2 }, { id: 'billing', service: 'billing', spans: 1 }], edges: [edge], span_count: 3 },
+      '/api/service-map': { nodes: [{ id: 'gateway', service: 'gateway', spans: 2 }, { id: 'billing', service: 'billing', spans: 1 }, { id: 'catalog', service: 'catalog', spans: 1 }], edges: [edge], span_count: 4 },
       '/api/service-map/edges/edge-a': { edge, calls, trace_ids: [trace.trace_id] },
       [`/api/traces/${trace.trace_id}`]: trace,
     }
@@ -46,5 +46,10 @@ describe('service map navigation', () => {
     expect(await screen.findByText(/parent gateway-root/)).toBeTruthy()
     expect(screen.getByText(/SERVER.*\/charge/)).toBeTruthy()
     await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${trace.trace_id}`, expect.any(Object)))
+
+    await user.type(screen.getByRole('textbox', { name: '搜索服务' }), 'catalog')
+    expect(await screen.findByText('catalog')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /gateway 到 billing/ })).toBeNull()
+    expect(await screen.findByText('选择一条连接')).toBeTruthy()
   }, 20_000)
 })
