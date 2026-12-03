@@ -7,10 +7,10 @@ import './service-map.css'
 type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: string[] }
 type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[] }
 type ImportResult = { import_id: string; accepted: number; rejected: number; summary: Record<string, number> }
-type TraceSearchFilters = { search: string; from: string; until: string }
+type TraceSearchFilters = { search: string; from: string; until: string; status: '' | 'error' | 'ok' }
 type MatchingTrace = { trace_id: string; span_count: number; services: string[]; started_at: string }
 type TraceSearchResult = { traces: MatchingTrace[]; total: number }
-type SavedQuery = { id: string; name: string; filters: TraceSearchFilters; result_count: number; updated_at: string }
+type SavedQuery = { id: string; name: string; filters: Partial<TraceSearchFilters>; result_count: number; updated_at: string }
 
 function formatDuration(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
@@ -28,6 +28,7 @@ function traceSearchQuery(filters: TraceSearchFilters) {
   if (filters.search.trim()) query.set('search', filters.search.trim())
   if (filters.from && Number.isFinite(Date.parse(filters.from))) query.set('after', String(Date.parse(filters.from) / 1000))
   if (filters.until && Number.isFinite(Date.parse(filters.until))) query.set('before', String(Date.parse(filters.until) / 1000))
+  if (filters.status) query.set('status', filters.status)
   return query.toString() ? `?${query}` : ''
 }
 
@@ -62,6 +63,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [search, setSearch] = useState('')
   const [from, setFrom] = useState('')
   const [until, setUntil] = useState('')
+  const [status, setStatus] = useState<TraceSearchFilters['status']>('')
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
@@ -80,7 +82,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [editingName, setEditingName] = useState('')
   const [queryBusy, setQueryBusy] = useState(false)
 
-  const filters: TraceSearchFilters = { search, from, until }
+  const filters: TraceSearchFilters = { search, from, until, status }
 
   useEffect(() => {
     let disposed = false
@@ -90,7 +92,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       if (!disposed) setQueryError(reason instanceof Error ? reason.message : String(reason))
     })
     return () => { disposed = true }
-  }, [])
+  }, [imported, refreshKey])
 
   useEffect(() => {
     let disposed = false
@@ -110,7 +112,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       if (!disposed) setQueryError(reason instanceof Error ? reason.message : String(reason))
     }).finally(() => { if (!disposed) setTraceLoading(false) })
     return () => { disposed = true }
-  }, [search, from, until, imported, refreshKey, manualRefresh])
+  }, [search, from, until, status, imported, refreshKey, manualRefresh])
 
   useEffect(() => {
     let disposed = false
@@ -242,6 +244,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     setSearch(query.filters.search || '')
     setFrom(localDateTime(query.filters.from || ''))
     setUntil(localDateTime(query.filters.until || ''))
+    setStatus(query.filters.status || '')
     setSelectedEdge('')
     setSelectedTrace(null)
   }
@@ -266,6 +269,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       <label className="search-field"><Search size={15}/><input aria-label="搜索服务" placeholder="搜索服务名称…" value={search} onChange={event => setSearch(event.target.value)}/></label>
       <label className="service-map-date"><span>开始时间</span><input aria-label="开始时间" type="datetime-local" value={from} onChange={event => setFrom(event.target.value)}/></label>
       <label className="service-map-date"><span>结束时间</span><input aria-label="结束时间" type="datetime-local" value={until} onChange={event => setUntil(event.target.value)}/></label>
+      <label className="service-map-date"><span>Trace 状态</span><select aria-label="Trace 状态" value={status} onChange={event => setStatus(event.target.value as TraceSearchFilters['status'])}><option value="">全部状态</option><option value="error">错误</option><option value="ok">正常</option></select></label>
       <input ref={fileInput} className="service-map-file" type="file" accept="application/json,.json" aria-label="选择 OTLP JSON 文件" onChange={event => void importFile(event.target.files?.[0])}/>
       <button className="button primary" onClick={() => fileInput.current?.click()} disabled={importing}>
         {importing ? <LoaderCircle size={15} className="spin"/> : <FileJson2 size={15}/>}导入 OTLP JSON
@@ -278,7 +282,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       <div className="saved-query-heading"><div><h2>已保存的查询</h2><span>保存当前服务与时间筛选，随时恢复结果。</span></div><button className="button secondary small" onClick={() => setShowSave(value => !value)}><Plus size={13}/>{showSave ? '取消' : '保存当前查询'}</button></div>
       {showSave && <form className="saved-query-save" onSubmit={event => void saveQuery(event)}><label><span>查询名称</span><input autoFocus aria-label="查询名称" maxLength={80} value={saveName} onChange={event => setSaveName(event.target.value)} placeholder="例如：结算服务近一小时错误"/></label><button className="button primary small" type="submit" disabled={queryBusy || !saveName.trim()}>{queryBusy ? <LoaderCircle size={13} className="spin"/> : <Check size={13}/>}保存</button></form>}
       {savedQueries.length ? <div className="saved-query-list">{savedQueries.map(query => <article className="saved-query-item" key={query.id}>
-        {editingQuery === query.id ? <form className="saved-query-rename" onSubmit={event => void renameQuery(event, query.id)}><input aria-label={`重命名 ${query.name}`} maxLength={80} value={editingName} onChange={event => setEditingName(event.target.value)} autoFocus/><button aria-label="确认重命名" className="icon-button" disabled={queryBusy || !editingName.trim()}><Check size={14}/></button><button type="button" aria-label="取消重命名" className="icon-button" onClick={() => setEditingQuery('')}><X size={14}/></button></form> : <button className="saved-query-open" onClick={() => openQuery(query)}><strong>{query.name}</strong><span>{query.result_count.toLocaleString('zh-CN')} 条匹配 trace · {query.filters.search || '所有服务'}{query.filters.from || query.filters.until ? ' · 时间范围' : ''}</span></button>}
+        {editingQuery === query.id ? <form className="saved-query-rename" onSubmit={event => void renameQuery(event, query.id)}><input aria-label={`重命名 ${query.name}`} maxLength={80} value={editingName} onChange={event => setEditingName(event.target.value)} autoFocus/><button aria-label="确认重命名" className="icon-button" disabled={queryBusy || !editingName.trim()}><Check size={14}/></button><button type="button" aria-label="取消重命名" className="icon-button" onClick={() => setEditingQuery('')}><X size={14}/></button></form> : <button className="saved-query-open" onClick={() => openQuery(query)}><strong>{query.name}</strong><span>{query.result_count.toLocaleString('zh-CN')} 条匹配 trace · {query.filters.search || '所有服务'}{query.filters.status ? ` · ${query.filters.status === 'error' ? '错误' : '正常'}` : ''}{query.filters.from || query.filters.until ? ' · 时间范围' : ''}</span></button>}
         {editingQuery !== query.id && <div className="saved-query-actions"><button className="icon-button" aria-label={`重命名 ${query.name}`} title="重命名" disabled={queryBusy} onClick={() => { setEditingQuery(query.id); setEditingName(query.name) }}><Pencil size={13}/></button><button className="icon-button" aria-label={`删除 ${query.name}`} title="删除" disabled={queryBusy} onClick={() => void removeQuery(query.id)}><Trash2 size={13}/></button></div>}
       </article>)}</div> : <p className="saved-query-empty">尚未保存查询。调整上方筛选条件后即可保存。</p>}
     </section>
