@@ -14,7 +14,7 @@ def test_streaming_nested_parallel_linked_and_disconnected_attribution():
         {"id": "callback", "start": 17, "end": 20, "links": ["leaf"], "service": "events", "name": "async"},
         {"id": "independent", "start": 0, "end": 2, "service": "other", "name": "detached"},
     ]
-    result = aggregate_spans((row for row in rows))
+    result = aggregate_spans(row for row in rows)
 
     assert result["critical_path"] == ["request", "db", "leaf", "callback"]
     assert result["critical_path_duration"] == 20
