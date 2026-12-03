@@ -41,6 +41,18 @@ python -m traceforge.incident_report trace.json --out incident.html
 
 The report opens locally without a TraceForge server. Span messages, error locations, and outcomes are shown when recorded in the trace event fields. Use `--slow-ms 250` to change the measured-duration highlight threshold.
 
+## Trace latency comparisons
+
+Compare two JSONL span traces by service and operation, then open the standalone HTML report for aligned timelines, ranked span deltas, service percentiles, critical-path changes, and source-line links:
+
+```sh
+traceforge compare examples/baseline.jsonl examples/current.jsonl --html /tmp/regression.html
+# Choose the service latency summaries:
+traceforge compare baseline.jsonl current.jsonl --percentiles 50,90,99 --html regression.html
+```
+
+Each JSONL line is one span with a trace ID, span ID, name, service, start and end timestamps, and optional parent span ID. Timestamp fields may use `start`/`end`, `start_time`/`end_time`, `start_us`/`end_us`, or OTLP nanoseconds; supported units are normalized to milliseconds, and `timestamp_unit` can declare units for unqualified timestamps. Spans are paired by their service and operation path so trace and span IDs may differ between runs. The library API is `traceforge.trace_compare.compare_traces(baseline, current, percentiles=(50, 95, 99))`.
+
 ## Docker 演示
 
 ```sh

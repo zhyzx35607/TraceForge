@@ -1,0 +1,3 @@
+{"trace_id":"checkout-current","span_id":"root-2","name":"POST /checkout","service":"checkout-api","start":0,"end":260,"timestamp_unit":"ms"}
+{"trace_id":"checkout-current","span_id":"auth-2","parent_span_id":"root-2","name":"authenticate","service":"identity","start":10,"end":30,"timestamp_unit":"ms"}
+{"trace_id":"checkout-current","span_id":"db-2","parent_span_id":"root-2","name":"SELECT inventory","service":"inventory-db","start":40,"end":165,"timestamp_unit":"ms"}

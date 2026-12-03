@@ -1,0 +1,62 @@
+"""End-to-end checks for the trace comparison API and CLI."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+from traceforge.trace_compare import compare_traces
+
+ROOT = Path(__file__).parents[1]
+
+
+def test_fixture_pair_reports_ranked_regression_and_service_percentiles():
+    report = compare_traces(ROOT / "examples/baseline.jsonl", ROOT / "examples/current.jsonl",
+                            percentiles=(50, 95))
+
+    largest = report["span_deltas"][0]
+    assert (largest["service"], largest["name"], largest["delta_ms"]) == (
+        "inventory-db", "SELECT inventory", 75,
+    )
+    database = next(service for service in report["services"] if service["service"] == "inventory-db")
+    assert database["baseline_percentiles"] == {"p50_ms": 50, "p95_ms": 50}
+    assert database["current_percentiles"] == {"p50_ms": 125, "p95_ms": 125}
+
+
+def test_compare_cli_writes_html_highlighting_largest_changed_span(tmp_path):
+    output = tmp_path / "regression.html"
+    result = subprocess.run(
+        [sys.executable, "-m", "traceforge", "compare", "examples/baseline.jsonl", "examples/current.jsonl",
+         "--html", str(output)],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Largest regression: inventory-db / SELECT inventory" in result.stdout
+    html = output.read_text(encoding="utf-8")
+    largest_row = html.split('<tr class="largest">', 1)[1].split("</tr>", 1)[0]
+    assert "SELECT inventory" in largest_row and "+75.00 ms" in largest_row
+    assert "Synchronized zoom" in html and "file://" in html
+    assert "baseline.jsonl#L3" in html and "current.jsonl#L3" in html
+    assert "baseline.jsonl" in html and "current.jsonl" in html
+
+
+def test_compare_normalizes_timestamp_units_and_rejects_unknown_units(tmp_path):
+    baseline = tmp_path / "baseline.jsonl"
+    current = tmp_path / "current.jsonl"
+    baseline.write_text('{"trace_id":"a","span_id":"a","name":"op","start":0,"end":1,'
+                        '"timestamp_unit":"ms"}\n', encoding="utf-8")
+    current.write_text('{"trace_id":"b","span_id":"b","name":"op","start":0,"end":1000,'
+                       '"timestamp_unit":"us"}\n', encoding="utf-8")
+
+    report = compare_traces(baseline, current)
+    assert report["span_deltas"][0]["delta_ms"] == 0
+
+    current.write_text('{"trace_id":"b","span_id":"b","name":"op","start":0,"end":1,'
+                       '"timestamp_unit":"fortnight"}\n', encoding="utf-8")
+
+    try:
+        compare_traces(baseline, current)
+    except ValueError as exc:
+        assert "timestamp_unit" in str(exc)
+    else:
+        raise AssertionError("unknown timestamp units must be rejected")

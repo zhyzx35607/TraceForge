@@ -16,6 +16,9 @@ def main(argv=None):
     if argv and argv[0] == "join":
         from .trace_join import main as join_main
         return join_main(argv[1:])
+    if argv and argv[0] == "compare":
+        from .trace_compare.cli import main as compare_main
+        return compare_main(argv[1:])
     if argv and argv[0] == "ingest":
         from .ingest.otlp import main as ingest_main
     elif argv and argv[0] == "otlp-ingest":

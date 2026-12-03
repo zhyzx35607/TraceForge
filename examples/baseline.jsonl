@@ -1,0 +1,3 @@
+{"trace_id":"checkout-baseline","span_id":"root-1","name":"POST /checkout","service":"checkout-api","start":0,"end":200,"timestamp_unit":"ms"}
+{"trace_id":"checkout-baseline","span_id":"auth-1","parent_span_id":"root-1","name":"authenticate","service":"identity","start":10,"end":30,"timestamp_unit":"ms"}
+{"trace_id":"checkout-baseline","span_id":"db-1","parent_span_id":"root-1","name":"SELECT inventory","service":"inventory-db","start":40,"end":90,"timestamp_unit":"ms"}
