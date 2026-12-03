@@ -26,6 +26,9 @@ _FATAL_CODES = {
     "invalid_timestamp",
     "inconsistent_timestamps",
     "negative_duration",
+    "causal_link_time_overlap",
+    "cross_trace_link",
+    "ambiguous_link_reference",
     "missing_link_reference",
     "missing_parent",
     "mixed_timestamp_units",
@@ -62,6 +65,10 @@ def _message_from_diagnostic(item: dict[str, Any]) -> str:
         return "invalid_links"
     if code == "invalid_link_reference":
         return f"invalid_link_reference:{item.get('span_id', '')}"
+    if code == "cross_trace_link":
+        return f"cross_trace_link:{item.get('source_trace_id', '')}:{item.get('target_trace_id', '')}"
+    if code == "ambiguous_link_reference":
+        return f"ambiguous_link_reference:{item.get('span_id', '')}"
     return f"{code}:{item.get('message', item.get('reason', ''))}".rstrip(":")
 
 
@@ -459,6 +466,8 @@ def analyze(
                 "invalid_link",
                 "invalid_links",
                 "invalid_link_reference",
+                "cross_trace_link",
+                "ambiguous_link_reference",
                 "missing_link",
                 "unsupported_link_kind",
             }:
@@ -530,6 +539,7 @@ def analyze(
         bool(duplicate_ids or cycle_components)
         or any(_structured_diagnostic(message).get("code") in _FATAL_CODES for message in messages)
         or any(str(item.get("code")) in _FATAL_CODES for item in graph.diagnostics)
+        or any(item.code in _FATAL_CODES for item in graph.clock_skew_findings)
     )
 
     valid_for_timing = [span for span_id, span in all_by_id.items() if span_id not in invalid_spans]
