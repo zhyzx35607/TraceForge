@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, Search, Share2, Trash2, X } from 'lucide-react'
 import { api, importTraceFile } from './api'
+import ReproCaseEditor from './ReproCaseEditor'
 import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan } from './types'
 import './service-map.css'
 
@@ -161,6 +162,18 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     try { setSelectedTrace(await api<TraceDetails>(`/traces/${encodeURIComponent(traceId)}`)) }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
   }
+
+  useEffect(() => {
+    const traceId = new URLSearchParams(window.location.search).get('trace_id')
+    if (traceId) void openTrace(traceId)
+  }, [])
+
+  useEffect(() => {
+    if (!selectedTrace) return
+    const spanId = new URLSearchParams(window.location.search).get('span_id')
+    if (!spanId) return
+    window.requestAnimationFrame(() => document.getElementById(`trace-span-${spanId}`)?.scrollIntoView({ block: 'center' }))
+  }, [selectedTrace])
 
   function updateSpan(spanId: string, changes: Partial<ServiceTraceSpan>) {
     setSelectedTrace(current => current && ({ ...current, spans: current.spans.map(span => span.span_id === spanId ? { ...span, ...changes } : span) }))
@@ -337,7 +350,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
             <button className="link-button" onClick={() => void openTrace(call.trace_id)}>查看实际 spans <ArrowRight size={12}/></button>
           </article>)}</div>
         </> : null}
-        {selectedTrace && <section className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="service-map-span-list">{selectedTrace.spans.map(span => <article key={`${span.trace_id}-${span.span_id}`}>
+        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="service-map-span-list">{selectedTrace.spans.map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
           <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
           <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
           <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>
@@ -347,6 +360,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
             <label className="span-note-field">备注<textarea aria-label={`${span.name || span.span_id} 备注`} rows={2} value={span.note || ''} onChange={event => updateSpan(span.span_id, { note: event.target.value })} placeholder="记录排查线索…"/></label>
             <button className="button secondary small" disabled={savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => void saveAnnotation(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? <LoaderCircle size={12} className="spin"/> : null}保存标注</button>
           </div>
+          {span.http_repro_available && <ReproCaseEditor traceId={span.trace_id} spanId={span.span_id}/>}
         </article>)}</div></section>}
       </aside>
     </div>

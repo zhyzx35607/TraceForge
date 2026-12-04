@@ -27,6 +27,7 @@ from .config import DEMO_ROOT, Settings
 from .models import Approval, ProjectCreate, RunCreate
 from .paths import WEB_ROOT
 from .reports import build_report, render_markdown
+from .repro_cases import build_repro_case, capture_http_fields
 from .saved_queries import SavedQueryConflict, SavedQueryNotFound, SavedQueryStore, filter_spans
 from .service_map import build_service_map, edge_trace_details, normalize_span
 from .store import TERMINAL, ConflictError, LeaseLostError, Store, encode
@@ -290,7 +291,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         if not result.spans:
             raise HTTPException(422, {"detail": "没有可导入的有效 span", "summary": result.summary,
                                       "diagnostics": result.diagnostics[:50]})
-        spans = [normalize_span(span) for span in result.spans]
+        spans = [{**normalize_span(span), **capture_http_fields(span)} for span in result.spans]
         imported = store.import_trace_spans(spans, result.summary)
         return {**imported, "summary": result.summary, "diagnostics": result.diagnostics[:50],
                 "diagnostics_truncated": len(result.diagnostics) > 50}
@@ -395,6 +396,22 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         if not spans:
             raise HTTPException(404, "Trace 不存在")
         return {"trace_id": trace_id.lower(), "spans": spans}
+
+    @app.post("/api/traces/{trace_id}/spans/{span_id}/repro-case")
+    def create_repro_case(trace_id: str, span_id: str):
+        if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
+                or len(span_id) != 16 or any(char not in "0123456789abcdefABCDEF" for char in span_id)):
+            raise HTTPException(422, "Trace 和 span ID 必须分别是 32 位和 16 位十六进制值")
+        trace_id, span_id = trace_id.lower(), span_id.lower()
+        spans = store.trace_details(trace_id)
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+        try:
+            return build_repro_case(trace_id, span_id, spans)
+        except KeyError as exc:
+            raise HTTPException(404, "Span 不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.put("/api/traces/{trace_id}/spans/{span_id}/annotation")
     def annotate_span(trace_id: str, span_id: str, data: SpanAnnotation):

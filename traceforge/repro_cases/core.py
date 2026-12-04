@@ -1,0 +1,317 @@
+"""Build safe, runnable HTTP cases from imported spans."""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
+
+_SECRET = re.compile(
+    r"(?:authorization|(?:^|[._-])auth(?:$|[._-])|cookie|credential|password|passwd|secret|token|api.?key|private.?key)",
+    re.IGNORECASE,
+)
+_PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
+_HEADER = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+_METHOD = re.compile(r"^([A-Z]+)\s+(.+)$")
+_BEARER = re.compile(r"(?i)\bBearer\s+[^\s,;]+")
+_BODY_SECRET = re.compile(r"(?i)(\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)([^\s&,;]+)")
+_OBSERVABILITY_HEADERS = {"traceparent", "tracestate", "baggage"}
+_MAX_BODY_BYTES = 16_384
+
+
+def _environment_name(name: str) -> str:
+    normalized = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper()
+    if normalized in {"AUTHORIZATION", "BEARER", "ACCESS_TOKEN", "AUTH_TOKEN"}:
+        return "API_TOKEN"
+    if not normalized or normalized.isdigit():
+        return "SECRET_VALUE"
+    return normalized[:64]
+
+
+def _placeholder(name: str) -> str:
+    return "${" + _environment_name(name) + "}"
+
+
+def _redact_value(name: str, value: object) -> str:
+    if isinstance(value, list):
+        text = ", ".join(str(item) for item in value)
+    elif isinstance(value, (dict, bytes)):
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    else:
+        text = str(value)
+    if _SECRET.search(name):
+        if name.lower() in {"authorization", "proxy-authorization"}:
+            scheme = re.match(r"(?i)^(bearer|basic)\s+", text)
+            if scheme:
+                variable = "API_TOKEN" if scheme.group(1).lower() == "bearer" else "API_CREDENTIALS"
+                return f"{scheme.group(1)} ${{{variable}}}"
+        return _placeholder(name)
+    text = _BEARER.sub("Bearer ${API_TOKEN}", text)
+    return _BODY_SECRET.sub(lambda match: match.group(1) + "${" + _environment_name(match.group(0).split("=")[0].split(":")[0]) + "}", text)
+
+
+def _attributes(span: dict) -> dict[str, object]:
+    value = span.get("attributes", {})
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, list):
+        return {item["key"]: item.get("value") for item in value
+                if isinstance(item, dict) and isinstance(item.get("key"), str)}
+    return {}
+
+
+def _headers(attributes: dict[str, object], prefix: str) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    direct = attributes.get(prefix[:-1] + "s")
+    if isinstance(direct, dict):
+        for name, value in direct.items():
+            if isinstance(name, str):
+                headers[name] = _redact_value(name, value)
+    for key, value in attributes.items():
+        if isinstance(key, str) and key.startswith(prefix):
+            headers[key[len(prefix):]] = _redact_value(key[len(prefix):], value)
+    result = {}
+    for name, value in headers.items():
+        clean_name = name.strip()
+        clean_value = value.replace("\r", " ").replace("\n", " ")[:2_000]
+        if (_HEADER.fullmatch(clean_name) and clean_name.lower() not in _OBSERVABILITY_HEADERS
+                and clean_value):
+            result[clean_name] = clean_value
+    return result
+
+
+def _safe_url(value: object) -> tuple[str, list[dict[str, str]]] | None:
+    if not isinstance(value, str) or not value.strip() or len(value) > 4_096:
+        return None
+    if any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in value):
+        return None
+    try:
+        parts = urlsplit(value.strip())
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            return None
+        host = parts.hostname
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        if parts.port:
+            host = f"{host}:{parts.port}"
+        base_url = urlunsplit((parts.scheme, host, parts.path or "/", "", ""))
+        query = [{"name": key, "value": _redact_value(key, item)}
+                 for key, item in parse_qsl(parts.query, keep_blank_values=True)]
+        return base_url, query
+    except ValueError:
+        return None
+
+
+def _body(attributes: dict[str, object]) -> str:
+    value = attributes.get("http.request.body", attributes.get("http.request.body.content"))
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    else:
+        text = str(value)
+    if len(text.encode("utf-8")) > _MAX_BODY_BYTES:
+        text = text.encode("utf-8")[:_MAX_BODY_BYTES].decode("utf-8", "ignore")
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, RecursionError):
+        return _BODY_SECRET.sub(
+            lambda match: match.group(1) + _placeholder(match.group(0).split("=")[0].split(":")[0]),
+            _BEARER.sub("Bearer ${API_TOKEN}", text),
+        )
+
+    def redact_json(item: object, depth: int = 0) -> object:
+        if depth > 20:
+            return "[truncated]"
+        if isinstance(item, dict):
+            return {key: _placeholder(key) if _SECRET.search(key) else redact_json(value, depth + 1)
+                    for key, value in item.items()}
+        if isinstance(item, list):
+            return [redact_json(value, depth + 1) for value in item[:500]]
+        if isinstance(item, str):
+            return _BEARER.sub("Bearer ${API_TOKEN}", item)
+        return item
+
+    return json.dumps(redact_json(parsed), ensure_ascii=False, separators=(",", ":"))
+
+
+def capture_http_fields(span: dict) -> dict:
+    """Extract request and response fields while redacting values before storage."""
+    attributes = _attributes(span)
+    method = attributes.get("http.request.method", attributes.get("http.method"))
+    name_match = _METHOD.match(str(span.get("name", "")))
+    if not isinstance(method, str) or not method.strip():
+        method = name_match.group(1) if name_match else ""
+    method = method.strip().upper()[:16]
+    if not _HEADER.fullmatch(method):
+        method = ""
+
+    raw_url = attributes.get("url.full", attributes.get("http.url", attributes.get("http.target")))
+    if not raw_url and name_match:
+        raw_url = name_match.group(2)
+    if isinstance(raw_url, str) and raw_url.startswith("/"):
+        host = attributes.get("server.address", attributes.get("http.host"))
+        scheme = attributes.get("url.scheme", attributes.get("http.scheme", "http"))
+        if isinstance(host, str) and host:
+            raw_url = f"{scheme}://{host}{raw_url}"
+
+    parsed_url = _safe_url(raw_url)
+    request = None
+    if method and parsed_url:
+        url, query = parsed_url
+        headers = _headers(attributes, "http.request.header.")
+        request = {"method": method, "url": url, "query": query, "headers": headers,
+                   "body": _body(attributes)}
+    response_headers = _headers(attributes, "http.response.header.")
+    status = span.get("http_status_code")
+    if status is None:
+        status = attributes.get("http.response.status_code", attributes.get("http.status_code"))
+    try:
+        status = int(status) if status is not None else None
+    except (TypeError, ValueError):
+        status = None
+    return {
+        "http_request": request,
+        "http_response": {"status": status, "headers": response_headers},
+        "http_repro_available": request is not None,
+    }
+
+
+def _query_items(value: object) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+    return [{"name": item["name"], "value": item["value"]}
+            for item in value if isinstance(item, dict)
+            and isinstance(item.get("name"), str) and isinstance(item.get("value"), str)]
+
+
+def _python_expression(value: str) -> str:
+    pieces = []
+    offset = 0
+    for match in _PLACEHOLDER.finditer(value):
+        if match.start() > offset:
+            pieces.append(repr(value[offset:match.start()]))
+        pieces.append(f"os.environ[{match.group(1)!r}]")
+        offset = match.end()
+    if offset < len(value) or not pieces:
+        pieces.append(repr(value[offset:]))
+    return " + ".join(pieces)
+
+
+def _curl_expression(value: str) -> str:
+    pieces = []
+    offset = 0
+    for match in _PLACEHOLDER.finditer(value):
+        if match.start() > offset:
+            pieces.append(shlex.quote(value[offset:match.start()]))
+        pieces.append("\"${" + match.group(1) + "}\"")
+        offset = match.end()
+    if offset < len(value) or not pieces:
+        pieces.append(shlex.quote(value[offset:]))
+    return "".join(pieces)
+
+
+def render_formats(case: dict) -> dict[str, str]:
+    """Render the editable case shape into shell, Python, and JSON artifacts."""
+    query = _query_items(case.get("query"))
+    headers = case.get("headers") if isinstance(case.get("headers"), dict) else {}
+    body = case.get("body") if isinstance(case.get("body"), str) else ""
+    url = str(case.get("url", ""))
+    method = str(case.get("method", "GET")).upper()
+    curl_parts = ["curl", "--request", shlex.quote(method), "--url", shlex.quote(url)]
+    for item in query:
+        curl_parts.extend(("--url-query", _curl_expression(item["name"] + "=" + item["value"])))
+    for name, value in headers.items():
+        curl_parts.extend(("--header", _curl_expression(f"{name}: {value}")))
+    if body:
+        curl_parts.extend(("--data-raw", _curl_expression(body)))
+    curl_parts.extend(("--write-out", shlex.quote("\\nHTTP %{http_code}\\n")))
+    curl = "# Expected HTTP status: " + str(case.get("expected_status") or "unknown") + "\n" + " ".join(curl_parts)
+
+    query_lines = ",\n    ".join(
+        f"({item['name']!r}, {_python_expression(item['value'])})" for item in query
+    )
+    header_lines = ",\n    ".join(
+        f"{name!r}: {_python_expression(str(value))}" for name, value in headers.items()
+    )
+    data_expression = _python_expression(body) if body else "None"
+    expected_status = case.get("expected_status")
+    python = f'''import os
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+url = {url!r}
+query = [{query_lines}]
+if query:
+    url += ("&" if "?" in url else "?") + urlencode(query)
+headers = {{
+    {header_lines}
+}}
+body = {data_expression}
+request = Request(url, data=body.encode("utf-8") if body else None, headers=headers, method={method!r})
+try:
+    response = urlopen(request, timeout=10)
+except HTTPError as response:
+    pass
+print("HTTP", response.status)
+print(response.read().decode("utf-8", errors="replace"))
+expected_status = {expected_status!r}
+if expected_status is not None and response.status != expected_status:
+    raise SystemExit(f"expected HTTP {{expected_status}}, got {{response.status}}")
+'''
+    return {"curl": curl, "python": python, "json": json.dumps(case, ensure_ascii=False, indent=2)}
+
+
+def build_repro_case(trace_id: str, span_id: str, spans: list[dict]) -> dict:
+    """Create a case from the selected span and its direct HTTP peer spans."""
+    by_id = {span.get("span_id"): span for span in spans}
+    selected = by_id.get(span_id)
+    if selected is None:
+        raise KeyError(span_id)
+    parent = by_id.get(selected.get("parent_span_id"))
+    children = [span for span in spans if span.get("parent_span_id") == span_id]
+    request_candidates = [selected]
+    response_candidates = [selected]
+    if selected.get("kind") == 3:
+        request_candidates.extend(children)
+        response_candidates.extend(children)
+    elif parent and parent.get("kind") == 3:
+        request_candidates.append(parent)
+        response_candidates.append(parent)
+    request_source = next(
+        (span for span in request_candidates if isinstance(span.get("http_request"), dict)), None
+    )
+    if request_source is None:
+        raise ValueError("所选 span 没有可复现的 HTTP 请求方法和完整 URL")
+    request = request_source["http_request"]
+    response_status = next(
+        (span["http_response"]["status"] for span in response_candidates
+         if isinstance(span.get("http_response"), dict)
+         and span["http_response"].get("status") is not None),
+        None,
+    )
+    response_headers = next(
+        (span["http_response"]["headers"] for span in response_candidates
+         if isinstance(span.get("http_response"), dict)
+         and span["http_response"].get("headers")),
+        {},
+    )
+    started = int(request_source.get("start_time_unix_nano", 0) or 0)
+    ended = int(request_source.get("end_time_unix_nano", started) or started)
+    case = {
+        "trace_id": trace_id,
+        "span_id": span_id,
+        "method": request["method"],
+        "url": request["url"],
+        "query": _query_items(request.get("query")),
+        "headers": dict(request.get("headers", {})),
+        "body": request.get("body", ""),
+        "expected_status": response_status,
+        "response_headers": dict(response_headers),
+        "request_duration_ms": max(0, ended - started) / 1_000_000,
+        "trace_url": f"/api/traces/{trace_id}",
+    }
+    case["formats"] = render_formats(case)
+    return case

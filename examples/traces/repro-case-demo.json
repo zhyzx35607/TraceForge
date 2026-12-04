@@ -1,0 +1,56 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "traceforge-demo-client"}}]},
+      "scopeSpans": [
+        {
+          "scope": {"name": "traceforge.repro-case-demo", "version": "1"},
+          "spans": [
+            {
+              "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "spanId": "aaaaaaaaaaaaaaaa",
+              "parentSpanId": "",
+              "name": "GET /api/health",
+              "kind": 3,
+              "startTimeUnixNano": "1796410000000000000",
+              "endTimeUnixNano": "1796410000012000000",
+              "status": {"code": 1},
+              "attributes": [
+                {"key": "http.request.method", "value": {"stringValue": "GET"}},
+                {"key": "url.full", "value": {"stringValue": "http://127.0.0.1:8710/api/health?source=trace_fixture"}},
+                {"key": "http.request.header.accept", "value": {"stringValue": "application/json"}},
+                {"key": "http.request.header.user-agent", "value": {"stringValue": "TraceForge repro fixture"}},
+                {"key": "http.response.status_code", "value": {"intValue": "200"}},
+                {"key": "http.response.header.content-type", "value": {"stringValue": "application/json"}}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "traceforge"}}]},
+      "scopeSpans": [
+        {
+          "scope": {"name": "traceforge.api", "version": "1"},
+          "spans": [
+            {
+              "traceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "spanId": "bbbbbbbbbbbbbbbb",
+              "parentSpanId": "aaaaaaaaaaaaaaaa",
+              "name": "GET /api/health",
+              "kind": 2,
+              "startTimeUnixNano": "1796410000002000000",
+              "endTimeUnixNano": "1796410000009000000",
+              "status": {"code": 1},
+              "attributes": [
+                {"key": "http.response.status_code", "value": {"intValue": "200"}},
+                {"key": "http.response.header.content-type", "value": {"stringValue": "application/json"}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

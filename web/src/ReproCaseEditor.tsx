@@ -1,0 +1,212 @@
+import { useState } from 'react'
+import { ArrowUpRight, Check, Clipboard, Download, LoaderCircle, Plus, Shield, Trash2 } from 'lucide-react'
+import { api } from './api'
+import './repro-case.css'
+
+type ReproCase = {
+  trace_id: string
+  span_id: string
+  method: string
+  url: string
+  headers: Record<string, string>
+  query: { name: string; value: string }[]
+  body: string
+  expected_status: number | null
+  request_duration_ms: number
+  trace_url: string
+  response_headers: Record<string, string>
+  formats: { curl: string; python: string; json: string }
+}
+
+type ReproCaseEditorProps = { traceId: string; spanId: string }
+type CaseField = { key: string; value: string }
+type OutputFormat = 'curl' | 'python' | 'json'
+
+const ENV_PLACEHOLDER = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
+
+function rows(values: Record<string, string>): CaseField[] {
+  return Object.entries(values || {}).map(([key, value]) => ({ key, value }))
+}
+
+function quoteShell(value: string) {
+  const pieces = value.split(ENV_PLACEHOLDER)
+  const output: string[] = []
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index]
+    if (piece === undefined) continue
+    if (index % 2 === 1) output.push(`"\${${piece}}"`)
+    else if (piece) output.push(`'${piece.replaceAll("'", "'\\''")}'`)
+  }
+  return output.length ? output.join('') : "''"
+}
+
+function pythonValue(value: string) {
+  const pieces = value.split(ENV_PLACEHOLDER)
+  const output: string[] = []
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index]
+    if (piece === undefined) continue
+    if (index % 2 === 1) output.push(`os.environ[${JSON.stringify(piece)}]`)
+    else if (piece) output.push(JSON.stringify(piece))
+  }
+  return output.length ? output.join(' + ') : "''"
+}
+
+function fieldsToRecord(fields: CaseField[]) {
+  return Object.fromEntries(fields.filter(field => field.key.trim()).map(field => [field.key.trim(), field.value]))
+}
+
+function generateOutput(item: ReproCase, method: string, url: string, headers: CaseField[], query: CaseField[], body: string, format: OutputFormat) {
+  const headerValues = fieldsToRecord(headers)
+  const queryValues = query.filter(field => field.key.trim()).map(field => ({ name: field.key.trim(), value: field.value }))
+  if (format === 'json') {
+    return JSON.stringify({
+      trace_id: item.trace_id, span_id: item.span_id, method, url,
+      headers: headerValues, query: queryValues, body, response_headers: item.response_headers,
+      expected_status: item.expected_status, request_duration_ms: item.request_duration_ms,
+      trace_url: item.trace_url,
+    }, null, 2)
+  }
+  if (format === 'curl') {
+    const lines = [`# Expected HTTP ${item.expected_status ?? 'status not recorded'} · observed ${item.request_duration_ms.toFixed(2)} ms`, `curl --silent --show-error --request ${quoteShell(method)}`]
+    for (const [key, value] of Object.entries(headerValues)) lines.push(`  --header ${quoteShell(`${key}: ${value}`)}`)
+    for (const field of queryValues) lines.push(`  --url-query ${quoteShell(`${field.name}=${field.value}`)}`)
+    if (body) lines.push(`  --data-raw ${quoteShell(body)}`)
+    lines.push(quoteShell(url))
+    return lines.join(' \\\n')
+  }
+  const queryPairs = queryValues.map(field => `    (${JSON.stringify(field.name)}, ${pythonValue(field.value)}),`).join('\n')
+  const headerLines = Object.entries(headerValues).map(([key, value]) => `    ${JSON.stringify(key)}: ${pythonValue(value)},`).join('\n')
+  const expected = item.expected_status === null ? 'None' : String(item.expected_status)
+  return `import os
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+method = ${JSON.stringify(method)}
+url = ${pythonValue(url)}
+# Expected HTTP ${item.expected_status ?? 'status not recorded'} · observed ${item.request_duration_ms.toFixed(2)} ms
+query = [
+${queryPairs || ''}
+]
+if query:
+    url += ("&" if "?" in url else "?") + urlencode(query)
+headers = {
+${headerLines || ''}
+}
+body = ${pythonValue(body)}
+request = Request(url, data=body.encode() if body else None, headers=headers, method=method)
+try:
+    with urlopen(request) as response:
+        status = response.status
+        print(response.read().decode("utf-8", errors="replace"))
+except HTTPError as response:
+    status = response.code
+    print(response.read().decode("utf-8", errors="replace"))
+print(f"HTTP {status}")
+expected_status = ${expected}
+if expected_status is not None and status != expected_status:
+    raise SystemExit(f"Expected HTTP {expected_status}, got {status}")`
+}
+
+function fieldName(key: string) {
+  const envName = key.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+  return envName || 'VALUE'
+}
+
+function downloadText(name: string, value: string) {
+  const url = URL.createObjectURL(new Blob([value], { type: 'text/plain;charset=utf-8' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = name
+  anchor.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProps) {
+  const [item, setItem] = useState<ReproCase | null>(null)
+  const [method, setMethod] = useState('')
+  const [url, setUrl] = useState('')
+  const [headers, setHeaders] = useState<CaseField[]>([])
+  const [query, setQuery] = useState<CaseField[]>([])
+  const [body, setBody] = useState('')
+  const [format, setFormat] = useState<OutputFormat>('curl')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  async function createCase() {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<ReproCase>(`/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(spanId)}/repro-case`, undefined, 'POST')
+      setItem(result)
+      setMethod(result.method)
+      setUrl(result.url)
+      setHeaders(rows(result.headers))
+      setQuery(result.query.map(field => ({ key: field.name, value: field.value })))
+      setBody(result.body || '')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function updateField(setFields: (update: (current: CaseField[]) => CaseField[]) => void, index: number, changes: Partial<CaseField>) {
+    setFields(current => current.map((field, position) => position === index ? { ...field, ...changes } : field))
+  }
+
+  function redactField(setFields: (update: (current: CaseField[]) => CaseField[]) => void, index: number) {
+    updateField(setFields, index, { value: '<REDACTED>' })
+  }
+
+  function placeholderField(setFields: (update: (current: CaseField[]) => CaseField[]) => void, index: number, key: string) {
+    updateField(setFields, index, { value: `\${${fieldName(key)}}` })
+  }
+
+  function renderFields(label: string, fields: CaseField[], setFields: (update: (current: CaseField[]) => CaseField[]) => void) {
+    return <section className="repro-fields"><h4>{label}</h4>{fields.map((field, index) => <div className="repro-field-row" key={`${label}-${index}`}>
+      <input aria-label={`${label} 名称 ${index + 1}`} value={field.key} onChange={event => updateField(setFields, index, { key: event.target.value })} placeholder="字段名"/>
+      <input aria-label={`${label} 值 ${index + 1}`} value={field.value} onChange={event => updateField(setFields, index, { value: event.target.value })} placeholder="字段值或 ${ENV_NAME}"/>
+      <button type="button" className="repro-icon-action" aria-label={`${label} 字段脱敏 ${index + 1}`} title="替换为脱敏标记" onClick={() => redactField(setFields, index)}><Shield size={13}/></button>
+      <button type="button" className="repro-icon-action" aria-label={`${label} 字段环境变量 ${index + 1}`} title="使用环境变量占位符" onClick={() => placeholderField(setFields, index, field.key)}><code>$</code></button>
+      <button type="button" className="repro-icon-action" aria-label={`删除${label}字段 ${index + 1}`} title="删除字段" onClick={() => setFields(current => current.filter((_, position) => position !== index))}><Trash2 size={13}/></button>
+    </div>)}<button type="button" className="link-button repro-add-field" onClick={() => setFields(current => [...current, { key: '', value: '' }])}><Plus size={13}/>添加字段</button></section>
+  }
+
+  if (!item) return <div className="repro-case-start">
+    <button type="button" className="button secondary small" disabled={busy} onClick={() => void createCase()}>{busy ? <LoaderCircle size={12} className="spin"/> : <Clipboard size={13}/>}创建复现用例</button>
+    {error && <p className="repro-case-error" role="alert">{error}</p>}
+  </div>
+
+  const output = generateOutput(item, method, url, headers, query, body, format)
+  const traceHref = `/?view=service_map&trace_id=${encodeURIComponent(item.trace_id)}&span_id=${encodeURIComponent(item.span_id)}#trace-detail`
+  const extension = format === 'python' ? 'py' : format === 'json' ? 'json' : 'sh'
+
+  async function copyOutput() {
+    try {
+      await navigator.clipboard.writeText(output)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      setError('无法访问剪贴板，请选择并复制下方内容。')
+    }
+  }
+
+  return <section className="repro-case-editor" aria-label="复现用例">
+    <div className="repro-case-heading"><div><span className="eyebrow">REPRO CASE</span><strong>{method} {url}</strong></div><a href={traceHref} target="_blank" rel="noreferrer">打开源 trace <ArrowUpRight size={12}/></a></div>
+    <div className="repro-case-summary"><span>预期状态 <strong>{item.expected_status ?? '未记录'}</strong></span><span>请求耗时 <strong>{Number.isFinite(item.request_duration_ms) ? `${item.request_duration_ms.toFixed(2)} ms` : '—'}</strong></span><span>来源 span <code>{item.span_id}</code></span></div>
+    <div className="repro-case-form">
+      <div className="repro-request-line"><label>方法<input aria-label="HTTP 方法" value={method} onChange={event => setMethod(event.target.value.toUpperCase())}/></label><label>URL<input aria-label="请求 URL" value={url} onChange={event => setUrl(event.target.value)}/><div className="repro-body-actions"><button type="button" className="link-button" onClick={() => setUrl('<REDACTED>')}><Shield size={12}/>脱敏 URL</button><button type="button" className="link-button" onClick={() => setUrl('${BASE_URL}')}><code>$</code>改用环境变量</button></div></label></div>
+      {renderFields('请求头', headers, setHeaders)}
+      {renderFields('查询参数', query, setQuery)}
+      <section className="repro-fields"><h4>请求正文</h4><textarea aria-label="请求正文" rows={4} value={body} onChange={event => setBody(event.target.value)} placeholder="请求正文或 ${REQUEST_BODY}"/><div className="repro-body-actions"><button type="button" className="link-button" onClick={() => setBody('<REDACTED>')}><Shield size={12}/>脱敏正文</button><button type="button" className="link-button" onClick={() => setBody('${REQUEST_BODY}')}><code>$</code>改用环境变量</button></div></section>
+      <div className="repro-relevant-headers"><h4>相关响应头</h4>{Object.keys(item.response_headers || {}).length ? Object.entries(item.response_headers).map(([key, value]) => <div key={key}><span>{key}</span><code>{value}</code></div>) : <p>trace 中未记录响应头。</p>}</div>
+    </div>
+    <div className="repro-output-heading"><h4>生成的请求</h4><div role="group" aria-label="输出格式" className="repro-format-select">{(['curl', 'python', 'json'] as const).map(value => <button key={value} type="button" aria-pressed={format === value} className={format === value ? 'active' : ''} onClick={() => setFormat(value)}>{value === 'curl' ? 'cURL' : value === 'python' ? 'Python' : 'JSON'}</button>)}</div></div>
+    <textarea className="repro-output" aria-label="生成的复现请求" readOnly value={output}/>
+    <div className="repro-output-actions"><span>{error && <span className="repro-case-error" role="alert">{error}</span>}</span><button type="button" className="button secondary small" onClick={() => void copyOutput()}>{copied ? <Check size={13}/> : <Clipboard size={13}/>} {copied ? '已复制' : '复制'}</button><button type="button" className="button secondary small" onClick={() => downloadText(`traceforge-repro.${extension}`, output)}><Download size={13}/>下载</button></div>
+  </section>
+}
+
