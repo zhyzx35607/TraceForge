@@ -1,15 +1,24 @@
-"""Turn TraceForge's existing Chrome Trace Event input into a shareable report."""
+"""Turn TraceForge's OTLP JSON and Chrome trace inputs into shareable reports."""
 
 from __future__ import annotations
 
 import html
+import json
+import math
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from ..otlp_ingest.core import IngestResult, read_otlp_json
 from ..profile import Span, ingest, iter_events
 
 _MESSAGE_KEYS = {"message", "msg", "log", "text", "error", "detail", "description"}
+_MESSAGE_ATTRIBUTE_KEYS = _MESSAGE_KEYS | {
+    "error.message", "error.type", "exception.message", "exception.stacktrace", "exception.type",
+    "http.method", "http.request.method", "http.response.status_code", "http.response.status_text",
+    "http.route", "http.status_code", "rpc.grpc.status_code", "rpc.method", "rpc.service", "rpc.system",
+}
 _ERROR_WORDS = ("error", "exception", "failed", "failure")
 _FAILED_VALUES = {"error", "failed", "failure", "false", "timeout", "timed_out"}
 
@@ -84,7 +93,12 @@ def _is_error(event: dict[str, Any], messages: list[str]) -> bool:
     if any(key in args for key in ("error", "exception")):
         return True
     status = args.get("status", event.get("status"))
-    if status is False or (isinstance(status, str) and status.casefold() in _FAILED_VALUES):
+    if (status is False or status == 2 or
+            (isinstance(status, str) and status.casefold() in _FAILED_VALUES)):
+        return True
+    status_code = args.get("http.response.status_code", args.get(
+        "http.status_code", args.get("http_status_code", args.get("status_code"))))
+    if isinstance(status_code, (int, float)) and not isinstance(status_code, bool) and status_code >= 500:
         return True
     return any("exception" in message.casefold() or message.casefold().startswith("error:")
                for message in messages)
@@ -149,10 +163,15 @@ def _node(span: Span, records: list[dict[str, Any]], slow_us: float) -> dict[str
 
 
 def build_report(trace: str | Path, *, slow_ms: float = 500.0) -> dict[str, Any]:
-    """Load a Chrome Trace Event file through TraceForge's existing profile reader."""
-    if slow_ms < 0:
-        raise ValueError("slow_ms must be non-negative")
+    """Load an OTLP JSON or Chrome Trace Event file through TraceForge's readers."""
+    if not math.isfinite(slow_ms) or slow_ms < 0:
+        raise ValueError("slow_ms must be a finite non-negative number")
     source = Path(trace)
+    otlp = read_otlp_json(source)
+    diagnostic_codes = {item["code"] for item in otlp.diagnostics}
+    if not diagnostic_codes.intersection({"invalid_payload", "invalid_json", "input_error", "payload_too_large"}):
+        return _build_otlp_report(source.name, otlp, slow_ms)
+
     events = list(iter_events(source))
     spans, diagnostics = ingest(source)
     by_span: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -170,6 +189,138 @@ def build_report(trace: str | Path, *, slow_ms: float = 500.0) -> dict[str, Any]
 
     threshold_us = slow_ms * 1_000
     nodes = {_key(span): _node(span, by_span.get(_key(span), []), threshold_us) for span in spans}
+    return _assemble_report(source.name, {span.trace_id for span in spans}, nodes, diagnostics,
+                            outcome_events, slow_ms)
+
+
+def _build_otlp_report(source: str, result: IngestResult, slow_ms: float) -> dict[str, Any]:
+    threshold_us = slow_ms * 1_000
+    nodes: dict[tuple[str, str], dict[str, Any]] = {}
+    outcome_events: list[tuple[float, int, str]] = []
+    for sequence, span in enumerate(result.spans):
+        attributes = {item["key"]: item["value"] for item in span["attributes"]}
+        resource_attributes = {item["key"]: item["value"] for item in span["resource_attributes"]}
+        scope = span.get("scope", {})
+        scope_attributes = {item["key"]: item["value"] for item in scope.get("attributes", [])}
+        status = span["status"]
+        status_code = status["code"]
+        http_key, http_status = _http_status(attributes)
+        exception_message = _string_attribute(attributes, "exception.message")
+        exception_type = _string_attribute(attributes, "exception.type")
+        status_message = status["message"].strip()
+        is_error = status_code == 2 or (http_status is not None and http_status >= 500)
+        is_error = is_error or bool(exception_message or exception_type)
+
+        messages = [message for message in (status_message, exception_message) if message]
+        if scope.get("name"):
+            messages.append(f"scope.name: {scope['name']}")
+        messages.extend(_attribute_messages(resource_attributes))
+        messages.extend(_attribute_messages(scope_attributes, prefix="scope."))
+        messages.extend(_attribute_messages(attributes))
+        messages = list(dict.fromkeys(messages))
+
+        error_messages = [message for message in (status_message, exception_message) if message]
+        if is_error:
+            for key in ("error.message", "error", "exception.type", "error.type"):
+                value = _string_attribute(attributes, key)
+                if value:
+                    error_messages.append(f"{key}: {value}")
+        error_messages = list(dict.fromkeys(error_messages))
+        if is_error and not error_messages:
+            error_messages.append("HTTP server error" if http_status is not None and http_status >= 500
+                                  else "OTLP error status recorded")
+
+        outcome_parts: list[str] = []
+        if is_error:
+            outcome_parts.append("status: error")
+        elif status_code == 1:
+            outcome_parts.append("status: ok")
+        if http_key and http_status is not None:
+            outcome_parts.append(f"{http_key}: {http_status}")
+        if status_message:
+            outcome_parts.append(f"status message: {status_message}")
+
+        start_us = span["start_time_unix_nano"] / 1_000
+        end_us = span["end_time_unix_nano"] / 1_000
+        duration_us = end_us - start_us
+        name = span["name"] or "unnamed"
+        service = resource_attributes.get("service.name")
+        scope_name = scope.get("name")
+        component = service if isinstance(service, str) and service else (
+            scope_name if isinstance(scope_name, str) and scope_name else name)
+        locations = _otlp_locations(attributes)
+        node = {
+            "trace_id": span["trace_id"],
+            "span_id": span["span_id"],
+            "parent_id": span["parent_span_id"],
+            "name": name,
+            "component": component,
+            "start_us": start_us,
+            "duration_us": duration_us,
+            "end_us": end_us,
+            "duration": _format_duration(duration_us),
+            "slow": duration_us >= threshold_us,
+            "messages": messages,
+            "error": is_error,
+            "error_messages": list(dict.fromkeys(error_messages)),
+            "locations": locations,
+            "recorded_outcomes": outcome_parts,
+            "children": [],
+        }
+        key = (span["trace_id"], span["span_id"])
+        nodes[key] = node
+        if outcome_parts:
+            outcome_events.append((span["end_time_unix_nano"], sequence, " · ".join(outcome_parts)))
+
+    diagnostics = [f"{item['code']}: {item['record']}: {item['message']}" for item in result.diagnostics]
+    return _assemble_report(source, {span["trace_id"] for span in result.spans}, nodes,
+                            diagnostics, outcome_events, slow_ms)
+
+
+def _http_status(attributes: dict[str, Any]) -> tuple[str | None, int | None]:
+    for key in ("http.response.status_code", "http.status_code", "http_status_code", "status_code"):
+        value = attributes.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return key, value
+    return None, None
+
+
+def _string_attribute(attributes: dict[str, Any], key: str) -> str:
+    value = attributes.get(key)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _attribute_messages(attributes: dict[str, Any], prefix: str = "") -> list[str]:
+    messages = []
+    for key, value in sorted(attributes.items()):
+        if key.casefold() not in _MESSAGE_ATTRIBUTE_KEYS or value is None:
+            continue
+        display = json.dumps(value, ensure_ascii=False, sort_keys=True) if isinstance(value, (dict, list)) else str(value)
+        if display.strip():
+            messages.append(f"{prefix}{key}: {display}")
+    return messages
+
+
+def _otlp_locations(attributes: dict[str, Any]) -> list[str]:
+    path = attributes.get("code.file.path", attributes.get("code.filepath"))
+    line = attributes.get("code.line.number", attributes.get("code.lineno"))
+    column = attributes.get("code.column.number", attributes.get("code.column"))
+    if isinstance(path, str) and path:
+        location = path
+        if isinstance(line, (int, str)) and str(line).isdigit():
+            location += f":{line}"
+            if isinstance(column, (int, str)) and str(column).isdigit():
+                location += f":{column}"
+        return [location]
+
+    stacktrace = _string_attribute(attributes, "exception.stacktrace")
+    matches = re.findall(r"File [\"']([^\"']+)[\"'], line (\d+)", stacktrace)
+    return list(dict.fromkeys(f"{path}:{line}" for path, line in matches))
+
+
+def _assemble_report(source: str, trace_ids: set[str], nodes: dict[tuple[str, str], dict[str, Any]],
+                     diagnostics: list[str], outcome_events: list[tuple[float, int, str]],
+                     slow_ms: float) -> dict[str, Any]:
     roots: list[dict[str, Any]] = []
     for node in nodes.values():
         parent_key = (node["trace_id"], node["parent_id"]) if node["parent_id"] else None
@@ -211,29 +362,20 @@ def build_report(trace: str | Path, *, slow_ms: float = 500.0) -> dict[str, Any]
         outcome = "error event recorded"
     else:
         outcome = "not recorded"
-    return {
-        "source": source.name,
-        "trace_ids": sorted({span.trace_id for span in spans}),
+    report = {
+        "source": source,
+        "trace_ids": sorted(trace_ids),
         "outcome": outcome,
         "outcome_recorded": bool(explicit or errors),
-        "span_count": len(spans),
+        "span_count": len(nodes),
         "error_count": len(errors),
         "slow_count": sum(node["slow"] for node in nodes.values()),
         "slow_ms": slow_ms,
         "timeline": roots,
         "diagnostics": diagnostics,
-        "summary": render_text({
-            "source": source.name,
-            "trace_ids": sorted({span.trace_id for span in spans}),
-            "outcome": outcome,
-            "span_count": len(spans),
-            "error_count": len(errors),
-            "slow_count": sum(node["slow"] for node in nodes.values()),
-            "slow_ms": slow_ms,
-            "timeline": roots,
-            "diagnostics": diagnostics,
-        }),
     }
+    report["summary"] = render_text(report)
+    return report
 
 
 def _key(span: Span) -> tuple[str, str]:
@@ -352,6 +494,6 @@ const search=document.querySelector('#search');
 search.addEventListener('input',()=>{{const q=search.value.trim().toLocaleLowerCase();const items=[...document.querySelectorAll('.timeline-item')];items.forEach(item=>item.hidden=!!q&&!item.dataset.search.includes(q));if(q)items.filter(item=>!item.hidden).forEach(item=>{{let parent=item.parentElement.closest('.timeline-item');while(parent){{parent.hidden=false;parent=parent.parentElement.closest('.timeline-item')}}}})}});
 const selectedText=()=>[...document.querySelectorAll('.excerpt-select:checked')].map(box=>{{const item=box.closest('.timeline-item');return [item.querySelector('.span-name').textContent+' ('+item.querySelector('.span-duration').textContent+')',...item.querySelectorAll(':scope > .location,:scope > .message,:scope > .error-message')].map(line=>line.textContent).join('\\n  ')}}).join('\\n');
 document.querySelectorAll('.excerpt-select').forEach(box=>box.addEventListener('change',()=>document.querySelector('#excerpt').value=selectedText()));
-document.querySelector('#select-errors').addEventListener('click',()=>{{document.querySelectorAll('.timeline-item.error .excerpt-select').forEach(box=>box.checked=true);document.querySelector('#excerpt').value=selectedText()}});
+document.querySelector('#select-errors').addEventListener('click',()=>{{document.querySelectorAll('.timeline-item.error > .span-line > .excerpt-select').forEach(box=>box.checked=true);document.querySelector('#excerpt').value=selectedText()}});
 document.querySelector('#copy').addEventListener('click',async()=>{{const text=selectedText();document.querySelector('#excerpt').value=text;if(!text)return;try{{await navigator.clipboard.writeText(text)}}catch{{document.querySelector('#excerpt').select();document.execCommand('copy')}}}});
 </script></html>'''

@@ -27,10 +27,13 @@ def attribute(key: str, value: str | int) -> dict:
 
 
 def otlp_span(trace: str, ident: str, parent: str | None, name: str, kind: int,
-              started: int, status: int, http_status: int, peer: str | None = None) -> dict:
+              started: int, status: int, http_status: int, peer: str | None = None,
+              exception_message: str | None = None) -> dict:
     attrs = [attribute("http.status_code", http_status)]
     if peer:
         attrs.append(attribute("peer.service", peer))
+    if exception_message:
+        attrs.append(attribute("exception.message", exception_message))
     return {"traceId": trace, "spanId": ident, "parentSpanId": parent or "", "name": name, "kind": kind,
             "startTimeUnixNano": str(started), "endTimeUnixNano": str(time.time_ns()),
             "status": {"code": status}, "attributes": attrs}
@@ -58,11 +61,14 @@ def handler_for(service: str, records: dict, billing_url: str | None = None):
                 except urllib.error.HTTPError as exc:
                     status, body = exc.code, exc.read()
                 records["gateway"].append(otlp_span(trace, client_id, server_id, "GET billing/charge", 3,
-                                                       client_started, 2 if status >= 500 else 1, status, "billing"))
+                                                       client_started, 2 if status >= 500 else 1, status, "billing",
+                                                       body.decode("utf-8", "replace") if status >= 500 else None))
             elif "fail=1" in self.path:
                 status, body = 500, b"billing failure"
             records[service].append(otlp_span(trace, server_id, parent, self.path, 2, started,
-                                               2 if status >= 500 else 1, status))
+                                               2 if status >= 500 else 1, status,
+                                               exception_message=body.decode("utf-8", "replace")
+                                               if status >= 500 else None))
             self.send_response(status)
             self.end_headers()
             self.wfile.write(body)

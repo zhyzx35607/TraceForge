@@ -31,15 +31,16 @@ The [60-case offline report](docs/benchmark-60.md) records reference outcomes an
 
 ## Incident reports
 
-Turn a Chrome Trace Event JSON recording into a self-contained HTML timeline with nested spans, searchable messages, recorded errors and outcomes, slow-span highlights, and selectable excerpts:
+Turn a Chrome Trace Event or OTLP JSON recording into a self-contained HTML timeline with nested spans, searchable messages, recorded errors and outcomes, slow-span highlights, and selectable excerpts. The local service example records both a successful call and a failing call:
 
 ```sh
-python -m traceforge incident-report trace.json --out incident.html
+python examples/service_calls/run.py --output /tmp/service-calls.json
+python -m traceforge incident-report /tmp/service-calls.json --out incident.html
 # Equivalent module command:
-python -m traceforge.incident_report trace.json --out incident.html
+python -m traceforge.incident_report /tmp/service-calls.json --out incident.html
 ```
 
-The report opens locally without a TraceForge server. Span messages, error locations, and outcomes are shown when recorded in the trace event fields. Use `--slow-ms 250` to change the measured-duration highlight threshold.
+The report opens locally without a TraceForge server. Span messages, error locations, and outcomes are shown when recorded in the trace. Use `--slow-ms 250` to change the measured-duration highlight threshold.
 
 ## Trace latency comparisons
 

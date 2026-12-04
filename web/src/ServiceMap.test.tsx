@@ -35,7 +35,7 @@ describe('service map navigation', () => {
 
     await user.click(await screen.findByRole('button', { name: '打开' }))
     await user.click(await screen.findByRole('button', { name: '创建复现用例' }))
-    expect(await screen.findByRole('heading', { name: /POST · POST \/checkout/ })).toBeTruthy()
+    expect(await screen.findByText('POST http://127.0.0.1:8787/checkout', { selector: 'strong' })).toBeTruthy()
     expect(screen.getByText('503', { selector: 'strong' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /打开源 trace/ }).getAttribute('href')).toContain(traceId)
     expect((screen.getByLabelText('生成的复现请求') as HTMLTextAreaElement).value).toContain('curl --silent')
