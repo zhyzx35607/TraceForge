@@ -517,6 +517,9 @@ class Store:
                  WHERE i.investigation_id=? ORDER BY i.position,i.trace_id,i.span_id"""
         for span_row in db.execute(sql, (investigation_id,)):
             span = {**json.loads(span_row["data"]), **self._annotation(json.loads(span_row["annotation"]) if span_row["annotation"] else None)}
+            # HTTP payload fields are retained internally for explicit repro
+            # generation, but remain absent from investigation responses.
+            span.pop("http_attributes", None)
             selected_ids.append({"trace_id": span["trace_id"], "span_id": span["span_id"]})
             span["duration_ns"] = span["end_time_unix_nano"] - span["start_time_unix_nano"]
             span["status"] = span.get("error_message") or span.get("status_code")

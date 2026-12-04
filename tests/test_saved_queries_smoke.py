@@ -8,7 +8,7 @@ def _attribute(key, value):
     return {"key": key, "value": {"stringValue": value}}
 
 
-def _span(trace_id, span_id, name, start):
+def _span(trace_id, span_id, name, start, status=1):
     return {
         "traceId": trace_id,
         "spanId": span_id,
@@ -16,24 +16,24 @@ def _span(trace_id, span_id, name, start):
         "kind": 2,
         "startTimeUnixNano": str(start),
         "endTimeUnixNano": str(start + 10_000_000),
-        "status": {"code": 1},
+        "status": {"code": status},
         "attributes": [],
     }
 
 
 def _otlp_payload():
     traces = [
-        ("a" * 32, "0000000000000001", "checkout", "GET /checkout", 1_700_000_000_000_000_000),
-        ("b" * 32, "0000000000000002", "checkout", "POST /checkout", 1_700_000_001_000_000_000),
-        ("c" * 32, "0000000000000003", "catalog", "GET /items", 1_700_000_002_000_000_000),
+        ("a" * 32, "0000000000000001", "checkout", "GET /checkout", 1_700_000_000_000_000_000, 1),
+        ("b" * 32, "0000000000000002", "checkout", "POST /checkout", 1_700_000_001_000_000_000, 2),
+        ("c" * 32, "0000000000000003", "catalog", "GET /items", 1_700_000_002_000_000_000, 1),
     ]
     return {
         "resourceSpans": [
             {
                 "resource": {"attributes": [_attribute("service.name", service)]},
-                "scopeSpans": [{"spans": [_span(trace_id, span_id, name, start)]}],
+                "scopeSpans": [{"spans": [_span(trace_id, span_id, name, start, status)]}],
             }
-            for trace_id, span_id, service, name, start in traces
+            for trace_id, span_id, service, name, start, status in traces
         ]
     }
 
@@ -49,10 +49,10 @@ def test_saved_trace_query_reopens_imported_results(tmp_path, monkeypatch):
         assert imported.status_code == 201
         assert imported.json()["accepted"] == 3
 
-        filters = {"search": "checkout"}
-        initial = client.get("/api/traces/search", params={"search": "checkout"}).json()
-        expected_ids = {"a" * 32, "b" * 32}
-        assert initial["total"] == 2
+        filters = {"search": "checkout", "status": "error"}
+        initial = client.get("/api/traces/search", params=filters).json()
+        expected_ids = {"b" * 32}
+        assert initial["total"] == 1
         assert {trace["trace_id"] for trace in initial["traces"]} == expected_ids
 
         saved_response = client.post(
@@ -62,8 +62,8 @@ def test_saved_trace_query_reopens_imported_results(tmp_path, monkeypatch):
         )
         assert saved_response.status_code == 201
         saved = saved_response.json()
-        assert saved["filters"] == {"search": "checkout"}
-        assert saved["result_count"] == 2
+        assert saved["filters"] == filters
+        assert saved["result_count"] == 1
 
         listed = client.get("/api/saved-queries", headers=headers).json()
         saved_queries = listed["queries"] if isinstance(listed, dict) else listed
@@ -82,7 +82,7 @@ def test_saved_trace_query_reopens_imported_results(tmp_path, monkeypatch):
             "/api/traces/search",
             params={key: value for key, value in restored_filters.items() if value},
         ).json()
-        assert reopened["total"] == saved["result_count"] == 2
+        assert reopened["total"] == saved["result_count"] == 1
         assert {trace["trace_id"] for trace in reopened["traces"]} == expected_ids
 
         renamed = client.patch(

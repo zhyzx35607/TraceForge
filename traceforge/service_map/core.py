@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
@@ -14,8 +15,42 @@ def _attributes(value: Any) -> dict[str, Any]:
     return {}
 
 
+def _repro_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
+    """Keep only bounded HTTP fields needed to build a local reproduction draft."""
+    exact = {
+        "http.request.method", "http.request.method_original", "http.method", "http.url", "http.scheme",
+        "http.request.body", "http.request.body.json", "http.request.body.text", "http.request.body.content",
+        "http.response.body", "http.response.status_code", "http.status_code",
+        "url.full", "url.scheme", "url.path", "url.query", "url.domain",
+        "server.address", "server.port", "net.peer.name", "net.peer.ip", "net.peer.port",
+        "http.target", "http.host", "http.route", "user_agent.original",
+    }
+    result: dict[str, Any] = {}
+    for key, value in attributes.items():
+        lowered = key.lower()
+        if lowered not in exact and not lowered.startswith(("http.request.header.", "http.response.header.")):
+            continue
+        if isinstance(value, str):
+            result[key] = value[:8192]
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            result[key] = value
+        elif isinstance(value, list):
+            result[key] = [item[:4096] if isinstance(item, str) else item
+                           for item in value[:20] if isinstance(item, (str, int, float, bool))]
+        elif isinstance(value, dict):
+            try:
+                body = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+            except (TypeError, ValueError, RecursionError):
+                continue
+            if len(body) <= 8192:
+                result[key] = body
+        if len(result) >= 80:
+            break
+    return result
+
+
 def normalize_span(span: dict[str, Any]) -> dict[str, Any]:
-    """Retain the identifiers and call fields used by the map and trace view."""
+    """Retain call fields plus bounded HTTP context for explicit repro drafts."""
     resource = _attributes(span.get("resource_attributes", span.get("resource")))
     attributes = _attributes(span.get("attributes"))
     status = span.get("status") if isinstance(span.get("status"), dict) else {}
@@ -68,6 +103,7 @@ def normalize_span(span: dict[str, Any]) -> dict[str, Any]:
         "http_status_code": http_status,
         "grpc_status_code": grpc_status,
         "error_message": error_message,
+        "http_attributes": _repro_attributes(attributes),
         "peer_service": span.get("peer_service") or next((str(attributes[key]).strip()[:256] for key in
                                ("peer.service", "server.address", "net.peer.name", "http.host")
                                if isinstance(attributes.get(key), (str, int)) and str(attributes[key]).strip()), None),
