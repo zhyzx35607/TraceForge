@@ -17,8 +17,8 @@ describe('service map navigation', () => {
       status_code: 2, http_status_code: 503, grpc_status_code: null, error: true, http_repro_available: true }
     const repro = { trace_id: traceId, span_id: span.span_id, trace_url: `/?view=service_map&trace_id=${traceId}#trace-${traceId}`,
       method: 'POST', url: 'http://127.0.0.1:8787/checkout', headers: { Authorization: '[REDACTED]', 'Content-Type': 'application/json' },
-      body: '{"sku":"SKU-1"}', expected_status: 503, response_headers: { 'content-type': 'application/json' },
-      duration_ms: 5, service: 'checkout', name: span.name }
+      query: [{ name: 'attempt', value: '1' }], body: '{"sku":"SKU-1"}', expected_status: 503, response_headers: { 'content-type': 'application/json' },
+      request_duration_ms: 5, service: 'checkout', name: span.name }
     const request = vi.fn(async (path: string, options: RequestInit = {}) => {
       if (path === '/api/saved-queries') return Response.json([])
       if (path.startsWith('/api/traces/search')) return Response.json({ traces: [{ trace_id: traceId, span_count: 1, services: ['checkout'], started_at: '2026-01-01T00:00:00Z' }], total: 1 })
@@ -37,19 +37,19 @@ describe('service map navigation', () => {
     await user.click(await screen.findByRole('button', { name: '创建复现用例' }))
     expect(await screen.findByRole('heading', { name: /POST · POST \/checkout/ })).toBeTruthy()
     expect(screen.getByText('503', { selector: 'strong' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: /返回源 trace/ }).getAttribute('href')).toContain(traceId)
-    expect(screen.getByLabelText('生成的复现请求').textContent).toContain('curl --include')
-    await user.click(screen.getAllByTitle('使用环境变量')[0])
-    await user.selectOptions(screen.getByRole('combobox', { name: '复现格式' }), 'json')
-    const jsonArtifact = screen.getByLabelText('生成的复现请求').textContent || ''
+    expect(screen.getByRole('link', { name: /打开源 trace/ }).getAttribute('href')).toContain(traceId)
+    expect((screen.getByLabelText('生成的复现请求') as HTMLTextAreaElement).value).toContain('curl --silent')
+    await user.click(screen.getByRole('button', { name: '请求头 字段环境变量 1' }))
+    await user.click(screen.getByRole('button', { name: 'JSON' }))
+    const jsonArtifact = (screen.getByLabelText('生成的复现请求') as HTMLTextAreaElement).value
     expect(jsonArtifact).toContain('"response_headers"')
-    expect(jsonArtifact).toContain('"duration_ms": 5')
+    expect(jsonArtifact).toContain('"request_duration_ms": 5')
     expect(jsonArtifact).toContain('"trace_url"')
-    await user.selectOptions(screen.getByRole('combobox', { name: '复现格式' }), 'python')
-    expect(screen.getByLabelText('生成的复现请求').textContent).toContain('os.environ["AUTHORIZATION"]')
+    await user.click(screen.getByRole('button', { name: 'Python' }))
+    expect((screen.getByLabelText('生成的复现请求') as HTMLTextAreaElement).value).toContain('os.environ["AUTHORIZATION"]')
     await user.click(screen.getByRole('button', { name: '复制' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('urllib.request')))
-    expect((await screen.findByRole('status')).textContent).toContain('已复制到剪贴板。')
+    expect(screen.getByRole('button', { name: '已复制' })).toBeTruthy()
     expect(request).toHaveBeenCalledWith(`/api/traces/${traceId}/spans/client-span/repro-case`, expect.objectContaining({ method: 'POST' }))
   }, 20_000)
 
