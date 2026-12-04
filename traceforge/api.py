@@ -394,7 +394,44 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         spans = store.trace_details(trace_id.lower())
         if not spans:
             raise HTTPException(404, "Trace 不存在")
-        return {"trace_id": trace_id.lower(), "spans": spans}
+        return {"trace_id": trace_id.lower(),
+                "spans": [{key: value for key, value in span.items() if key != "http_attributes"} for span in spans]}
+
+    @app.post("/api/traces/{trace_id}/spans/{span_id}/repro-case")
+    def create_repro_case(trace_id: str, span_id: str):
+        if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
+                or len(span_id) != 16 or any(char not in "0123456789abcdefABCDEF" for char in span_id)):
+            raise HTTPException(422, "Trace 和 span ID 必须分别是 32 位和 16 位十六进制值")
+        trace_id, span_id = trace_id.lower(), span_id.lower()
+        spans = store.trace_details(trace_id)
+        selected = next((span for span in spans if span["span_id"] == span_id), None)
+        if selected is None:
+            raise HTTPException(404, "Span 不存在")
+
+        # HTTP client/server spans normally share a parent-child link. Build
+        # the request from the client and the expected response from its peer.
+        client, server = None, None
+        if selected.get("kind") == 3:
+            client = selected
+            server = next((span for span in spans if span.get("kind") == 2
+                           and span.get("parent_span_id") == selected["span_id"]), None)
+        elif selected.get("kind") == 2:
+            server = selected
+            client = next((span for span in spans if span.get("kind") == 3
+                           and span["span_id"] == selected.get("parent_span_id")), None)
+        request_span = client or selected
+        response_span = server or selected
+        combined = {**request_span, **response_span, **selected}
+        combined["start_time_unix_nano"] = request_span.get("start_time_unix_nano", 0)
+        combined["end_time_unix_nano"] = request_span.get("end_time_unix_nano", 0)
+        combined["http_attributes"] = {
+            **(request_span.get("http_attributes") or {}),
+            **(response_span.get("http_attributes") or {}),
+        }
+        from .repro_cases import build_repro_case
+        case = build_repro_case(combined)
+        case["trace_url"] = f"/?view=service_map&trace_id={trace_id}#trace-{trace_id}"
+        return case
 
     @app.put("/api/traces/{trace_id}/spans/{span_id}/annotation")
     def annotate_span(trace_id: str, span_id: str, data: SpanAnnotation):
