@@ -1,4 +1,4 @@
-export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare' | 'service_map'
+export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare' | 'service_map' | 'live_tail'
 export type DetailTab = 'overview' | 'evidence' | 'swarm' | 'patch' | 'verification' | 'events'
 export type Project = { id: string; name: string; root: string; test_command: string[]; runner: 'docker' | 'local'; trusted: boolean; github_repo?: string | null; created_at: string }
 export type Evidence = { id: string; source: string; path: string; line_start: number; line_end: number; content: string; score: number; kind: string; sha256: string; partial_line?: boolean }
@@ -73,3 +73,20 @@ export type Investigation = {
   id: string; title: string; owner: string; span_ids: InvestigationSpanRef[]; spans: InvestigationSpan[]
   created_at: string; updated_at: string
 }
+export type LiveTrace = {
+  trace_id: string
+  operation: string
+  services: string[]
+  status: 'error' | 'ok' | string
+  error?: boolean
+  span_count: number
+  started_at: string
+  latency_ms: number | null
+  duration_ms?: number | null
+  arrived_at?: string
+  is_new?: boolean
+  detail_url?: string | null
+  investigation_id?: string | null
+  investigation_url?: string | null
+}
+export type LiveTailResponse = { traces: LiveTrace[]; cursor: string | null }

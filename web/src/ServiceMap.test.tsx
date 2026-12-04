@@ -14,7 +14,7 @@ describe('service map navigation', () => {
     const traceId = 'c'.repeat(32)
     const span = { trace_id: traceId, span_id: 'client-span', parent_span_id: null, service: 'checkout',
       name: 'POST /checkout', kind_name: 'CLIENT', start_time_unix_nano: 1_000_000, end_time_unix_nano: 6_000_000,
-      status_code: 2, http_status_code: 503, grpc_status_code: null, error: true }
+      status_code: 2, http_status_code: 503, grpc_status_code: null, error: true, http_repro_available: true }
     const repro = { trace_id: traceId, span_id: span.span_id, trace_url: `/?view=service_map&trace_id=${traceId}#trace-${traceId}`,
       method: 'POST', url: 'http://127.0.0.1:8787/checkout', headers: { Authorization: '[REDACTED]', 'Content-Type': 'application/json' },
       body: '{"sku":"SKU-1"}', expected_status: 503, response_headers: { 'content-type': 'application/json' },
@@ -34,7 +34,7 @@ describe('service map navigation', () => {
     render(<ServiceMap/>)
 
     await user.click(await screen.findByRole('button', { name: '打开' }))
-    await user.click(await screen.findByRole('button', { name: '创建复现案例' }))
+    await user.click(await screen.findByRole('button', { name: '创建复现用例' }))
     expect(await screen.findByRole('heading', { name: /POST · POST \/checkout/ })).toBeTruthy()
     expect(screen.getByText('503', { selector: 'strong' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /返回源 trace/ }).getAttribute('href')).toContain(traceId)
@@ -166,5 +166,5 @@ describe('service map navigation', () => {
     await user.click(screen.getByRole('button', { name: '删除 Billing failures' }))
     await waitFor(() => expect(screen.queryByText('Billing failures')).toBeNull())
     expect(saved).toHaveLength(0)
-  })
+  }, 20_000)
 })

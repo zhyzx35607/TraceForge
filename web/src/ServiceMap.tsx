@@ -68,8 +68,6 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
-  const [reproCase, setReproCase] = useState<{ spanId: string; value: ReproCase } | null>(null)
-  const [creatingCase, setCreatingCase] = useState('')
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState('')
   const [manualRefresh, setManualRefresh] = useState(0)
@@ -166,7 +164,6 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     try {
       const detail = await api<TraceDetails>(`/traces/${encodeURIComponent(traceId)}`)
       setSelectedTrace(detail)
-      setReproCase(null)
     }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
   }
