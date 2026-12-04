@@ -83,6 +83,7 @@ def query_live_traces(
     min_duration_ms: float | None = None,
     max_duration_ms: float | None = None,
     search: str | None = None,
+    selected_trace_id: str | None = None,
     newest_first: bool = True,
     limit: int = 100,
 ) -> dict[str, Any]:
@@ -101,7 +102,8 @@ def query_live_traces(
         raise ValueError("min_duration_ms cannot exceed max_duration_ms")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
-    for field, value in (("service", service), ("operation", operation), ("search", search)):
+    for field, value in (("service", service), ("operation", operation), ("search", search),
+                         ("selected_trace_id", selected_trace_id)):
         if value is not None and (not isinstance(value, str) or len(value) > 256):
             raise ValueError(f"{field} must be text of at most 256 characters")
 
@@ -138,6 +140,7 @@ def query_live_traces(
 
     latest = max((trace["arrival"] for trace in grouped.values()), default=None)
     traces = []
+    selected_trace = None
     for trace in grouped.values():
         spans = trace["spans"]
         started = min(int(span.get("start_time_unix_nano", 0)) for span in spans)
@@ -165,9 +168,16 @@ def query_live_traces(
                                   if trace["trace_id"] in investigations else None),
             "is_new": previous is not None and trace["arrival"] > previous,
         }
+        if trace["trace_id"] == selected_trace_id:
+            selected_trace = summary
         if _matches(summary, spans, service=service, operation=operation, status=status,
                     min_duration_ms=min_duration_ms, max_duration_ms=max_duration_ms, search=search):
             traces.append((trace["arrival"], summary))
 
     traces.sort(key=lambda item: item[0], reverse=newest_first)
-    return {"traces": [summary for _, summary in traces[:limit]], "cursor": _cursor_encode(latest)}
+    return {
+        "traces": [summary for _, summary in traces[:limit]],
+        "cursor": _cursor_encode(latest) or cursor,
+        "selected_trace_id": selected_trace_id,
+        "selected_trace": selected_trace,
+    }

@@ -89,4 +89,9 @@ export type LiveTrace = {
   investigation_id?: string | null
   investigation_url?: string | null
 }
-export type LiveTailResponse = { traces: LiveTrace[]; cursor: string | null }
+export type LiveTailResponse = {
+  traces: LiveTrace[]
+  cursor: string | null
+  selected_trace_id?: string | null
+  selected_trace?: LiveTrace | null
+}

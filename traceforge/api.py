@@ -321,6 +321,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
                   min_duration_ms: float | None = Query(None, ge=0),
                   max_duration_ms: float | None = Query(None, ge=0),
                   search: str | None = Query(None, max_length=256), newest_first: bool = True,
+                  selected_trace_id: str | None = Query(None, max_length=256),
                   limit: int = Query(100, ge=1, le=500)):
         from .live_tail import query_live_traces
 
@@ -328,6 +329,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             return query_live_traces(
                 store, cursor=cursor, service=service, operation=operation, status=status,
                 min_duration_ms=min_duration_ms, max_duration_ms=max_duration_ms,
+                selected_trace_id=selected_trace_id,
                 search=search, newest_first=newest_first, limit=limit,
             )
         except (TypeError, ValueError) as exc:

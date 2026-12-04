@@ -21,7 +21,14 @@ describe('live trace tail', () => {
       const url = new URL(String(input), window.location.origin)
       if (url.pathname === '/api/traces/live-tail') {
         const cursor = url.searchParams.get('cursor')
-        return Response.json({ traces: [{ ...trace, is_new: !cursor }], cursor: cursor ? 'cursor-2' : 'cursor-1' })
+        const selected = url.searchParams.get('selected_trace_id') === traceId
+        const filteredOut = url.searchParams.get('search') === 'upstream'
+        return Response.json({
+          traces: filteredOut ? [] : [{ ...trace, is_new: !cursor }],
+          cursor: cursor ? 'cursor-2' : 'cursor-1',
+          selected_trace_id: selected ? traceId : null,
+          selected_trace: selected ? trace : null,
+        })
       }
       if (url.pathname === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans: [{
         trace_id: traceId, span_id: 'span-1', parent_span_id: null, service: 'gateway', name: 'GET /charge', kind_name: 'SERVER',
@@ -44,6 +51,28 @@ describe('live trace tail', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('cursor=cursor-1'), expect.anything()))
     await waitFor(() => expect(screen.getByRole('heading', { name: traceId })).toBeTruthy())
     expect(screen.getByRole('button', { name: /GET \/charge/ }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.change(screen.getByRole('textbox', { name: '操作过滤' }), { target: { value: 'GET /charge' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '状态过滤' }), { target: { value: 'error' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: '最短延迟' }), { target: { value: '10' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: '最长延迟' }), { target: { value: '100' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '文本过滤' }), { target: { value: 'upstream' } })
+    await waitFor(() => {
+      const tailRequests = request.mock.calls
+        .map(([input]) => new URL(String(input), window.location.origin))
+        .filter(url => url.pathname === '/api/traces/live-tail')
+      const latest = tailRequests.at(-1)
+      expect(latest?.searchParams.get('cursor')).toBe('cursor-2')
+      expect(latest?.searchParams.get('selected_trace_id')).toBe(traceId)
+      expect(latest?.searchParams.get('service')).toBe('gateway')
+      expect(latest?.searchParams.get('operation')).toBe('GET /charge')
+      expect(latest?.searchParams.get('status')).toBe('error')
+      expect(latest?.searchParams.get('min_duration_ms')).toBe('10')
+      expect(latest?.searchParams.get('max_duration_ms')).toBe('100')
+      expect(latest?.searchParams.get('search')).toBe('upstream')
+    })
+    expect(await screen.findByText('当前筛选没有匹配的 Trace')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: traceId })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: '暂停' }))
     expect(screen.getByText('已暂停')).toBeTruthy()

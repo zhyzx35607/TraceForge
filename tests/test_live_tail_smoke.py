@@ -37,6 +37,7 @@ def test_live_tail_finds_new_error_trace_after_otlp_import(tmp_path):
                 "max_duration_ms": 500,
                 "search": "POST",
                 "newest_first": "true",
+                "selected_trace_id": "b" * 32,
             },
         )
         assert live.status_code == 200
@@ -45,6 +46,8 @@ def test_live_tail_finds_new_error_trace_after_otlp_import(tmp_path):
         assert len(body["traces"]) == 1
         arrival = body["traces"][0]
         assert arrival["trace_id"] == "b" * 32
+        assert body["selected_trace_id"] == arrival["trace_id"]
+        assert body["selected_trace"]["trace_id"] == arrival["trace_id"]
         assert arrival["error"] is True
         assert arrival["is_new"] is True
         assert arrival["latency_ms"] == 450
@@ -64,3 +67,13 @@ def test_live_tail_finds_new_error_trace_after_otlp_import(tmp_path):
         saved_trace = next(trace for trace in linked["traces"] if trace["trace_id"] == arrival["trace_id"])
         assert saved_trace["investigation_id"] == workspace.json()["id"]
         assert saved_trace["investigation_url"] == f"/?view=service_map&investigation={workspace.json()['id']}"
+
+        filtered_selection = client.get("/api/traces/live-tail", params={
+            "cursor": live.json()["cursor"],
+            "service": "missing-service",
+            "selected_trace_id": arrival["trace_id"],
+        })
+        assert filtered_selection.status_code == 200
+        assert filtered_selection.json()["traces"] == []
+        assert filtered_selection.json()["selected_trace_id"] == arrival["trace_id"]
+        assert filtered_selection.json()["selected_trace"]["trace_id"] == arrival["trace_id"]

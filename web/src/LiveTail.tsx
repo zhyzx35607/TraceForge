@@ -37,7 +37,7 @@ export default function LiveTail() {
   const [error, setError] = useState('')
   const [detailError, setDetailError] = useState('')
   const [lastUpdated, setLastUpdated] = useState('')
-  const querySignature = JSON.stringify([service, operation, status, minDuration, maxDuration, search, newestFirst])
+  const querySignature = JSON.stringify([service, operation, status, minDuration, maxDuration, search, newestFirst, selectedId])
   const previousQueryRef = useRef('')
   const previousRefreshRef = useRef(manualRefresh)
 
@@ -54,6 +54,7 @@ export default function LiveTail() {
       inFlight = true
       const params = new URLSearchParams({ newest_first: String(newestFirst), limit: '100' })
       if (cursorRef.current) params.set('cursor', cursorRef.current)
+      if (selectedId) params.set('selected_trace_id', selectedId)
       if (service.trim()) params.set('service', service.trim())
       if (operation.trim()) params.set('operation', operation.trim())
       if (status) params.set('status', status)
@@ -66,6 +67,7 @@ export default function LiveTail() {
         const response = await api<LiveTailResponse>(`/traces/live-tail?${params}`)
         if (disposed) return
         setTraces(response.traces)
+        if (response.selected_trace) setSelectedSummary(response.selected_trace)
         if (response.cursor !== null) {
           cursorRef.current = response.cursor
           setCursor(response.cursor)
@@ -82,7 +84,7 @@ export default function LiveTail() {
     void load()
     const timer = follow ? window.setInterval(() => void load(), intervalSeconds * 1000) : undefined
     return () => { disposed = true; if (timer) window.clearInterval(timer) }
-  }, [follow, intervalSeconds, manualRefresh, maxDuration, minDuration, newestFirst, operation, querySignature, search, service, status])
+  }, [follow, intervalSeconds, manualRefresh, maxDuration, minDuration, newestFirst, operation, querySignature, search, selectedId, service, status])
 
   useEffect(() => {
     const matchingTrace = traces.find(trace => trace.trace_id === selectedId)
