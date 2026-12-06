@@ -210,6 +210,14 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     } finally { setSavingSpan('') }
   }
 
+  function toggleCallSpans(call: ServiceCall) {
+    const spans = call.span_ids.map(span_id => ({ trace_id: call.trace_id, span_id }))
+    const allSelected = spans.length > 0 && spans.every(span => selectedSpanIds.some(item =>
+      item.trace_id === span.trace_id && item.span_id === span.span_id))
+    spans.filter(span => selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id) === allSelected)
+      .forEach(span => onToggleSpan?.(span))
+  }
+
   async function refreshSavedQueries() {
     const result = await api<SavedQuery[]>('/saved-queries')
     setSavedQueries(result)
@@ -350,6 +358,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
           <div className="service-map-detail-heading"><span className="eyebrow">{edgeDetails.edge.relation === 'missing_parent' ? 'UNKNOWN PARENT' : 'OBSERVED RELATION'}</span><h2>{edgeDetails.edge.source}<ArrowRight size={16}/>{edgeDetails.edge.target}</h2><div className="service-map-stats"><span><strong>{edgeDetails.edge.calls}</strong> calls</span><span className="service-map-error-count"><strong>{edgeDetails.edge.errors}</strong> errors</span></div></div>
           <div className="service-map-duration"><Clock3 size={14}/><div><strong>Observed client-span duration</strong><span>{edgeDetails.edge.client_duration_ms.count ? `${formatDuration(edgeDetails.edge.client_duration_ms.average)} avg · ${formatDuration(edgeDetails.edge.client_duration_ms.min)}–${formatDuration(edgeDetails.edge.client_duration_ms.max)}` : 'No client-span duration recorded'}</span></div></div>
           <div className="service-map-call-list">{edgeDetails.calls.map(call => <article className={`service-map-call ${call.error ? 'call-error' : ''}`} key={`${call.trace_id}-${call.span_id}`}>
+            <label className="service-map-call-select"><input type="checkbox" aria-label={`选择调用 spans ${call.name || call.span_id}`} checked={call.span_ids.length > 0 && call.span_ids.every(spanId => selectedSpanIds.some(item => item.trace_id === call.trace_id && item.span_id === spanId))} onChange={() => toggleCallSpans(call)}/><span>选择本次调用的 {call.span_ids.length} 个 spans</span></label>
             <div><span className={call.error ? 'call-status-error' : 'call-status-ok'}>{call.error ? 'ERROR' : 'OK'}</span><time>{new Date(call.started_at).toLocaleString('zh-CN')}</time></div>
             <strong>{call.name || 'Span'}</strong>
             {call.duration_ms !== null && <span className="service-map-call-duration">Observed client span · {formatDuration(call.duration_ms)}</span>}

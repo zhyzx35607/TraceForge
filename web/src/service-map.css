@@ -82,6 +82,8 @@
 .call-status-ok { color: var(--green); }
 .service-map-call-duration { color: #9db5be; font: 8px var(--mono); }
 .service-map-call .link-button { justify-self: start; font-size: 9px; }
+.service-map-call-select { display: inline-flex; align-items: center; gap: 6px; color: #8ba3ad; font-size: 8px; cursor: pointer; }
+.service-map-call-select input { accent-color: #65c8b7; }
 .service-map-trace-detail { margin: 0 12px 12px; padding: 12px; border: 1px solid #30434f; border-radius: 5px; background: #101820; }
 .service-map-trace-detail>div { display: flex; justify-content: space-between; align-items: center; }
 .service-map-trace-detail .eyebrow { color: #69aaa7; font-size: 7px; letter-spacing: 1px; }

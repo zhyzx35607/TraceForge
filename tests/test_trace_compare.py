@@ -1,5 +1,6 @@
 """End-to-end checks for the trace comparison API and CLI."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -60,3 +61,26 @@ def test_compare_normalizes_timestamp_units_and_rejects_unknown_units(tmp_path):
         assert "timestamp_unit" in str(exc)
     else:
         raise AssertionError("unknown timestamp units must be rejected")
+
+
+def test_critical_path_uses_exclusive_time_for_nested_spans(tmp_path):
+    spans = [
+        {"name": "request", "span_id": "root", "start": 0, "end": 100},
+        {"name": "branch-a", "span_id": "a", "parent_span_id": "root", "start": 0, "end": 90},
+        {"name": "nested-a", "span_id": "a-child", "parent_span_id": "a", "start": 0, "end": 80},
+        {"name": "branch-b", "span_id": "b", "parent_span_id": "root", "start": 0, "end": 95},
+    ]
+    baseline = tmp_path / "baseline.jsonl"
+    current = tmp_path / "current.jsonl"
+    for trace_id, path in (("baseline", baseline), ("current", current)):
+        records = "\n".join(
+            json.dumps({**span, "trace_id": trace_id, "service": "api", "timestamp_unit": "ms"})
+            for span in spans
+        )
+        path.write_text(records + "\n", encoding="utf-8")
+
+    report = compare_traces(baseline, current)
+    baseline_by_key = {span["match_key"]: span["name"] for span in report["baseline"]["spans"]}
+    critical_names = [baseline_by_key[key] for key in report["critical_path"]["baseline"]]
+
+    assert critical_names == ["request", "branch-b"]

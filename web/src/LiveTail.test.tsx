@@ -16,8 +16,22 @@ describe('live trace tail', () => {
     const traceId = 'a'.repeat(32)
     const trace = {
       trace_id: traceId, operation: 'GET /charge', services: ['gateway'], status: 'error', error: true,
-      span_count: 1, started_at: '2026-01-01T00:00:00Z', latency_ms: 42, is_new: true,
+      span_count: 1, started_at: '2026-01-01T00:00:00Z', arrived_at: '2026-01-02T00:00:00Z', latency_ms: 42, is_new: true,
       detail_url: `/?view=service_map&trace_id=${traceId}#trace-detail`,
+      investigation_id: 'investigation-1',
+      investigation_url: '/?view=service_map&investigation=investigation-1',
+    }
+    const olderTrace = {
+      ...trace,
+      trace_id: 'b'.repeat(32),
+      operation: 'GET /health',
+      status: 'ok',
+      error: false,
+      arrived_at: '2026-01-01T00:00:00Z',
+      is_new: false,
+      detail_url: `/?view=service_map&trace_id=${'b'.repeat(32)}#trace-detail`,
+      investigation_id: null,
+      investigation_url: null,
     }
     const request = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), window.location.origin)
@@ -26,7 +40,7 @@ describe('live trace tail', () => {
         const selected = url.searchParams.get('selected_trace_id') === traceId
         const filteredOut = url.searchParams.get('search') === 'upstream'
         return Response.json({
-          traces: filteredOut ? [] : [{ ...trace, is_new: !cursor }],
+          traces: filteredOut ? [] : [{ ...trace, is_new: !cursor }, olderTrace],
           cursor: cursor ? 'cursor-2' : 'cursor-1',
           selected_trace_id: selected ? traceId : null,
           selected_trace: selected ? trace : null,
@@ -45,15 +59,22 @@ describe('live trace tail', () => {
     window.history.replaceState({}, '', `/?view=live_tail&trace_id=${traceId}&span_id=span-1`)
 
     const user = userEvent.setup()
-    render(<LiveTail/>)
+    const { container } = render(<LiveTail/>)
 
     expect((await screen.findAllByText('ERROR')).length).toBeGreaterThan(0)
     expect(screen.getByText('NEW')).toBeTruthy()
+    await waitFor(() => expect(container.querySelectorAll('.live-tail-item-main')[0]?.textContent).toContain(traceId))
+    expect(screen.getByRole('link', { name: `打开 Trace ${traceId} 时间线` }).getAttribute('href')).toBe(trace.detail_url)
+    expect(screen.getByRole('link', { name: `打开 Trace ${traceId} 调查工作区` }).getAttribute('href')).toBe(trace.investigation_url)
     await user.click(screen.getByRole('button', { name: /GET \/charge/ }))
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
     expect(screen.getByText('错误聚合定位')).toBeTruthy()
     expect(document.getElementById('live-tail-span-span-1')?.className).toContain('is-error-focus')
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
+
+    await user.click(screen.getByRole('button', { name: '最新优先' }))
+    await waitFor(() => expect(container.querySelectorAll('.live-tail-item-main')[0]?.textContent).toContain(olderTrace.trace_id))
+    expect(screen.getByRole('button', { name: '最早优先' }).getAttribute('aria-pressed')).toBe('false')
 
     fireEvent.change(screen.getByRole('combobox', { name: '服务过滤' }), { target: { value: 'gateway' } })
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('cursor=cursor-1'), expect.anything()))
@@ -84,6 +105,12 @@ describe('live trace tail', () => {
 
     await user.click(screen.getByRole('button', { name: '暂停' }))
     expect(screen.getByText('已暂停')).toBeTruthy()
+    const refreshCount = request.mock.calls.filter(([input]) => new URL(String(input), window.location.origin).pathname === '/api/traces/live-tail').length
+    await user.click(screen.getByRole('button', { name: '刷新' }))
+    await waitFor(() => {
+      const nextRefreshCount = request.mock.calls.filter(([input]) => new URL(String(input), window.location.origin).pathname === '/api/traces/live-tail').length
+      expect(nextRefreshCount).toBeGreaterThan(refreshCount)
+    })
     await user.click(screen.getByRole('button', { name: '继续跟随' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('cursor=cursor-2'), expect.anything()))
   }, 20_000)

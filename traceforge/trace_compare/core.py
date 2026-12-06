@@ -8,6 +8,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from traceforge.critical_path.core import analyze as analyze_critical_path
+from traceforge.critical_path.input import TraceSpan as CriticalPathSpan
+
 
 class TraceCompareError(ValueError):
     """A trace cannot be compared with the other input."""
@@ -205,22 +208,23 @@ def _assign_match_keys(trace: dict[str, Any]) -> None:
 def _critical_path(trace: dict[str, Any]) -> list[str]:
     spans = trace["spans"]
     by_id = {span["span_id"]: span for span in spans}
-    children: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    roots: list[dict[str, Any]] = []
+    origin = min(span["start_ms"] for span in spans)
+    typed_spans = []
     for span in spans:
+        start = span["start_ms"] - origin
         parent_id = span["parent_span_id"]
-        if parent_id in by_id:
-            children[parent_id].append(span)
-        else:
-            roots.append(span)
-
-    best: dict[str, tuple[float, list[str]]] = {}
-    for span in sorted(spans, key=lambda item: len(json.loads(item["match_key"])), reverse=True):
-        best_child = max((best[child["span_id"]] for child in children.get(span["span_id"], [])),
-                         default=(0.0, []), key=lambda item: (item[0], item[1]))
-        best[span["span_id"]] = (span["duration_ms"] + best_child[0], [span["match_key"], *best_child[1]])
-    return max((best[root["span_id"]] for root in roots), default=(0.0, []),
-               key=lambda item: (item[0], item[1]))[1]
+        typed_spans.append(CriticalPathSpan(
+            span_id=span["span_id"],
+            start=start,
+            end=start + span["duration_ms"],
+            parent_id=parent_id if parent_id in by_id else None,
+            service=span["service"],
+            operation=span["name"],
+            timestamp_unit="ms",
+            trace_id=trace["trace_id"],
+        ))
+    result = analyze_critical_path(typed_spans)
+    return [by_id[span_id]["match_key"] for span_id in result["critical_path"]]
 
 
 def _percentile(values: list[float], percentile: float) -> float | None:
