@@ -152,7 +152,7 @@ export default function ErrorGroups() {
       <section className="error-groups-detail" aria-label="错误分组详情">
         {!selected ? <div className="error-groups-detail-empty"><Bug size={20}/><strong>选择一个异常分组</strong><span>查看对应的真实 trace 与错误 span。</span></div>
           : <>
-            <header><div><span className="eyebrow">ERROR GROUP</span><h2>{selected.title}</h2></div><button className="error-groups-back" onClick={() => setSelected(null)} aria-label="返回错误分组"><ArrowLeft size={15}/></button></header>
+            <header><div><span className="eyebrow">异常分组</span><h2>{selected.title}</h2></div><button className="error-groups-back" onClick={() => setSelected(null)} aria-label="返回错误分组"><ArrowLeft size={15}/></button></header>
             {selected.group && <div className="error-groups-original"><span>代表性原始错误</span><strong>{selected.group.exception_type}</strong><p>{selected.group.message}</p></div>}
             {detailError ? <div className="error-groups-error" role="alert">{detailError}</div>
               : detailLoading ? <div className="error-groups-empty"><LoaderCircle className="spin" size={17}/>正在读取真实 trace…</div>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LiveTail from './LiveTail'
@@ -61,14 +61,15 @@ describe('live trace tail', () => {
     const user = userEvent.setup()
     const { container } = render(<LiveTail/>)
 
-    expect((await screen.findAllByText('ERROR')).length).toBeGreaterThan(0)
-    expect(screen.getByText('NEW')).toBeTruthy()
+    expect((await screen.findAllByText('错误')).length).toBeGreaterThan(0)
+    expect(screen.getByText('新')).toBeTruthy()
     await waitFor(() => expect(container.querySelectorAll('.live-tail-item-main')[0]?.textContent).toContain(traceId))
     expect(screen.getByRole('link', { name: `打开 Trace ${traceId} 时间线` }).getAttribute('href')).toBe(trace.detail_url)
     expect(screen.getByRole('link', { name: `打开 Trace ${traceId} 调查工作区` }).getAttribute('href')).toBe(trace.investigation_url)
     await user.click(screen.getByRole('button', { name: /GET \/charge/ }))
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
     expect(screen.getByText('错误聚合定位')).toBeTruthy()
+    expect(screen.getByText('服务端 · 错误 · 42.00 ms')).toBeTruthy()
     expect(document.getElementById('live-tail-span-span-1')?.className).toContain('is-error-focus')
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
 
@@ -104,7 +105,7 @@ describe('live trace tail', () => {
     expect(screen.getByRole('heading', { name: traceId })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: '暂停' }))
-    expect(screen.getByText('已暂停')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: '新到达 Trace' })).getByText('已暂停')).toBeTruthy()
     const refreshCount = request.mock.calls.filter(([input]) => new URL(String(input), window.location.origin).pathname === '/api/traces/live-tail').length
     await user.click(screen.getByRole('button', { name: '刷新' }))
     await waitFor(() => {
