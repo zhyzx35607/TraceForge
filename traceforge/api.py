@@ -67,6 +67,20 @@ class InvestigationUpdate(InvestigationMetadata):
     span_ids: list[SpanReference] = Field(default_factory=list, max_length=500)
 
 
+def capture_exception_type(span: dict) -> str | None:
+    attributes = span.get("attributes", {})
+    if isinstance(attributes, list):
+        attributes = {item.get("key"): item.get("value") for item in attributes if isinstance(item, dict)}
+    if not isinstance(attributes, dict):
+        attributes = {}
+    value = (span.get("exception_type") or span.get("error_type")
+             or attributes.get("exception.type") or attributes.get("error.type"))
+    if not isinstance(value, str) or not value.strip():
+        return None
+    from .retrieval import redact
+    return redact(value.strip())[:256]
+
+
 def docker_available() -> bool:
     if not shutil.which("docker"):
         return False
@@ -291,7 +305,8 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         if not result.spans:
             raise HTTPException(422, {"detail": "没有可导入的有效 span", "summary": result.summary,
                                       "diagnostics": result.diagnostics[:50]})
-        spans = [{**normalize_span(span), **capture_http_fields(span)} for span in result.spans]
+        spans = [{**normalize_span(span), **capture_http_fields(span),
+                  "exception_type": capture_exception_type(span)} for span in result.spans]
         imported = store.import_trace_spans(spans, result.summary)
         return {**imported, "summary": result.summary, "diagnostics": result.diagnostics[:50],
                 "diagnostics_truncated": len(result.diagnostics) > 50}
@@ -334,6 +349,57 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             )
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, "Live-tail 过滤条件无效") from exc
+
+    @app.get("/api/error-groups")
+    def list_error_groups(after: float | None = None, before: float | None = None,
+                          service: str | None = Query(None, max_length=256),
+                          keyword: str | None = Query(None, max_length=256)):
+        from .error_groups import query_error_groups
+
+        after_ns, before_ns = service_map_window(after, before)
+        service_filter = service.strip() if service and service.strip() else None
+        keyword_filter = keyword.strip() if keyword and keyword.strip() else None
+        spans = store.trace_spans()
+        result = query_error_groups(spans, after_ns=after_ns, before_ns=before_ns,
+                                    service=service_filter, keyword=keyword_filter)
+        groups = [{key: value for key, value in group.items() if key != "traces"}
+                  for group in result["groups"]]
+        unclassified_result = result["unclassified_failures"] or {
+            "id": "unclassified", "exception_type": None, "message": None, "count": 0,
+            "error_span_count": 0, "first_seen": None, "last_seen": None,
+            "services": [], "representative": None, "traces": [],
+        }
+        unclassified = {key: value for key, value in unclassified_result.items() if key != "traces"}
+        services = sorted({span["service"] for span in spans
+                           if (after_ns is None or span["start_time_unix_nano"] >= after_ns)
+                           and (before_ns is None or span["start_time_unix_nano"] <= before_ns)})
+        return {"total_failures": result["total_failures"], "groups": groups,
+                "unclassified_failures": unclassified, "available_services": services}
+
+    @app.get("/api/error-groups/{group_id}")
+    def error_group_details(group_id: str, after: float | None = None, before: float | None = None,
+                            service: str | None = Query(None, max_length=256),
+                            keyword: str | None = Query(None, max_length=256)):
+        from .error_groups import query_error_groups
+
+        after_ns, before_ns = service_map_window(after, before)
+        service_filter = service.strip() if service and service.strip() else None
+        keyword_filter = keyword.strip() if keyword and keyword.strip() else None
+        spans = store.trace_spans()
+        result = query_error_groups(spans, after_ns=after_ns, before_ns=before_ns,
+                                    service=service_filter, keyword=keyword_filter)
+        if group_id == "unclassified":
+            group = result["unclassified_failures"]
+        else:
+            group = next((item for item in result["groups"] if item["id"] == group_id), None)
+        if group is None or not group["count"]:
+            raise HTTPException(404, "当前筛选范围内没有此错误分组")
+        summary = {key: value for key, value in group.items() if key != "traces"}
+        span_counts: dict[str, int] = defaultdict(int)
+        for span in spans:
+            span_counts[span["trace_id"]] += 1
+        traces = [{**trace, "span_count": span_counts[trace["trace_id"]]} for trace in group["traces"]]
+        return {"group": summary, "traces": traces}
 
     @app.get("/api/saved-queries")
     def list_saved_queries(x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):

@@ -6,6 +6,8 @@ import LiveTail from './LiveTail'
 
 afterEach(() => {
   cleanup()
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  window.history.replaceState({}, '', '/')
   vi.unstubAllGlobals()
 })
 
@@ -38,14 +40,20 @@ describe('live trace tail', () => {
       throw new Error(`Unexpected API route ${url.pathname}`)
     })
     vi.stubGlobal('fetch', request)
+    const scrollIntoView = vi.fn()
+    Object.assign(HTMLElement.prototype, { scrollIntoView })
+    window.history.replaceState({}, '', `/?view=live_tail&trace_id=${traceId}&span_id=span-1`)
 
     const user = userEvent.setup()
     render(<LiveTail/>)
 
-    expect(await screen.findByText('ERROR')).toBeTruthy()
+    expect((await screen.findAllByText('ERROR')).length).toBeGreaterThan(0)
     expect(screen.getByText('NEW')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /GET \/charge/ }))
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
+    expect(screen.getByText('错误聚合定位')).toBeTruthy()
+    expect(document.getElementById('live-tail-span-span-1')?.className).toContain('is-error-focus')
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
 
     fireEvent.change(screen.getByRole('combobox', { name: '服务过滤' }), { target: { value: 'gateway' } })
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('cursor=cursor-1'), expect.anything()))

@@ -50,6 +50,9 @@
 .live-tail-timeline article { position: relative; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; padding: 0 0 15px; }
 .live-tail-timeline article:before { position: absolute; content: ''; top: 7px; bottom: -1px; left: 3px; width: 1px; background: #2c5054; }
 .live-tail-timeline article:last-child:before { display: none; }
+.live-tail-timeline article.is-error-focus { margin: 0 -8px 12px; padding: 9px 8px 15px; border: 1px solid #a7595e; border-radius: 5px; background: #512b323d; box-shadow: 0 0 0 2px #a7595e26; }
+.live-tail-timeline article.is-error-focus:before { left: 11px; }
+.live-tail-span-focus-label { justify-self: start; padding: 2px 5px; border: 1px solid #a7595e; border-radius: 3px; color: #efadae; background: #512b32; font-size: 7px; font-style: normal; }
 .live-tail-timeline-node { width: 7px; height: 7px; margin-top: 3px; border: 1px solid #6dc2b5; border-radius: 50%; background: #162b2d; z-index: 1; }
 .live-tail-timeline .has-error .live-tail-timeline-node { border-color: #e8878a; background: #522f37; }
 .live-tail-timeline article>div { display: grid; min-width: 0; gap: 4px; }

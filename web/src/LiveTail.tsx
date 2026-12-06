@@ -19,6 +19,7 @@ const formatTime = (value?: string) => value ? new Date(value).toLocaleTimeStrin
 export default function LiveTail() {
   const [traces, setTraces] = useState<LiveTrace[]>([])
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get('trace_id') || '')
+  const [selectedSpanId] = useState(() => new URLSearchParams(window.location.search).get('span_id') || '')
   const [selectedSummary, setSelectedSummary] = useState<LiveTrace | null>(null)
   const [detail, setDetail] = useState<TraceDetail | null>(null)
   const [cursor, setCursor] = useState('')
@@ -104,6 +105,11 @@ export default function LiveTail() {
     return () => { disposed = true }
   }, [selectedId])
 
+  useEffect(() => {
+    if (!detail || !selectedSpanId) return
+    window.requestAnimationFrame(() => document.getElementById(`live-tail-span-${selectedSpanId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  }, [detail, selectedSpanId])
+
   const selectedTrace = traces.find(trace => trace.trace_id === selectedId) || selectedSummary
   const hasFilters = Boolean(service.trim() || operation.trim() || status || minDuration || maxDuration || search.trim())
   const orderedTraces = [...traces].sort((a, b) => {
@@ -157,7 +163,7 @@ export default function LiveTail() {
             <header><div><span className="eyebrow">TRACE DETAIL</span><h2>{selectedId}</h2></div>{selectedTrace && <span className={`live-tail-error-badge ${hasError(selectedTrace) ? 'error' : 'ok'}`}>{hasError(selectedTrace) ? 'ERROR' : 'OK'}</span>}</header>
             {detailError ? <div className="live-tail-error" role="alert">{detailError}</div> : !detail ? <div className="live-tail-empty"><LoaderCircle className="spin" size={16}/>正在读取时间线…</div> : <>
               <div className="live-tail-detail-meta"><span>{selectedTrace?.operation || 'Trace 时间线'}</span><span>{selectedTrace?.services.join(' · ')}</span><span>{formatLatency(selectedTrace ? latency(selectedTrace) : null)}</span></div>
-              <div className="live-tail-timeline">{detail.spans.map(span => <article key={span.span_id} className={span.error ? 'has-error' : ''}><span className="live-tail-timeline-node"/><div><strong>{span.service} · {span.name || span.span_id}</strong><small>{span.kind_name} · {span.error ? 'ERROR' : 'OK'} · {((span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000).toFixed(2)} ms</small>{span.error_message && <p>{span.error_message}</p>}</div><time>{formatTime(new Date(span.start_time_unix_nano / 1_000_000).toISOString())}</time></article>)}</div>
+              <div className="live-tail-timeline">{detail.spans.map(span => <article id={`live-tail-span-${span.span_id}`} key={span.span_id} className={`${span.error ? 'has-error' : ''} ${span.span_id === selectedSpanId ? 'is-error-focus' : ''}`}><span className="live-tail-timeline-node"/><div><strong>{span.service} · {span.name || span.span_id}</strong>{span.span_id === selectedSpanId && <i className="live-tail-span-focus-label">错误聚合定位</i>}<small>{span.kind_name} · {span.error ? 'ERROR' : 'OK'} · {((span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000).toFixed(2)} ms</small>{span.error_message && <p>{span.error_message}</p>}</div><time>{formatTime(new Date(span.start_time_unix_nano / 1_000_000).toISOString())}</time></article>)}</div>
               <div className="live-tail-detail-links"><a href={selectedTrace?.detail_url || traceUrl(selectedId)} target="_blank" rel="noreferrer">打开完整时间线 <ArrowUpRight size={12}/></a>{selectedTrace && <a href={investigationUrl(selectedTrace)} target="_blank" rel="noreferrer">打开调查工作区 <ArrowUpRight size={12}/></a>}</div>
             </>}
           </>}

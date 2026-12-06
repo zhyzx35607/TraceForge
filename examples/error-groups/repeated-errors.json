@@ -1,0 +1,66 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "payments"}}]},
+      "scopeSpans": [{"scope": {"name": "checkout-api", "version": "1.4.0"}, "spans": [
+        {
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "spanId": "0000000000000001",
+          "name": "POST /checkout", "kind": 2,
+          "startTimeUnixNano": "1796119200000000000", "endTimeUnixNano": "1796119200120000000",
+          "status": {"code": 1},
+          "attributes": [{"key": "http.request.method", "value": {"stringValue": "POST"}}, {"key": "http.response.status_code", "value": {"intValue": "200"}}]
+        },
+        {
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "spanId": "0000000000000002", "parentSpanId": "0000000000000001",
+          "name": "authorize-payment", "kind": 3,
+          "startTimeUnixNano": "1796119200020000000", "endTimeUnixNano": "1796119200060000000",
+          "status": {"code": 2, "message": "payment provider timed out"},
+          "attributes": [{"key": "exception.type", "value": {"stringValue": "TimeoutError"}}, {"key": "exception.message", "value": {"stringValue": "payment provider timed out"}}]
+        },
+        {
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "spanId": "0000000000000003", "parentSpanId": "0000000000000001",
+          "name": "retry-payment-authorization", "kind": 3,
+          "startTimeUnixNano": "1796119200070000000", "endTimeUnixNano": "1796119200110000000",
+          "status": {"code": 2, "message": "payment provider timed out"},
+          "attributes": [{"key": "exception.type", "value": {"stringValue": "TimeoutError"}}, {"key": "exception.message", "value": {"stringValue": "payment provider timed out"}}]
+        }
+      ]}]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "payments"}}]},
+      "scopeSpans": [{"scope": {"name": "checkout-api", "version": "1.4.0"}, "spans": [
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "spanId": "0000000000000001",
+          "name": "POST /checkout", "kind": 2,
+          "startTimeUnixNano": "1796311800000000000", "endTimeUnixNano": "1796311800100000000",
+          "status": {"code": 2, "message": "payment provider timed out"},
+          "attributes": [{"key": "exception.type", "value": {"stringValue": "TimeoutError"}}, {"key": "exception.message", "value": {"stringValue": "payment provider timed out"}}, {"key": "http.response.status_code", "value": {"intValue": "504"}}]
+        }
+      ]}]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "catalog"}}]},
+      "scopeSpans": [{"scope": {"name": "catalog-api", "version": "2.1.0"}, "spans": [
+        {
+          "traceId": "cccccccccccccccccccccccccccccccc", "spanId": "0000000000000001",
+          "name": "GET /items/42", "kind": 2,
+          "startTimeUnixNano": "1796505300000000000", "endTimeUnixNano": "1796505300025000000",
+          "status": {"code": 2, "message": "item record violates unique key"},
+          "attributes": [{"key": "exception.type", "value": {"stringValue": "IntegrityError"}}, {"key": "exception.message", "value": {"stringValue": "item record violates unique key"}}]
+        }
+      ]}]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "inventory"}}]},
+      "scopeSpans": [{"scope": {"name": "inventory-worker", "version": "1.0.0"}, "spans": [
+        {
+          "traceId": "dddddddddddddddddddddddddddddddd", "spanId": "0000000000000001",
+          "name": "refresh-stock-cache", "kind": 1,
+          "startTimeUnixNano": "1796544000000000000", "endTimeUnixNano": "1796544000010000000",
+          "status": {"code": 2},
+          "attributes": []
+        }
+      ]}]
+    }
+  ]
+}

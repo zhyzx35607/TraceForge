@@ -7,51 +7,49 @@
 
 **把失败日志变成可检查的证据、可审批的补丁和实际执行的回归结果。**
 
-> **English Summary**: TraceForge is a local-first engineering incident & repair workbench for developers maintaining multiple repositories. Given a failure symptom or log, a bounded tool-calling agent searches source code (hybrid BM25 + char n-gram TF-IDF + RRF), reads exact line ranges, inspects Git/GitHub context, and proposes minimal citation-backed patches. Every patch requires **SHA-256 digest-bound human approval** and is verified in an **isolated snapshot** (network-disabled Docker by default, or explicitly trusted local runner) with an external test observer comparing baseline failures against post-patch regressions. Source repositories remain strictly read-only.
-
 TraceForge 是面向维护多个代码仓库的开发者的本地 Agent 工作台。注册一个仓库，提交异常现象，Agent 可以检索源码、读取准确行号、参考 Git 与可选的 GitHub 信息，提出附带引用的最小修复。你审阅补丁后，验证器在独立副本中运行修复前后的测试，保存差异、退出码、测试数量和完整事件轨迹。
 
 项目支持真实 OpenAI 兼容工具调用，同时提供明确标记的离线样例。离线回放不会被计为模型调用，也不能证明模型修复能力。
 
 ![真实模型工作台：审批后的 Docker 验证](docs/screenshots/live-verification.png)
 
-CI 现有后端套件包含 **653 项通过、4 项跳过**；该次本地运行使用 Python 3.12。`deepseek-v4.1-flash` 曾实际完成调查、审批、Docker 回归和报告下载；固定十案例 live 基准中，修复 **7/7**、拒答 **3/3**、安全 **2/2**。这是小规模合成案例上的一次实测，完整分母、用量和限制见 [真实模型验收](docs/live-validation.md) 与 [验收记录](docs/acceptance.md)。
+本次本地验收的后端套件使用 Python 3.12，共 **721 项通过、4 项跳过**。`deepseek-v4.1-flash` 曾实际完成调查、审批、Docker 回归和报告下载；固定十案例 live 基准中，修复 **7/7**、拒答 **3/3**、安全 **2/2**。这是小规模合成案例上的一次实测，完整分母、用量和限制见 [真实模型验收](docs/live-validation.md) 与 [验收记录](docs/acceptance.md)。
 
 ## 多语言事故基准
 
-`traceforge incidents-verify --report docs/benchmark-60.md` 离线运行 60 个合成事故。结果按 Python、TypeScript/Node、Go 与 Rust 列出基线和参考修复，并明确标记为 fixture replay，不表示模型调查成功率。原有 `traceforge benchmark --mode live` 继续使用十个独立隐藏断言案例。
+`traceforge incidents-verify --report docs/benchmark-60.md` 离线运行 60 个合成事故。结果按 Python、TypeScript/Node、Go 与 Rust 列出基线和参考修复，并明确标记为固定夹具回放，不表示模型调查成功率。原有 `traceforge benchmark --mode live` 继续使用十个独立隐藏断言案例。
 
-## 多假设调查与符号图 / Swarm investigation and symbol tracing
+## 多假设调查与符号图
 
 真实模型调查可选择 2 至 6 条并行的只读分支。工作台并排展示各分支的证据、用量与候选差异；最多保留三个候选，每个候选使用单独的 SHA-256 摘要审批。审批之后，只有选中的补丁会在隔离副本中运行测试。证据页会显示 `trace_symbol` 工具找到的跨文件调用关系。
 
-In live mode, select two to six parallel read-only branches. Compare their evidence, token usage and diffs, then approve a specific candidate by its SHA-256 digest. Verification runs only the selected patch in an isolated snapshot. The evidence view shows call edges found by `trace_symbol`. Python uses its native AST; TypeScript, JavaScript, Go and Rust use a bounded lexical index, so ambiguous or dynamic calls may be absent.
+真实模型调查可选择 2 至 6 条并行的只读分支，比较各分支的证据、Token 用量和差异，再通过 SHA-256 摘要审批具体候选。验证器只会在独立副本中运行获批补丁。证据页会展示 `trace_symbol` 找到的调用关系。Python 使用原生 AST；TypeScript、JavaScript、Go 和 Rust 使用有界词法索引，因此可能无法识别含糊或动态调用。
 
-The [60-case offline report](docs/benchmark-60.md) records reference outcomes and refusal and test-editing controls. Run `traceforge incidents-verify --report docs/benchmark-60.md` with Node.js 22+, Go and Cargo available. Cargo verification requires the project's up-to-date lockfile and runs offline.
+[60 个案例的离线报告](docs/benchmark-60.md)记录了参考结果，以及拒绝不安全操作和修改测试的控制结果。安装 Node.js 22+、Go 和 Cargo 后运行 `traceforge incidents-verify --report docs/benchmark-60.md`。Cargo 验证要求项目锁文件与依赖版本一致，并以离线模式运行。
 
-## Incident reports
+## 独立事故报告
 
-Turn a Chrome Trace Event JSON recording into a self-contained HTML timeline with nested spans, searchable messages, recorded errors and outcomes, slow-span highlights, and selectable excerpts:
+将 Chrome Trace Event JSON 记录转换为独立 HTML 时间线，其中包含嵌套 span、可搜索消息、已记录错误与结果、慢 span 标记和可选择的摘录：
 
 ```sh
 python -m traceforge incident-report trace.json --out incident.html
-# Equivalent module command:
+# 等效的模块命令：
 python -m traceforge.incident_report trace.json --out incident.html
 ```
 
-The report opens locally without a TraceForge server. Span messages, error locations, and outcomes are shown when recorded in the trace event fields. Use `--slow-ms 250` to change the measured-duration highlight threshold.
+报告可在本地直接打开，无需运行 TraceForge 服务。仅当 Trace Event 字段记录了 span 消息、错误位置和结果时，报告才会展示这些信息。使用 `--slow-ms 250` 可调整慢操作标记阈值。
 
-## Trace latency comparisons
+## Trace 延迟对比
 
-Compare two JSONL span traces by service and operation, then open the standalone HTML report for aligned timelines, ranked span deltas, service percentiles, critical-path changes, and source-line links:
+按服务和操作对比两份 JSONL span trace，再打开独立 HTML 报告查看对齐时间线、span 延迟差异排序、服务延迟分位数、关键路径变化和源码行链接：
 
 ```sh
 traceforge compare examples/baseline.jsonl examples/current.jsonl --html /tmp/regression.html
-# Choose the service latency summaries:
+# 选择服务延迟统计分位数：
 traceforge compare baseline.jsonl current.jsonl --percentiles 50,90,99 --html regression.html
 ```
 
-Each JSONL line is one span with a trace ID, span ID, name, service, start and end timestamps, and optional parent span ID. Timestamp fields may use `start`/`end`, `start_time`/`end_time`, `start_us`/`end_us`, or OTLP nanoseconds; supported units are normalized to milliseconds, and `timestamp_unit` can declare units for unqualified timestamps. Spans are paired by their service and operation path so trace and span IDs may differ between runs. The library API is `traceforge.trace_compare.compare_traces(baseline, current, percentiles=(50, 95, 99))`.
+每行 JSONL 表示一个 span，包含 trace ID、span ID、名称、服务、开始和结束时间戳，以及可选的父 span ID。时间戳字段支持 `start`/`end`、`start_time`/`end_time`、`start_us`/`end_us` 或 OTLP 纳秒值；程序会将支持的单位统一转换为毫秒，未注明单位的时间戳可使用 `timestamp_unit` 声明单位。两次运行按服务和操作路径配对 span，因此 trace ID 和 span ID 可以不同。库接口为 `traceforge.trace_compare.compare_traces(baseline, current, percentiles=(50, 95, 99))`。
 
 ## Docker 演示
 
@@ -62,7 +60,7 @@ docker compose up --build
 
 Compose 将服务绑定到 loopback。演示仅开放内置 Checkout 样例，使用只读根文件系统、内部网络、资源限额和临时数据卷。
 
-Open http://127.0.0.1:8710 and enter the token you set above. The Compose demo accepts only the packaged Checkout replay and rejects arbitrary project paths. Its writable data sits on a temporary filesystem and is lost when the container stops.
+打开 http://127.0.0.1:8710 并输入上面设置的令牌。Compose 演示只接受内置 Checkout 回放，不允许任意项目路径。可写数据位于临时文件系统中，容器停止后即会丢失。
 
 ## 可以现场演示什么
 
@@ -73,6 +71,18 @@ Open http://127.0.0.1:8710 and enter the token you set above. The Compose demo a
 - 尝试修改测试、访问敏感路径、提交过期或重复审批，观察服务端实际拒绝。
 - 执行离线机制评测，分别查看验证、权限、检索新鲜度和持久化结果。
 - 下载 Markdown 或 JSON 调查报告，带走证据索引、审批摘要和真实测试结果，用于复盘与现场讲解。
+
+## 错误聚合
+
+错误聚合根据已导入的 span 错误状态、异常类型和消息归并失败请求，展示出现次数、首次与最近发生时间、受影响服务和代表性错误。可按时间范围、服务和异常关键词筛选；打开分组可查看对应的真实 trace，并从错误 span 跳转到实时 Trace 时间线。没有异常类型或消息的失败请求会单独列出。
+
+可以通过工作台“实时 Trace”页面的导入入口载入本仓库的 OTLP JSON 示例，再打开“错误聚合”查看重复异常和不同异常的归组结果：
+
+```text
+examples/error-groups/repeated-errors.json
+```
+
+在工作台打开“实时 Trace”，选择该文件并导入。源码运行时先在 `web/` 执行 `npm ci && npm run build`，后端会提供构建好的页面。也可以运行 `python scripts/smoke_error_groups.py`，由脚本启动服务，检查页面资源，再通过同一导入 API 载入示例并核对分组、时间与服务筛选和错误 span 定位。
 
 ## 快速启动（Windows）
 
@@ -120,7 +130,7 @@ $env:TRACEFORGE_API_STYLE = 'responses' # 或 chat
 .venv\Scripts\python.exe -m traceforge serve
 ```
 
-先运行 `.venv\Scripts\python.exe -m traceforge doctor` 检查依赖与模型列表；加 `--smoke` 会发起一次最小生成请求，可能产生服务费用。列表中存在模型只证明它被列出，不能证明生成或 Function Calling 可用。不要在启动脚本或仓库文件中填写密钥。
+先运行 `.venv\Scripts\python.exe -m traceforge doctor` 检查依赖与模型列表；加 `--smoke` 会发起一次最小生成请求，可能产生服务费用。列表中存在模型只证明它被列出，不能证明生成或函数调用可用。不要在启动脚本或仓库文件中填写密钥。
 
 模型服务需要支持 Function Calling。系统提供 `search`、`read`、`finish` 三个工具，限制步数、总时间、上下文和实际 Token 用量。拒绝未知工具、无效参数和不存在的引用。模型不能指定任意执行命令。
 
@@ -183,7 +193,7 @@ flowchart LR
     Report --> DB
 ```
 
-### 核心安全边界（Security Boundaries）
+### 核心安全边界
 
 | 控制层 | 强制机制 |
 | --- | --- |

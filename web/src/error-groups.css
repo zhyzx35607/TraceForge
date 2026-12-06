@@ -1,0 +1,55 @@
+.error-groups-page { min-width: 0; }
+.error-groups-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; margin-bottom: 13px; padding: 11px; border: 1px solid #263541; border-radius: 7px; background: linear-gradient(145deg, #111a23, #0e151d); }
+.error-groups-toolbar>label { display: grid; min-width: 155px; gap: 5px; color: var(--muted); font-size: 9px; }
+.error-groups-toolbar select, .error-groups-toolbar input { height: 34px; padding: 0 9px; color: var(--text); border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 9px; }
+.error-groups-toolbar select { min-width: 150px; }
+.error-groups-toolbar .error-groups-filter { display: flex; flex: 1 1 180px; align-items: center; gap: 7px; height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.error-groups-filter svg { flex: 0 0 auto; color: #70909c; }
+.error-groups-toolbar .error-groups-filter input { flex: 1; min-width: 80px; height: 30px; padding: 0; border: 0; background: transparent; }
+.error-groups-toolbar .button { height: 34px; }
+.error-groups-error { margin: 0 0 11px; padding: 10px 12px; border: 1px solid #6e4045; border-radius: 5px; color: #e7a1a2; background: #391e243b; font-size: 9px; overflow-wrap: anywhere; }
+.error-groups-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(330px, .95fr); gap: 12px; align-items: start; }
+.error-groups-list, .error-groups-detail { min-width: 0; min-height: 430px; border: 1px solid #263642; border-radius: 7px; background: linear-gradient(145deg, #111a23, #0e151d); overflow: hidden; }
+.error-groups-list>header, .error-groups-detail>header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 15px; border-bottom: 1px solid #25343f; }
+.error-groups-list>header h2, .error-groups-detail>header h2 { margin: 0; color: #d0dce2; font-size: 11px; font-weight: 550; }
+.error-groups-list>header span { display: block; margin-top: 4px; color: #718795; font-size: 8px; }
+.error-groups-list>header>svg { color: #78aaa9; }
+.error-groups-items { display: grid; max-height: min(720px, 73vh); overflow: auto; }
+.error-group-card { display: grid; gap: 8px; width: 100%; min-width: 0; padding: 13px 14px; border: 0; border-bottom: 1px solid #202d37; background: #111a2280; text-align: left; cursor: pointer; }
+.error-group-card:hover, .error-group-card.selected { background: #1b333944; box-shadow: inset 2px 0 #60c5bb; }
+.error-group-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.error-group-card-top strong { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: #e1adb0; font-size: 10px; font-weight: 550; overflow-wrap: anywhere; }
+.error-group-card-top>span { flex: 0 0 auto; color: #f0a2a3; font: 9px var(--mono); }
+.error-group-message { color: #a8bdc4; font-size: 9px; line-height: 1.6; overflow-wrap: anywhere; }
+.error-group-services { color: #78b8b2; font-size: 8px; overflow-wrap: anywhere; }
+.error-group-times { display: flex; flex-wrap: wrap; gap: 6px 13px; color: #748c98; font-size: 8px; }
+.error-group-representative { padding-top: 7px; border-top: 1px solid #263640; color: #8d9fa8; font-size: 8px; overflow-wrap: anywhere; }
+.error-group-unclassified .error-group-card-top strong { color: #efc27d; }
+.error-group-unclassified .error-group-card-top>span { color: #efc27d; }
+.error-groups-empty, .error-groups-detail-empty { display: flex; min-height: 150px; align-items: center; justify-content: center; gap: 8px; padding: 20px; color: #708795; font-size: 9px; }
+.error-groups-detail-empty { min-height: 380px; flex-direction: column; text-align: center; }
+.error-groups-detail-empty svg { color: #70aaa8; }
+.error-groups-detail-empty strong { color: #b7cbd1; font-size: 10px; font-weight: 500; }
+.error-groups-detail-empty span { font-size: 8px; }
+.error-groups-detail>header .eyebrow { color: #6a9b9d; font-size: 7px; }
+.error-groups-detail>header h2 { margin-top: 6px; overflow-wrap: anywhere; }
+.error-groups-back { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid #30424d; border-radius: 4px; color: #8ca7b1; background: #14212a; cursor: pointer; }
+.error-groups-original { display: grid; gap: 7px; margin: 12px; padding: 11px; border: 1px solid #573a40; border-radius: 5px; background: #351d2433; }
+.error-groups-original>span { color: #b17e84; font-size: 7px; letter-spacing: .4px; }
+.error-groups-original>strong { color: #e2a2a5; font-size: 9px; font-weight: 550; }
+.error-groups-original p { margin: 0; color: #d6a5a7; font: 8px/1.6 var(--mono); overflow-wrap: anywhere; }
+.error-groups-trace-heading { display: flex; align-items: center; justify-content: space-between; padding: 2px 13px 8px; color: #b7c8ce; font-size: 9px; }
+.error-groups-trace-heading span { color: #738a96; font: 8px var(--mono); }
+.error-groups-traces { display: grid; max-height: min(520px, 54vh); gap: 8px; overflow: auto; padding: 0 12px 12px; }
+.error-groups-trace { display: grid; gap: 7px; min-width: 0; padding: 10px; border: 1px solid #293a45; border-radius: 5px; background: #111b24; }
+.error-groups-trace-meta { display: flex; justify-content: space-between; gap: 9px; color: #79b8b1; font-size: 8px; }
+.error-groups-trace-meta time { color: #748a98; white-space: nowrap; }
+.error-groups-trace>strong { color: #d6a3a6; font-size: 9px; font-weight: 500; }
+.error-groups-trace>p { margin: 0; color: #b0bec4; font: 8px/1.6 var(--mono); overflow-wrap: anywhere; }
+.error-groups-trace-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px solid #263640; }
+.error-groups-trace-footer code { flex: 1; min-width: 120px; color: #728b99; font-size: 7px; overflow-wrap: anywhere; }
+.error-groups-trace-footer>span { color: #78909b; font-size: 7px; white-space: nowrap; }
+.error-groups-trace-footer a { display: inline-flex; align-items: center; gap: 4px; color: #81beb7; font-size: 8px; white-space: nowrap; }
+.error-groups-trace-footer a:hover { color: #b2ebe1; }
+@media (max-width: 900px) { .error-groups-layout { grid-template-columns: minmax(0, 1fr); } .error-groups-detail { min-height: 260px; } .error-groups-detail-empty { min-height: 220px; } }
+@media (max-width: 560px) { .error-groups-toolbar>label { flex: 1 1 145px; } .error-groups-toolbar .button { flex: 1 1 100%; justify-content: center; } .error-group-times { flex-direction: column; } }

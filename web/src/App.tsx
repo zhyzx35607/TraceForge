@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Beaker, BookOpen, Boxes, Check, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, Circle, Clock3, Command, Cpu, FileCode2, FileSearch, FlaskConical, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, Layers3, ListFilter, LoaderCircle, LockKeyhole, Menu, Play, Plus, Radio, Search, Settings2, Share2, ShieldCheck, Sparkles, Square, Terminal, Unplug, X, XCircle } from 'lucide-react'
+import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Beaker, BookOpen, Boxes, Bug, Check, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, Circle, Clock3, Command, Cpu, FileCode2, FileSearch, FlaskConical, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, Layers3, ListFilter, LoaderCircle, LockKeyhole, Menu, Play, Plus, Radio, Search, Settings2, Share2, ShieldCheck, Sparkles, Square, Terminal, Unplug, X, XCircle } from 'lucide-react'
 import { api, downloadArtifact, TOKEN_KEY } from './api'
 import ComparisonPanel from './ComparisonPanel'
 import BenchmarkReport from './BenchmarkReport'
@@ -11,6 +11,7 @@ import SwarmPanel from './SwarmPanel'
 import SymbolGraph from './SymbolGraph'
 import InvestigationWorkbench from './InvestigationWorkbench'
 import LiveTail from './LiveTail'
+import ErrorGroups from './ErrorGroups'
 import './incident-workbench.css'
 import { isVerified, verificationLimitations } from './verification'
 import type { DetailTab, Diagnosis, Evidence, Health, IncidentCase, Memory, Metrics, Patch, Project, Run, TestResult, TraceEvent, Verification, View } from './types'
@@ -25,7 +26,7 @@ const number = (value?: number) => value === undefined ? '—' : value.toLocaleS
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
 const routeView = (): View => {
   const candidate = new URLSearchParams(window.location.search).get('view') as View | null
-  return candidate && ['runs', 'projects', 'memories', 'evaluation', 'compare', 'service_map', 'live_tail'].includes(candidate) ? candidate : 'runs'
+  return candidate && ['runs', 'projects', 'memories', 'evaluation', 'compare', 'service_map', 'live_tail', 'error_groups'].includes(candidate) ? candidate : 'runs'
 }
 function Badge({ status }: { status: string }) { return <span className={`status-badge status-${status}`}><span className="status-dot" />{statusLabels[status] || status}</span> }
 function Empty({ icon, title, children, action }: { icon: ReactNode; title: string; children: ReactNode; action?: ReactNode }) { return <div className="empty-state"><div className="empty-icon">{icon}</div><h3>{title}</h3><p>{children}</p>{action}</div> }
@@ -141,6 +142,7 @@ export default function App() {
     const url = new URL(window.location.href)
     url.searchParams.set('view', next)
     url.searchParams.delete('trace_id')
+    url.searchParams.delete('span_id')
     url.searchParams.delete('investigation')
     window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`)
     setView(next)
@@ -155,8 +157,8 @@ export default function App() {
   const demoOnly = health?.capabilities.demo_only === true
   const selectedProject = projects.find(item => item.id === run?.project_id)
   const visibleRuns = runs.filter(item => (filter === 'all' || (filter === 'active' ? !terminal.has(item.status) : item.status === filter)) && (!search || `${item.title} ${item.id} ${projects.find(project => project.id === item.project_id)?.name || ''}`.toLowerCase().includes(search.toLowerCase())))
-  const title = { runs: '调查工作台', projects: '项目注册表', memories: '知识记忆', evaluation: '评测中心', compare: '运行对比', service_map: 'Service Map', live_tail: '实时 Trace' }[view]
-  const subtitle = { runs: '从线索到验证，每一步都有证据。', projects: '连接代码仓库，定义可信的执行边界。', memories: '只沉淀通过回归验证的工程经验。', evaluation: '用可复现的结果，衡量调查与修复质量。', compare: '将两次真实调查并排，审阅证据、用量与结果差异。', service_map: '从已导入的 OTLP spans 查看观测到的服务关系与 trace。', live_tail: '跟随新到达的 trace，筛选异常并直接打开时间线。' }[view]
+  const title = { runs: '调查工作台', projects: '项目注册表', memories: '知识记忆', evaluation: '评测中心', compare: '运行对比', service_map: 'Service Map', live_tail: '实时 Trace', error_groups: '错误聚合' }[view]
+  const subtitle = { runs: '从线索到验证，每一步都有证据。', projects: '连接代码仓库，定义可信的执行边界。', memories: '只沉淀通过回归验证的工程经验。', evaluation: '用可复现的结果，衡量调查与修复质量。', compare: '将两次真实调查并排，审阅证据、用量与结果差异。', service_map: '从已导入的 OTLP spans 查看观测到的服务关系与 trace。', live_tail: '跟随新到达的 trace，筛选异常并直接打开时间线。', error_groups: '按异常类型查看失败频次、受影响服务和对应错误链路。' }[view]
 
   return <div className="app-shell">
     {mobileNav && <div className="nav-backdrop" onClick={() => setMobileNav(false)}/>}
@@ -172,6 +174,7 @@ export default function App() {
         <button className={view === 'compare' ? 'active' : ''} onClick={() => navigate('compare')}><GitCompareArrows size={18}/><span>运行对比</span></button>
         <button className={view === 'service_map' ? 'active' : ''} onClick={() => navigate('service_map')}><Share2 size={18}/><span>Service Map</span></button>
         <button className={view === 'live_tail' ? 'active' : ''} onClick={() => navigate('live_tail')}><Radio size={18}/><span>实时 Trace</span></button>
+        <button className={view === 'error_groups' ? 'active' : ''} onClick={() => navigate('error_groups')}><Bug size={18}/><span>错误聚合</span></button>
       </nav>
       <div className="sidebar-bottom"><div className="trust-card"><ShieldCheck size={19}/><strong>证据优先 · 源码只读</strong><p>每次修改都需审批，<br/>验证在独立快照中执行。</p><span><span className="live-dot"/>隔离执行边界</span></div><button className="settings-button" onClick={() => setModal('settings')}><Settings2 size={17}/><span>连接设置</span><span className={`connection-dot ${health && !connectionError ? 'connected' : ''}`}/></button><div className="sidebar-footer"><span>TRACEFORGE</span><span>{health ? `v${health.version}` : 'LOCAL FIRST'}</span></div></div>
     </aside>
@@ -179,7 +182,7 @@ export default function App() {
       <header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" aria-label="打开导航" onClick={() => setMobileNav(true)}><Menu size={19}/></button><span>工作空间</span><ChevronRight size={13}/><strong>{title}</strong></div><div className="topbar-right"><span className="local-badge"><LockKeyhole size={11}/>LOCAL</span><span className={`connection-status ${health && !connectionError ? 'online' : 'offline'}`}><span/>{health && !connectionError ? '服务已连接' : loading ? '连接中' : '连接异常'}</span><button className="avatar" title="连接设置" onClick={() => setModal('settings')}>TF</button></div></header>
       <div className="main-content">
         {demoOnly && <div className="replay-note"><LockKeyhole size={13}/>演示模式 · 仅开放内置合成案例</div>}
-        <div className="page-heading"><div><div className="eyebrow">OBSERVE. REASON. VERIFY.</div><h1>{title}<span className="heading-dot">.</span></h1><p>{subtitle}</p></div><div className="page-actions">{view === 'runs' && <button className="button secondary" onClick={() => void startDemo()} disabled={!!busy}><Play size={15}/>{busy === 'demo' ? '创建回放中…' : '离线演示'}</button>}{!demoOnly && view !== 'service_map' && view !== 'live_tail' && <button className="button primary" onClick={() => setModal(view === 'projects' ? 'project' : 'run')}><Plus size={17}/>{view === 'projects' ? '注册项目' : '新建调查'}</button>}</div></div>
+        <div className="page-heading"><div><div className="eyebrow">OBSERVE. REASON. VERIFY.</div><h1>{title}<span className="heading-dot">.</span></h1><p>{subtitle}</p></div><div className="page-actions">{view === 'runs' && <button className="button secondary" onClick={() => void startDemo()} disabled={!!busy}><Play size={15}/>{busy === 'demo' ? '创建回放中…' : '离线演示'}</button>}{!demoOnly && !['service_map', 'live_tail', 'error_groups'].includes(view) && <button className="button primary" onClick={() => setModal(view === 'projects' ? 'project' : 'run')}><Plus size={17}/>{view === 'projects' ? '注册项目' : '新建调查'}</button>}</div></div>
         {(error || connectionError) && <div className="error-banner" role="alert"><XCircle size={18}/><span>{error || connectionError}</span><button onClick={() => { setRefreshTick(value => value + 1); setModal('settings') }}>连接设置</button><button className="icon-button" aria-label="关闭错误信息" onClick={() => { setError(''); setConnectionError('') }}><X size={16}/></button></div>}
         {view === 'runs' && <><div className="metrics-grid">
           <Metric title="调查总数" value={metrics?.total_runs} icon={<Activity size={18}/>} foot="所有持久化调查"/>
@@ -209,6 +212,7 @@ export default function App() {
         {view === 'compare' && <><div className="compare-toolbar"><span>所有比较数据均来自保存的调查记录</span><button className="button secondary small" onClick={() => setRefreshTick(value => value + 1)}><Activity size={13}/>刷新对比</button></div><ComparisonPanel runs={runs} projects={projects} refreshTick={refreshTick} onOpen={openRun}/></>}
         {view === 'service_map' && <InvestigationWorkbench refreshKey={refreshTick}/>}
         {view === 'live_tail' && <LiveTail/>}
+        {view === 'error_groups' && <ErrorGroups/>}
         {view === 'evaluation' && <section className="content-panel">
           <div className="evaluation-switch" role="group" aria-label="评测类型">
             <button className={evaluationType === 'harness' ? 'active' : ''} aria-pressed={evaluationType === 'harness'} onClick={() => setEvaluationType('harness')}><ShieldCheck size={14}/>执行链路评测</button>
