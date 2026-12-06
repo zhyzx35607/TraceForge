@@ -82,7 +82,7 @@ Compose 将服务绑定到 loopback。演示仅开放内置 Checkout 样例，�
 examples/error-groups/repeated-errors.json
 ```
 
-在工作台打开“实时 Trace”，选择该文件并导入。源码运行时先在 `web/` 执行 `npm ci && npm run build`，后端会提供构建好的页面。也可以运行 `python scripts/smoke_error_groups.py`，由脚本启动服务，检查页面资源，再通过同一导入 API 载入示例并核对分组、时间与服务筛选和错误 span 定位。
+在工作台打开“实时 Trace”，选择该文件并导入。源码运行时先在 `web/` 执行 `npm ci && npm run build`，后端会提供构建好的页面。也可以运行 `python scripts/smoke_error_groups.py`，由脚本通过测试客户端创建临时应用、检查页面资源，再调用导入接口载入示例并核对分组、时间与服务筛选和错误 span 定位。
 
 ## 快速启动（Windows）
 
