@@ -73,9 +73,22 @@ def main() -> int:
             target = next(span for span in trace["spans"] if span["span_id"] == representative["span_id"])
             assert target["error"] is True and target["error_message"] == "payment provider timed out"
 
-            unclassified = client.get("/api/error-groups/unclassified").json()
-            assert unclassified["traces"][0]["trace_id"] == "d" * 32
-            print("错误聚合冒烟验证通过：页面已加载，导入 6 个 span，TimeoutError 请求数 2，筛选有效且可定位真实错误 span。")
+            unclassified_response = client.get("/api/error-groups/unclassified")
+            unclassified = unclassified_response.json()
+            assert unclassified_response.status_code == 200
+            unclassified_trace = unclassified["traces"][0]
+            assert unclassified_trace["trace_id"] == "d" * 32
+            assert unclassified_trace["exception_type"] is None
+            assert unclassified_trace["message"] is None
+            unclassified_detail = client.get(f"/api/traces/{unclassified_trace['trace_id']}").json()
+            unclassified_span = next(
+                span for span in unclassified_detail["spans"]
+                if span["span_id"] == unclassified_trace["span_id"]
+            )
+            assert unclassified_span["error"] is True
+            assert unclassified_span["exception_type"] is None
+            assert unclassified_span["error_message"] is None
+            print("错误聚合冒烟验证通过：页面已加载并导入 6 个 span；TimeoutError 两个请求可筛选、无异常内容失败请求可查看、具体错误 span 可定位。")
     return 0
 
 

@@ -7,6 +7,15 @@ import './live-tail.css'
 type TraceDetail = { trace_id: string; spans: ServiceTraceSpan[] }
 type StatusFilter = '' | 'error' | 'ok'
 
+const spanKindLabels: Record<string, string> = {
+  UNSPECIFIED: '未指定',
+  INTERNAL: '内部',
+  SERVER: '服务端',
+  CLIENT: '客户端',
+  PRODUCER: '生产者',
+  CONSUMER: '消费者',
+}
+
 const traceUrl = (traceId: string) => `/?view=service_map&trace_id=${encodeURIComponent(traceId)}`
 const investigationUrl = (trace: LiveTrace) => trace.investigation_url || (trace.investigation_id
   ? `/?view=service_map&investigation=${encodeURIComponent(trace.investigation_id)}`
@@ -139,15 +148,15 @@ export default function LiveTail() {
     {error && <div className="live-tail-error" role="alert">{error}</div>}
     <div className="live-tail-layout">
       <section className="live-tail-feed" aria-label="新到达 Trace">
-        <header><div><h2>到达 Feed</h2><span>{traces.length} 条 · cursor {cursor ? cursor.slice(0, 12) : '等待首批数据'}</span></div><span className="live-tail-follow-label">{follow ? <><Radio size={12}/> LIVE</> : 'PAUSED'}</span></header>
+        <header><div><h2>到达记录</h2><span>{traces.length} 条 · 游标 {cursor ? cursor.slice(0, 12) : '等待首批数据'}</span></div><span className="live-tail-follow-label">{follow ? <><Radio size={12}/>跟随中</> : '已暂停'}</span></header>
         {loading && traces.length === 0 ? <div className="live-tail-empty"><LoaderCircle className="spin" size={17}/>正在读取 Trace…</div>
           : orderedTraces.length ? <div className="live-tail-list">{orderedTraces.map(trace => {
             const isError = hasError(trace)
             const detailHref = trace.detail_url || traceUrl(trace.trace_id)
             return <article className={`live-tail-item ${selectedId === trace.trace_id ? 'selected' : ''}`} key={trace.trace_id}>
                 <button className="live-tail-item-main" onClick={() => { setSelectedSummary(trace); setSelectedId(trace.trace_id) }} aria-pressed={selectedId === trace.trace_id}>
-                <span className={`live-tail-error-badge ${isError ? 'error' : 'ok'}`}>{isError ? 'ERROR' : 'OK'}</span>
-                <span className="live-tail-operation"><strong>{trace.operation || '未命名操作'}</strong>{trace.is_new && <i>NEW</i>}<small>{trace.services.join(' · ') || '未知服务'}</small></span>
+                <span className={`live-tail-error-badge ${isError ? 'error' : 'ok'}`}>{isError ? '错误' : '正常'}</span>
+                <span className="live-tail-operation"><strong>{trace.operation || '未命名操作'}</strong>{trace.is_new && <i>新</i>}<small>{trace.services.join(' · ') || '未知服务'}</small></span>
                 <span className="live-tail-latency">{formatLatency(latency(trace))}</span>
                 <code>{trace.trace_id}</code>
                 <time>{formatTime(trace.arrived_at || trace.started_at)}</time>
@@ -160,7 +169,7 @@ export default function LiveTail() {
       <section className="live-tail-detail" aria-label="选中 Trace 详情">
         {!selectedId ? <div className="live-tail-detail-empty"><Clock3 size={20}/><strong>选择一条 Trace</strong><span>查看 spans 时间线，或直接打开完整详情与调查工作区。</span></div>
           : <>
-            <header><div><span className="eyebrow">TRACE DETAIL</span><h2>{selectedId}</h2></div>{selectedTrace && <span className={`live-tail-error-badge ${hasError(selectedTrace) ? 'error' : 'ok'}`}>{hasError(selectedTrace) ? 'ERROR' : 'OK'}</span>}</header>
+            <header><div><span className="eyebrow">Trace 详情</span><h2>{selectedId}</h2></div>{selectedTrace && <span className={`live-tail-error-badge ${hasError(selectedTrace) ? 'error' : 'ok'}`}>{hasError(selectedTrace) ? '错误' : '正常'}</span>}</header>
             {detailError ? <div className="live-tail-error" role="alert">{detailError}</div> : !detail ? <div className="live-tail-empty"><LoaderCircle className="spin" size={16}/>正在读取时间线…</div> : <>
               <div className="live-tail-detail-meta"><span>{selectedTrace?.operation || 'Trace 时间线'}</span><span>{selectedTrace?.services.join(' · ')}</span><span>{formatLatency(selectedTrace ? latency(selectedTrace) : null)}</span></div>
               <div className="live-tail-timeline">{detail.spans.map(span => <article id={`live-tail-span-${span.span_id}`} key={span.span_id} className={`${span.error ? 'has-error' : ''} ${span.span_id === selectedSpanId ? 'is-error-focus' : ''}`}><span className="live-tail-timeline-node"/><div><strong>{span.service} · {span.name || span.span_id}</strong>{span.span_id === selectedSpanId && <i className="live-tail-span-focus-label">目标 span</i>}<small>{span.kind_name} · {span.error ? 'ERROR' : 'OK'} · {((span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000).toFixed(2)} ms</small>{span.error_message && <p>{span.error_message}</p>}</div><time>{formatTime(new Date(span.start_time_unix_nano / 1_000_000).toISOString())}</time></article>)}</div>
