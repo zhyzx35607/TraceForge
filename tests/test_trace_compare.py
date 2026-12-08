@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from traceforge.trace_compare import compare_traces
+from traceforge.trace_compare import compare_imported_traces, compare_traces
 
 ROOT = Path(__file__).parents[1]
 
@@ -84,3 +84,31 @@ def test_critical_path_uses_exclusive_time_for_nested_spans(tmp_path):
     critical_names = [baseline_by_key[key] for key in report["critical_path"]["baseline"]]
 
     assert critical_names == ["request", "branch-b"]
+
+
+def test_imported_trace_comparison_pairs_spans_and_reports_attributes_and_errors():
+    baseline = [{
+        "trace_id": "before", "span_id": "b1", "parent_span_id": None,
+        "name": "GET /items", "service": "api", "start_time_unix_nano": 1_000_000_000,
+        "end_time_unix_nano": 1_100_000_000, "attributes": {"region": "west", "retry": 0},
+        "status_code": 1, "error": False,
+    }]
+    current = [{
+        "trace_id": "after", "span_id": "c1", "parent_span_id": None,
+        "name": "GET /items", "service": "api", "start_time_unix_nano": 2_000_000_000,
+        "end_time_unix_nano": 2_250_000_000, "attributes": {"region": "east", "retry": 1},
+        "status_code": 2, "error": True,
+    }]
+
+    report = compare_imported_traces(baseline, current)
+
+    assert report["baseline"]["duration_ms"] == 100
+    assert report["current"]["critical_path_ms"] == 250
+    delta = report["span_deltas"][0]
+    assert (delta["delta_ms"], delta["error_changed"]) == (150, True)
+    assert delta["attribute_deltas"] == [
+        {"key": "region", "baseline": "west", "current": "east"},
+        {"key": "retry", "baseline": 0, "current": 1},
+    ]
+    assert delta["baseline"]["span_id"] == "b1"
+    assert delta["current"]["span_id"] == "c1"

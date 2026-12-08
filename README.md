@@ -51,6 +51,12 @@ traceforge compare baseline.jsonl current.jsonl --percentiles 50,90,99 --html re
 
 每行 JSONL 表示一个 span，包含 trace ID、span ID、名称、服务、开始和结束时间戳，以及可选的父 span ID。时间戳字段支持 `start`/`end`、`start_time`/`end_time`、`start_us`/`end_us` 或 OTLP 纳秒值；程序会将支持的单位统一转换为毫秒，未注明单位的时间戳可使用 `timestamp_unit` 声明单位。两次运行按服务和操作路径配对 span，因此 trace ID 和 span ID 可以不同。库接口为 `traceforge.trace_compare.compare_traces(baseline, current, percentiles=(50, 95, 99))`。
 
+## 已导入 Trace 并排比较
+
+工作台可以直接比较已导入的两条 trace。先在“实时 Trace”选择 OTLP JSON 文件并导入，再打开“链路对比”，分别选择基线 trace 和当前 trace。页面汇总两条链路的总耗时、关键路径和服务耗时，并按服务与操作配对 span，列出耗时变化、错误状态和相同 span 的属性差异。可选择服务、设置耗时变化阈值，并按“全部”“包含错误”或“错误状态变化”筛选差异行；点击任一差异即可打开对应 trace 的实时 Trace 时间线并定位到 span。
+
+可以导入 `examples/error-groups/repeated-errors.json`，然后选择其中的 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 和 `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 进行核对。两条 trace 的 `POST /checkout` span 分别耗时 120 ms 和 100 ms，并记录了不同的 HTTP 状态码；第一条 trace 还包含支付授权 span，便于查看未配对的操作。
+
 ## Docker 演示
 
 ```sh

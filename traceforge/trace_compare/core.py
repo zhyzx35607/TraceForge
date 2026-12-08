@@ -206,6 +206,11 @@ def _assign_match_keys(trace: dict[str, Any]) -> None:
 
 
 def _critical_path(trace: dict[str, Any]) -> list[str]:
+    result, by_id = _critical_path_analysis(trace)
+    return [by_id[span_id]["match_key"] for span_id in result["critical_path"]]
+
+
+def _critical_path_analysis(trace: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     spans = trace["spans"]
     by_id = {span["span_id"]: span for span in spans}
     origin = min(span["start_ms"] for span in spans)
@@ -224,7 +229,212 @@ def _critical_path(trace: dict[str, Any]) -> list[str]:
             trace_id=trace["trace_id"],
         ))
     result = analyze_critical_path(typed_spans)
-    return [by_id[span_id]["match_key"] for span_id in result["critical_path"]]
+    return result, by_id
+
+
+def _import_attributes(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, list):
+        return {
+            item["key"]: item.get("value")
+            for item in value
+            if isinstance(item, dict) and isinstance(item.get("key"), str)
+        }
+    return {}
+
+
+def _imported_span_payload(span: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "trace_id": span["trace_id"],
+        "span_id": span["span_id"],
+        "name": span["name"],
+        "service": span["service"],
+        "start_time_unix_nano": span["start_time_unix_nano"],
+        "end_time_unix_nano": span["end_time_unix_nano"],
+        "duration_ms": span["duration_ms"],
+        "parent_span_id": span["parent_span_id"],
+        "attributes": span["attributes"],
+        "status_code": span["status_code"],
+        "error": span["error"],
+    }
+
+
+def _imported_trace(records: list[dict[str, Any]], label: str) -> dict[str, Any]:
+    if not records:
+        raise TraceCompareError(f"{label} trace contains no spans")
+
+    trace_ids: set[str] = set()
+    seen_ids: set[str] = set()
+    parsed: list[dict[str, Any]] = []
+    for index, row in enumerate(records, 1):
+        if not isinstance(row, dict):
+            raise TraceCompareError(f"{label} span {index} must be an object")
+        trace_id = row.get("trace_id")
+        span_id = row.get("span_id")
+        name = row.get("name")
+        service = row.get("service")
+        if not all(isinstance(value, str) and value.strip() for value in (trace_id, span_id, name, service)):
+            raise TraceCompareError(f"{label} span {index} is missing its trace, span, name, or service identifier")
+        parent_span_id = row.get("parent_span_id")
+        if not isinstance(parent_span_id, str) or not parent_span_id.strip():
+            parent_span_id = None
+        if span_id in seen_ids:
+            raise TraceCompareError(f"{label} trace contains duplicate span_id {span_id!r}")
+        seen_ids.add(span_id)
+        trace_ids.add(trace_id)
+
+        start = _finite_number(row.get("start_time_unix_nano"), "start_time_unix_nano", index)
+        end = _finite_number(row.get("end_time_unix_nano"), "end_time_unix_nano", index)
+        if end < start:
+            raise TraceCompareError(f"{label} span {index}: end timestamp precedes start timestamp")
+        duration_ms = float(end - start) / 1_000_000
+        if not math.isfinite(duration_ms):
+            raise TraceCompareError(f"{label} span {index}: duration is too large")
+        try:
+            status_code = int(row.get("status_code", 0))
+        except (TypeError, ValueError, OverflowError):
+            status_code = 0
+        attributes = _import_attributes(row.get("attributes"))
+        parsed.append({
+            "trace_id": trace_id,
+            "span_id": span_id,
+            "parent_span_id": parent_span_id,
+            "name": name,
+            "service": service,
+            "start_time_unix_nano": start,
+            "end_time_unix_nano": end,
+            "duration_ms": duration_ms,
+            "start_ms": 0.0,
+            "end_ms": duration_ms,
+            "attributes": attributes,
+            "status_code": status_code,
+            "error": bool(row.get("error", False)) or status_code == 2,
+        })
+
+    if len(trace_ids) != 1:
+        raise TraceCompareError(f"{label} input must contain exactly one trace_id")
+    origin = min(span["start_time_unix_nano"] for span in parsed)
+    for span in parsed:
+        span["start_ms"] = float(span["start_time_unix_nano"] - origin) / 1_000_000
+        span["end_ms"] = span["start_ms"] + span["duration_ms"]
+
+    trace = {"label": label, "path": label, "trace_id": next(iter(trace_ids)), "spans": parsed}
+    _assign_match_keys(trace)
+    return trace
+
+
+def _attribute_deltas(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[dict[str, Any]]:
+    baseline = before["attributes"] if before else {}
+    current = after["attributes"] if after else {}
+    return [
+        {"key": key, "baseline": baseline.get(key), "current": current.get(key)}
+        for key in sorted(baseline.keys() | current.keys())
+        if key not in baseline or key not in current or baseline[key] != current[key]
+    ]
+
+
+def _imported_span_deltas(
+    baseline: dict[str, Any], current: dict[str, Any], critical_keys: set[str],
+) -> list[dict[str, Any]]:
+    before = {span["match_key"]: span for span in baseline["spans"]}
+    after = {span["match_key"]: span for span in current["spans"]}
+    result = []
+    for match_key in before.keys() | after.keys():
+        base_span, current_span = before.get(match_key), after.get(match_key)
+        base_duration = base_span["duration_ms"] if base_span else None
+        current_duration = current_span["duration_ms"] if current_span else None
+        delta = (round(current_duration - base_duration, 6)
+                 if base_duration is not None and current_duration is not None else None)
+        chosen = current_span or base_span
+        baseline_attributes = base_span["attributes"] if base_span else {}
+        current_attributes = current_span["attributes"] if current_span else {}
+        result.append({
+            "match_key": match_key,
+            "name": chosen["name"],
+            "service": chosen["service"],
+            "baseline": _imported_span_payload(base_span) if base_span else None,
+            "current": _imported_span_payload(current_span) if current_span else None,
+            "baseline_attributes": baseline_attributes,
+            "current_attributes": current_attributes,
+            "attribute_deltas": _attribute_deltas(base_span, current_span),
+            "delta_ms": delta,
+            "delta_pct": _percent_change(base_duration, current_duration),
+            "error_changed": bool(base_span and base_span["error"]) != bool(current_span and current_span["error"]),
+            "regressed": delta is not None and delta > 0,
+            "on_critical_path": match_key in critical_keys,
+        })
+    return sorted(result, key=lambda item: (
+        -item["delta_ms"] if item["delta_ms"] is not None else float("inf"), item["match_key"]
+    ))
+
+
+def _imported_services(trace: dict[str, Any]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for span in trace["spans"]:
+        grouped[span["service"]].append(span)
+    return [
+        {
+            "service": service,
+            "duration_ms": round(sum(span["duration_ms"] for span in spans), 6),
+            "span_count": len(spans),
+            "error_count": sum(span["error"] for span in spans),
+        }
+        for service, spans in sorted(grouped.items())
+    ]
+
+
+def _imported_service_deltas(baseline: dict[str, Any], current: dict[str, Any]) -> list[dict[str, Any]]:
+    before = {row["service"]: row for row in _imported_services(baseline)}
+    after = {row["service"]: row for row in _imported_services(current)}
+    result = []
+    for service in sorted(before.keys() | after.keys()):
+        base, after_row = before.get(service), after.get(service)
+        baseline_ms = base["duration_ms"] if base else 0.0
+        current_ms = after_row["duration_ms"] if after_row else 0.0
+        result.append({
+            "service": service,
+            "baseline_ms": baseline_ms,
+            "current_ms": current_ms,
+            "delta_ms": round(current_ms - baseline_ms, 6),
+            "delta_pct": _percent_change(baseline_ms, current_ms),
+            "baseline_errors": base["error_count"] if base else 0,
+            "current_errors": after_row["error_count"] if after_row else 0,
+        })
+    return sorted(result, key=lambda row: (-row["delta_ms"], row["service"]))
+
+
+def _imported_summary(
+    trace: dict[str, Any], analysis_result: tuple[dict[str, Any], dict[str, dict[str, Any]]],
+) -> dict[str, Any]:
+    analysis, by_id = analysis_result
+    path_spans = [_imported_span_payload(by_id[span_id]) for span_id in analysis["critical_path"]]
+    start = min(span["start_time_unix_nano"] for span in trace["spans"])
+    end = max(span["end_time_unix_nano"] for span in trace["spans"])
+    return {
+        "trace_id": trace["trace_id"],
+        "duration_ms": round(float(end - start) / 1_000_000, 6),
+        "critical_path_ms": round(float(analysis["critical_path_duration"]), 6),
+        "critical_path": path_spans,
+        "services": _imported_services(trace),
+    }
+
+
+def compare_imported_traces(baseline_spans: list[dict[str, Any]], current_spans: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compare two imported OTLP traces, retaining data needed for timeline navigation."""
+    baseline = _imported_trace(baseline_spans, "baseline")
+    current = _imported_trace(current_spans, "current")
+    baseline_analysis = _critical_path_analysis(baseline)
+    current_analysis = _critical_path_analysis(current)
+    critical_keys = set()
+    for analysis, by_id in (baseline_analysis, current_analysis):
+        critical_keys.update(by_id[span_id]["match_key"] for span_id in analysis["critical_path"])
+    return {
+        "baseline": _imported_summary(baseline, baseline_analysis),
+        "current": _imported_summary(current, current_analysis),
+        "service_deltas": _imported_service_deltas(baseline, current),
+        "span_deltas": _imported_span_deltas(baseline, current, critical_keys),
+    }
 
 
 def _percentile(values: list[float], percentile: float) -> float | None:

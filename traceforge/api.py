@@ -67,6 +67,16 @@ class InvestigationUpdate(InvestigationMetadata):
     span_ids: list[SpanReference] = Field(default_factory=list, max_length=500)
 
 
+class TraceComparisonRequest(BaseModel):
+    baseline_trace_id: str = Field(pattern=r"^[0-9a-fA-F]{32}$")
+    current_trace_id: str = Field(pattern=r"^[0-9a-fA-F]{32}$")
+
+    @field_validator("baseline_trace_id", "current_trace_id")
+    @classmethod
+    def normalize_trace_id(cls, value: str) -> str:
+        return value.lower()
+
+
 def capture_exception_type(span: dict) -> str | None:
     attributes = span.get("attributes", {})
     if isinstance(attributes, list):
@@ -322,10 +332,31 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             raise HTTPException(422, {"detail": "没有可导入的有效 span", "summary": result.summary,
                                       "diagnostics": result.diagnostics[:50]})
         spans = [{**normalize_span(span), **capture_http_fields(span),
+                  "attributes": span.get("attributes", {}),
+                  "resource_attributes": span.get("resource_attributes", {}),
+                  "scope": span.get("scope", {}),
+                  "status": span.get("status", {}),
                   "exception_type": capture_exception_type(span)} for span in result.spans]
         imported = store.import_trace_spans(spans, result.summary)
         return {**imported, "summary": result.summary, "diagnostics": result.diagnostics[:50],
                 "diagnostics_truncated": len(result.diagnostics) > 50}
+
+    @app.post("/api/traces/compare")
+    def compare_imported_trace_pair(payload: TraceComparisonRequest):
+        from .trace_compare import TraceCompareError, compare_imported_traces
+
+        baseline_id = payload.baseline_trace_id
+        current_id = payload.current_trace_id
+        if baseline_id == current_id:
+            raise HTTPException(422, "请选择两条不同的 Trace")
+        baseline = store.trace_details(baseline_id)
+        current = store.trace_details(current_id)
+        if not baseline or not current:
+            raise HTTPException(404, "比较所需的 Trace 不存在")
+        try:
+            return compare_imported_traces(baseline, current)
+        except TraceCompareError as exc:
+            raise HTTPException(422, f"Trace 数据无法比较：{exc}") from exc
 
     @app.get("/api/traces/search")
     def search_traces(search: str = "", after: float | None = None, before: float | None = None,
