@@ -55,7 +55,7 @@ def main() -> int:
     fixture = json.loads(fixture_bytes)
     port = choose_port()
     base_url = f"http://127.0.0.1:{port}"
-    with tempfile.TemporaryDirectory(prefix="traceforge-route-latency-") as raw_data_dir:
+    with tempfile.TemporaryDirectory(prefix=".traceforge-route-latency-", dir=ROOT) as raw_data_dir:
         env = os.environ.copy()
         for name in ("TRACEFORGE_API_KEY", "TRACEFORGE_API_TOKEN", "TRACEFORGE_BASE_URL", "TRACEFORGE_MODEL"):
             env.pop(name, None)
@@ -120,6 +120,8 @@ def main() -> int:
             entry = next(span for span in trace["spans"] if span["span_id"] == SLOWEST_SPAN_ID)
             assert trace_status == 200 and entry["service"] == "checkout" and entry["kind"] == 2, entry
             assert entry["http_route"] == orders["route"], entry
+            error_groups_status, error_groups = get_json(base_url, "/api/error-groups?service=checkout")
+            assert error_groups_status == 200 and error_groups["total_failures"] == 2, error_groups
             timeline_url = (
                 f"/?view=live_tail&trace_id={SLOWEST_TRACE_ID}&span_id={SLOWEST_SPAN_ID}"
                 f"#live-tail-span-{SLOWEST_SPAN_ID}"
@@ -131,7 +133,9 @@ def main() -> int:
                 "fixture_sha256": hashlib.sha256(fixture_bytes).hexdigest(),
                 "service": {"health_status": health_status, "page_status": page_status,
                             "bundle_status": bundle_status, "import_status": import_status,
-                            "accepted_spans": imported["accepted"]},
+                            "accepted_spans": imported["accepted"],
+                            "error_groups_status": error_groups_status,
+                            "error_group_failures": error_groups["total_failures"]},
                 "time_window": {"start": START, "end": WINDOW_END, "sort": filters["sort"],
                                 "service": filters["service"], "top_route": orders["route"],
                                 "request_count": orders["request_count"], "error_count": orders["error_count"],
