@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ReproCaseEditor from './ReproCaseEditor'
 import { api } from './api'
@@ -17,6 +17,7 @@ const requestCase = {
 
 describe('trace repro cases', () => {
   beforeEach(() => { vi.clearAllMocks() })
+  afterEach(() => { cleanup() })
 
   it('creates an editable case and switches among runnable outputs', async () => {
     const user = userEvent.setup()
@@ -30,17 +31,86 @@ describe('trace repro cases', () => {
     expect(screen.getByRole('link', { name: /打开源 trace/ }).getAttribute('href')).toContain(`trace_id=${requestCase.trace_id}`)
 
     const output = screen.getByRole('textbox', { name: '生成的复现请求' }) as HTMLTextAreaElement
+    const hideAuthorization = screen.getByRole('checkbox', { name: '隐藏请求头 1' }) as HTMLInputElement
+    expect(hideAuthorization.checked).toBe(true)
+    expect(screen.getByText('隐藏（命令中排除）')).toBeTruthy()
     expect(output.value).toContain('--url-query')
-    expect(output.value).toContain('"${API_TOKEN}"')
+    expect(output.value).not.toContain('Authorization:')
     expect(output.value).toContain('attempt=1')
     expect(output.value).toContain('attempt=2')
+
+    await user.click(hideAuthorization)
+    expect(output.value).toContain('authorization:')
+    expect(output.value).toContain('${API_TOKEN}')
 
     await user.click(screen.getByRole('button', { name: 'Python' }))
     expect(output.value).toContain('expected_status = 503')
     expect(output.value).toContain('os.environ["API_TOKEN"]')
 
+    const authorizationValue = screen.getByRole('textbox', { name: '请求头 值 1' })
+    fireEvent.change(authorizationValue, { target: { value: 'Bearer private-secret-42' } })
+    expect(output.value).toContain('os.environ["AUTHORIZATION"]')
+    expect(output.value).not.toContain('private-secret-42')
+
     await user.click(screen.getByRole('button', { name: 'JSON' }))
     expect(JSON.parse(output.value).query).toHaveLength(2)
     expect(JSON.parse(output.value).response_headers['content-type']).toBe('application/json')
+    expect(JSON.parse(output.value).headers.authorization).toBe('${AUTHORIZATION}')
+    expect(output.value).not.toContain('private-secret-42')
+    await user.click(hideAuthorization)
+    expect(JSON.parse(output.value).headers).not.toHaveProperty('authorization')
+  }, 20000)
+
+  it('keeps renamed sensitive headers hidden by default and safely editable', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api).mockResolvedValue(requestCase)
+    render(<ReproCaseEditor traceId={requestCase.trace_id} spanId={requestCase.span_id}/>)
+
+    await user.click(screen.getByRole('button', { name: '创建复现用例' }))
+    const headerName = screen.getByRole('textbox', { name: '请求头 名称 1' })
+    const headerValue = screen.getByRole('textbox', { name: '请求头 值 1' })
+    fireEvent.change(headerValue, { target: { value: 'Bearer private-secret-42' } })
+    fireEvent.change(headerName, { target: { value: 'X-Request-Metadata' } })
+
+    const hideHeader = screen.getByRole('checkbox', { name: '隐藏请求头 1' }) as HTMLInputElement
+    const output = screen.getByRole('textbox', { name: '生成的复现请求' }) as HTMLTextAreaElement
+    expect(hideHeader.checked).toBe(true)
+    expect(output.value).not.toContain('private-secret-42')
+
+    await user.click(hideHeader)
+    expect(output.value).toContain('X-Request-Metadata: ')
+    expect(output.value).toContain('"${X_REQUEST_METADATA}"')
+    expect(output.value).not.toContain('private-secret-42')
+    await user.click(hideHeader)
+    expect(output.value).not.toContain('X-Request-Metadata:')
+  }, 20000)
+
+  it('preserves safe Basic placeholders and hides private-key headers by default', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api).mockResolvedValue({
+      ...requestCase,
+      headers: {
+        authorization: 'Basic ${API_CREDENTIALS}',
+        'X-Private-Key': '${X_PRIVATE_KEY}',
+        'X-Session': 'opaque-session-credential-91',
+      },
+    })
+    render(<ReproCaseEditor traceId={requestCase.trace_id} spanId={requestCase.span_id}/>)
+
+    await user.click(screen.getByRole('button', { name: '创建复现用例' }))
+    const output = screen.getByRole('textbox', { name: '生成的复现请求' }) as HTMLTextAreaElement
+    const basicHeader = screen.getByRole('checkbox', { name: '隐藏请求头 1' }) as HTMLInputElement
+    const privateKeyHeader = screen.getByRole('checkbox', { name: '隐藏请求头 2' }) as HTMLInputElement
+    const sessionHeader = screen.getByRole('checkbox', { name: '隐藏请求头 3' }) as HTMLInputElement
+    expect(basicHeader.checked).toBe(true)
+    expect(privateKeyHeader.checked).toBe(true)
+    expect(sessionHeader.checked).toBe(true)
+    expect(output.value).not.toContain('opaque-session-credential-91')
+    await user.click(basicHeader)
+    expect(output.value).toContain("'authorization: Basic '\"${API_CREDENTIALS}\"")
+    expect(output.value).not.toContain('X-Private-Key:')
+    await user.click(sessionHeader)
+    expect(output.value).toContain("X-Session: '\"${X_SESSION}\"")
+    expect(output.value).not.toContain('opaque-session-credential-91')
   }, 20000)
 })

@@ -68,6 +68,18 @@ python -m traceforge serve
 
 错误聚合和接口排行共用已导入的链路数据。接口排行仅使用 `http.route` 路由模板，不会从请求路径猜测模板。P50、P95 使用最近秩法。
 
+在链路时间线中打开带有 HTTP 请求信息的 span，可在请求详情查看并复制对应的 `curl` 重放命令。命令使用链路中的请求方法、地址、可用请求体和可安全展示的请求头；识别出的敏感请求头默认从命令中排除。可以编辑敏感头的值，取消隐藏后仍只会将值写为环境变量占位符，不会复制原始凭据。请在本地自行设置令牌、Cookie 等环境变量，并确认请求体不含不应发送的数据。命令只用于本地复现，不会在 TraceForge 中自动执行。
+
+本地示例可验证完整流程。服务启动后导入示例链路：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/repro-case-demo.json
+```
+
+在“服务地图”打开 trace `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`，选择 span `aaaaaaaaaaaaaaaa` 并在请求详情创建复现用例。生成的 cURL 会访问本地 `/api/health?source=trace_fixture`；复制后在终端执行即可验证本地重放。
+
 选择“链路对比”可比较已导入的两条链路。`examples/error-groups/repeated-errors.json` 中包含 ID 为 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 和 `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 的两条示例链路。差值按当前减基线计算；服务耗时是其所有 span 耗时之和，嵌套 span 可能重叠。
 
 若已有 Chrome Trace Event JSON，可生成可独立打开的 HTML 时间线：

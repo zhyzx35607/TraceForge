@@ -20,13 +20,13 @@ type ReproCase = {
 }
 
 type ReproCaseEditorProps = { traceId: string; spanId: string }
-type CaseField = { key: string; value: string }
+type CaseField = { key: string; value: string; hidden?: boolean; sensitive?: boolean }
 type OutputFormat = 'curl' | 'python' | 'json'
 
 const ENV_PLACEHOLDER = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 
 function rows(values: Record<string, string>): CaseField[] {
-  return Object.entries(values || {}).map(([key, value]) => ({ key, value }))
+  return Object.entries(values || {}).map(([key, value]) => ({ key, value, sensitive: isSensitiveHeaderName(key) || isSensitiveHeaderValue(value) }))
 }
 
 function quoteShell(value: string) {
@@ -53,12 +53,41 @@ function pythonValue(value: string) {
   return output.length ? output.join(' + ') : "''"
 }
 
-function fieldsToRecord(fields: CaseField[]) {
-  return Object.fromEntries(fields.filter(field => field.key.trim()).map(field => [field.key.trim(), field.value]))
+function isSensitiveHeaderName(key: string) {
+  const normalized = key.trim().replace(/[-_\s]/g, '').toLowerCase()
+  return normalized.includes('authorization')
+    || normalized === 'auth'
+    || /(^|[-_\s])auth($|[-_\s])/i.test(key.trim())
+    || ['token', 'secret', 'credential', 'cookie', 'password', 'passwd', 'passphrase', 'apikey', 'privatekey', 'session', 'jwt'].some(value => normalized.includes(value))
+}
+
+function isSensitiveHeaderValue(value: string) {
+  return /^\s*(?:Bearer|Basic)\s+\S+/i.test(value)
+}
+
+function isSensitiveHeader(field: CaseField) {
+  return field.sensitive === true || isSensitiveHeaderName(field.key) || isSensitiveHeaderValue(field.value)
+}
+
+function isHeaderHidden(field: CaseField) {
+  return field.hidden ?? isSensitiveHeader(field)
+}
+
+function safeHeaderValue(field: CaseField) {
+  const { key, value } = field
+  if (!isSensitiveHeader(field) || value === '<REDACTED>' || !value.trim()) return value
+  if (/^(?:(?:Bearer|Basic)\s+)?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/i.test(value.trim())) return value
+  return `\${${fieldName(key)}}`
+}
+
+function outputHeaders(fields: CaseField[]) {
+  return Object.fromEntries(fields
+    .filter(field => field.key.trim() && !isHeaderHidden(field))
+    .map(field => [field.key.trim(), safeHeaderValue(field)]))
 }
 
 function generateOutput(item: ReproCase, method: string, url: string, headers: CaseField[], query: CaseField[], body: string, format: OutputFormat) {
-  const headerValues = fieldsToRecord(headers)
+  const headerValues = outputHeaders(headers)
   const queryValues = query.filter(field => field.key.trim()).map(field => ({ name: field.key.trim(), value: field.value }))
   if (format === 'json') {
     return JSON.stringify({
@@ -155,7 +184,11 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
   }
 
   function updateField(setFields: (update: (current: CaseField[]) => CaseField[]) => void, index: number, changes: Partial<CaseField>) {
-    setFields(current => current.map((field, position) => position === index ? { ...field, ...changes } : field))
+    setFields(current => current.map((field, position) => {
+      if (position !== index) return field
+      const updated = { ...field, ...changes }
+      return { ...updated, sensitive: field.sensitive === true || isSensitiveHeaderName(updated.key) || isSensitiveHeaderValue(updated.value) }
+    }))
   }
 
   function redactField(setFields: (update: (current: CaseField[]) => CaseField[]) => void, index: number) {
@@ -163,13 +196,14 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
   }
 
   function placeholderField(setFields: (update: (current: CaseField[]) => CaseField[]) => void, index: number, key: string) {
-    updateField(setFields, index, { value: `\${${fieldName(key)}}` })
+    updateField(setFields, index, { value: `\${${fieldName(key)}}`, hidden: false })
   }
 
   function renderFields(label: string, fields: CaseField[], setFields: (update: (current: CaseField[]) => CaseField[]) => void) {
     return <section className="repro-fields"><h4>{label}</h4>{fields.map((field, index) => <div className="repro-field-row" key={`${label}-${index}`}>
       <input aria-label={`${label} 名称 ${index + 1}`} value={field.key} onChange={event => updateField(setFields, index, { key: event.target.value })} placeholder="字段名"/>
       <input aria-label={`${label} 值 ${index + 1}`} value={field.value} onChange={event => updateField(setFields, index, { value: event.target.value })} placeholder="字段值或 ${ENV_NAME}"/>
+      {label === '请求头' && isSensitiveHeader(field) ? <label className="repro-header-visibility"><input type="checkbox" aria-label={`隐藏请求头 ${index + 1}`} checked={isHeaderHidden(field)} onChange={event => updateField(setFields, index, { hidden: event.target.checked })}/><span>隐藏（命令中排除）</span></label> : <span className="repro-header-visibility-placeholder" aria-hidden="true"/>}
       <button type="button" className="repro-icon-action" aria-label={`${label} 字段脱敏 ${index + 1}`} title="替换为脱敏标记" onClick={() => redactField(setFields, index)}><Shield size={13}/></button>
       <button type="button" className="repro-icon-action" aria-label={`${label} 字段环境变量 ${index + 1}`} title="使用环境变量占位符" onClick={() => placeholderField(setFields, index, field.key)}><code>$</code></button>
       <button type="button" className="repro-icon-action" aria-label={`删除${label}字段 ${index + 1}`} title="删除字段" onClick={() => setFields(current => current.filter((_, position) => position !== index))}><Trash2 size={13}/></button>
