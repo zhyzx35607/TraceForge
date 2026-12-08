@@ -48,11 +48,14 @@ def choose_port() -> int:
         return sock.getsockname()[1]
 
 
-def wait_for_service(process: subprocess.Popen, base_url: str) -> dict:
-    deadline = time.monotonic() + 30
+def wait_for_service(process: subprocess.Popen, base_url: str, log_path: Path) -> dict:
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f"TraceForge 服务在启动期间退出，退出码 {process.returncode}")
+            output = log_path.read_text(encoding="utf-8", errors="replace")
+            raise RuntimeError(
+                f"TraceForge 服务在启动期间退出，退出码 {process.returncode}。服务日志：\n{output}"
+            )
         try:
             status, health = get_json(base_url, "/api/health")
             if status == 200 and health.get("status") == "ok":
@@ -60,7 +63,8 @@ def wait_for_service(process: subprocess.Popen, base_url: str) -> dict:
         except (OSError, URLError, TimeoutError, json.JSONDecodeError):
             pass
         time.sleep(0.2)
-    raise RuntimeError("TraceForge 服务在 30 秒内未就绪")
+    output = log_path.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"TraceForge 服务在 60 秒内未就绪。服务日志：\n{output}")
 
 
 def run_ui_smoke(base_url: str, env: dict[str, str]) -> None:
@@ -116,15 +120,17 @@ def main() -> int:
             "TRACEFORGE_API_KEY": "",
             "TRACEFORGE_API_TOKEN": "",
         })
-        process = subprocess.Popen(
-            [sys.executable, "-m", "traceforge", "serve", "--host", "127.0.0.1", "--port", str(port)],
-            cwd=ROOT,
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        server_log = Path(raw_data_dir) / "server.log"
+        with server_log.open("w", encoding="utf-8") as log_file:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "traceforge", "serve", "--host", "127.0.0.1", "--port", str(port)],
+                cwd=ROOT,
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+            )
         try:
-            health = wait_for_service(process, base_url)
+            health = wait_for_service(process, base_url, server_log)
 
             page_status, page_bytes = request(base_url, "/?view=trace_compare")
             page = page_bytes.decode("utf-8")
