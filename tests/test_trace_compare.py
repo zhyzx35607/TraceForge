@@ -1,6 +1,7 @@
 """End-to-end checks for the trace comparison API and CLI."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,10 +26,12 @@ def test_fixture_pair_reports_ranked_regression_and_service_percentiles():
 
 def test_compare_cli_writes_html_highlighting_largest_changed_span(tmp_path):
     output = tmp_path / "regression.html"
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
     result = subprocess.run(
         [sys.executable, "-m", "traceforge", "compare", "examples/baseline.jsonl", "examples/current.jsonl",
          "--html", str(output)],
-        cwd=ROOT, capture_output=True, text=True, check=False,
+        cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", check=False,
     )
 
     assert result.returncode == 0, result.stderr
