@@ -58,6 +58,9 @@ _SECRET_VALUE = re.compile(
 
 def _redact_assignment(match: re.Match) -> str:
     value = match.group("value")
+    placeholder = value[1:-1] if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"} else value
+    if re.fullmatch(r"\$\{[A-Z][A-Z0-9_]*\}", placeholder):
+        return match.group(0)
     if value[0] in {'"', "'"}:
         replacement = value[0] + "[REDACTED]" + value[0]
     elif value.casefold() in {"null", "none", "true", "false"}:

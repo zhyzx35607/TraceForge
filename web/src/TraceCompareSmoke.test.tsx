@@ -77,7 +77,7 @@ describe('真实 API 链路比较冒烟', () => {
     document.addEventListener('click', navigateToTimeline, true)
     try {
       await user.click(screen.getByRole('link', { name: '查看当前时间线' }))
-      expect(await screen.findByRole('heading', { name: '实时 Trace' })).toBeTruthy()
+      expect(await screen.findByRole('heading', { name: '实时 Trace.' })).toBeTruthy()
       expect((await screen.findAllByText('payments · POST /checkout')).length).toBeGreaterThan(0)
       await waitFor(() => expect(screen.getByText('目标 span')).toBeTruthy())
       expect(window.location.search).toContain(`trace_id=${currentId}`)
@@ -95,8 +95,10 @@ describe('真实 API 链路比较冒烟', () => {
       await user.click(screen.getByRole('button', { name: '开始比较' }))
       await screen.findByRole('heading', { name: '链路耗时与属性差异' })
 
-      await user.click(screen.getByRole('link', { name: '查看基线时间线' }))
-      expect(await screen.findByRole('heading', { name: '实时 Trace' })).toBeTruthy()
+      const checkoutDifference = screen.getByRole('heading', { name: 'POST /checkout' }).closest('article')
+      expect(checkoutDifference).toBeTruthy()
+      await user.click(within(checkoutDifference as HTMLElement).getByRole('link', { name: '查看基线时间线' }))
+      expect(await screen.findByRole('heading', { name: '实时 Trace.' })).toBeTruthy()
       expect((await screen.findAllByText('payments · POST /checkout')).length).toBeGreaterThan(0)
       await waitFor(() => expect(screen.getByText('目标 span')).toBeTruthy())
       expect(window.location.search).toContain(`trace_id=${baselineId}`)

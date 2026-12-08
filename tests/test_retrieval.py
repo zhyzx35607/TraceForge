@@ -324,6 +324,11 @@ def test_redaction_common_forms():
     assert value.count("[REDACTED") >= 5
 
 
+def test_redaction_preserves_safe_environment_placeholders():
+    placeholder = '{"password":"${PASSWORD}"}'
+    assert redact(redact(placeholder)) == placeholder
+
+
 @pytest.mark.parametrize("name", ["AWS_SECRET_ACCESS_KEY", "CUSTOM_API_KEY", "AZURE_CLIENT_SECRET",
                                   "SERVICE_ACCESS_TOKEN", "DATABASE_PASSWORD", "AWS_ACCESS_KEY_ID",
                                   "SERVICE_SECRET_KEY", "custom-api-key"])

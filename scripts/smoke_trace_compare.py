@@ -84,7 +84,7 @@ def run_ui_smoke(base_url: str, env: dict[str, str]) -> None:
             "链路比较 UI 集成冒烟失败：\n" + (result.stdout + result.stderr)[-8000:]
         )
     output = result.stdout + result.stderr
-    if "1 passed" not in output or "1 test" not in output:
+    if not re.search(r"^\s*Tests?\s+1 passed(?:\s+\(1\))?\s*$", output, re.MULTILINE):
         raise RuntimeError("UI 冒烟没有确认恰好执行并通过一个端到端用例。\n" + output[-4000:])
 
 
