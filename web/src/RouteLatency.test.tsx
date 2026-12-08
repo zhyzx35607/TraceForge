@@ -38,6 +38,7 @@ describe('路由延迟排行', () => {
     render(<RouteLatency/>)
 
     expect(await screen.findByText('GET /orders/{id}')).toBeTruthy()
+    await user.selectOptions(screen.getByRole('combobox', { name: '路由排行时间范围' }), '1h')
     await user.selectOptions(screen.getByRole('combobox', { name: '路由排行服务' }), 'checkout')
     await user.selectOptions(screen.getByRole('combobox', { name: '路由排行排序依据' }), 'request_count')
     await waitFor(() => {
@@ -47,8 +48,11 @@ describe('路由延迟排行', () => {
       const latest = queries.at(-1)
       expect(latest?.searchParams.get('service')).toBe('checkout')
       expect(latest?.searchParams.get('sort')).toBe('request_count')
-      expect(Number.isNaN(Date.parse(latest?.searchParams.get('start') || ''))).toBe(false)
-      expect(Number.isNaN(Date.parse(latest?.searchParams.get('end') || ''))).toBe(false)
+      const start = Date.parse(latest?.searchParams.get('start') || '')
+      const end = Date.parse(latest?.searchParams.get('end') || '')
+      expect(Number.isNaN(start)).toBe(false)
+      expect(Number.isNaN(end)).toBe(false)
+      expect(end - start).toBe(3_600_000)
     })
 
     await user.click(screen.getByRole('button', { name: /GET \/orders\/\{id\}/ }))
