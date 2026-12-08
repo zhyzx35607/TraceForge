@@ -363,13 +363,16 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             raise HTTPException(422, f"链路数据无法比较：{exc}") from exc
 
     @app.get("/api/traces/search")
-    def search_traces(search: str = "", after: float | None = None, before: float | None = None,
+    def search_traces(search: str = "", service: str | None = Query(None, max_length=256),
+                      after: float | None = None, before: float | None = None,
                       status: Literal["error", "ok"] | None = None):
         if len(search) > 256:
             raise HTTPException(422, "搜索内容最长 256 字符")
         service_map_window(after, before)
         filters: dict = {"search": search}
         try:
+            if service and service.strip():
+                filters["service"] = service.strip()
             if after is not None:
                 filters["from"] = datetime.fromtimestamp(after, UTC).isoformat()
             if before is not None:

@@ -9,6 +9,10 @@
 .saved-query-heading, .trace-search-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; border-bottom: 1px solid #24313e; }
 .saved-query-heading h2, .trace-search-heading h2 { margin: 0; color: var(--text); font-size: 11px; font-weight: 550; }
 .saved-query-heading span, .trace-search-heading span { display: block; margin-top: 4px; color: var(--muted); font-size: 8px; }
+.trace-search-heading .trace-search-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; }
+.trace-search-actions .link-button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.trace-search-actions .link-button:disabled { opacity: .45; cursor: not-allowed; }
+.trace-search-action-message { margin: 0; padding: 7px 15px; border-bottom: 1px solid #24313e; color: #83c8b7; font-size: 8px; }
 .saved-query-save { display: flex; align-items: end; gap: 9px; padding: 11px 15px; border-bottom: 1px solid #24313e; }
 .saved-query-save label { display: grid; flex: 1; gap: 5px; color: var(--muted); font-size: 8px; }
 .saved-query-save input, .saved-query-rename input { min-width: 0; height: 33px; padding: 0 9px; color: var(--text); border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 9px; }

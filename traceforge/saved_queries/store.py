@@ -56,7 +56,7 @@ def validate_filters(filters: dict[str, Any]) -> dict[str, Any]:
     """Return the compact trace-search filter shape accepted by the UI and API."""
     if not isinstance(filters, dict):
         raise TypeError("filters must be an object")
-    allowed = {"search", "from", "until", "status"}
+    allowed = {"search", "service", "from", "until", "status"}
     unknown = set(filters) - allowed
     if unknown:
         raise ValueError(f"unknown trace filter: {min(unknown)}")
@@ -67,6 +67,12 @@ def validate_filters(filters: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(search, str) or len(search) > 256:
             raise ValueError("search must be text of at most 256 characters")
         result["search"] = search.strip()
+
+    service = filters.get("service")
+    if service is not None and service != "":
+        if not isinstance(service, str) or len(service) > 256:
+            raise ValueError("service must be text of at most 256 characters")
+        result["service"] = service.strip()
 
     for field in ("from", "until"):
         value = filters.get(field)
@@ -221,8 +227,12 @@ def filter_spans(spans: list[dict[str, Any]], filters: dict[str, Any]) -> list[d
     filters = validate_filters(filters)
     matches = []
     for span in spans:
-        if (filters.get("search", "").casefold()
-                not in str(span.get("service", "")).casefold()):
+        service = filters.get("service")
+        if service and str(span.get("service", "")).casefold() != service.casefold():
+            continue
+        search = filters.get("search", "").casefold()
+        searchable = (span.get("service", ""), span.get("trace_id", ""))
+        if search and not any(search in str(value).casefold() for value in searchable):
             continue
         failed = bool(span.get("error")) or span.get("status_code") == 2
         if filters.get("status") == "error" and not failed:

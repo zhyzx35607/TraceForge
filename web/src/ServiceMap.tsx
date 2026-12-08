@@ -8,7 +8,7 @@ import './service-map.css'
 type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: string[] }
 type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[] }
 type ImportResult = { import_id: string; accepted: number; rejected: number; summary: Record<string, number> }
-type TraceSearchFilters = { search: string; from: string; until: string; status: '' | 'error' | 'ok' }
+type TraceSearchFilters = { service: string; search: string; from: string; until: string; status: '' | 'error' | 'ok' }
 type MatchingTrace = { trace_id: string; span_count: number; services: string[]; started_at: string }
 type TraceSearchResult = { traces: MatchingTrace[]; total: number }
 type SavedQuery = { id: string; name: string; filters: Partial<TraceSearchFilters>; result_count: number; updated_at: string }
@@ -26,11 +26,51 @@ function rangeQuery(from: string, until: string) {
 
 function traceSearchQuery(filters: TraceSearchFilters) {
   const query = new URLSearchParams()
+  if (filters.service.trim()) query.set('service', filters.service.trim())
   if (filters.search.trim()) query.set('search', filters.search.trim())
-  if (filters.from && Number.isFinite(Date.parse(filters.from))) query.set('after', String(Date.parse(filters.from) / 1000))
-  if (filters.until && Number.isFinite(Date.parse(filters.until))) query.set('before', String(Date.parse(filters.until) / 1000))
+  const after = epochSeconds(filters.from)
+  const before = epochSeconds(filters.until)
+  if (after) query.set('after', after)
+  if (before) query.set('before', before)
   if (filters.status) query.set('status', filters.status)
   return query.toString() ? `?${query}` : ''
+}
+
+function epochSeconds(value: string) {
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? String(Math.floor(timestamp / 1000)) : ''
+}
+
+function localDateTimeFromEpoch(value: string | null) {
+  if (!value?.trim()) return ''
+  const seconds = Number(value)
+  if (!Number.isFinite(seconds) || seconds < 0) return ''
+  const date = new Date(seconds * 1000)
+  return Number.isFinite(date.getTime()) ? localDateTime(date.toISOString()) : ''
+}
+
+function sharedQueryFilters(): TraceSearchFilters {
+  const params = new URLSearchParams(window.location.search)
+  const status = params.get('status')
+  return {
+    service: params.get('service') || '',
+    search: params.get('search') || '',
+    from: localDateTimeFromEpoch(params.get('after')),
+    until: localDateTimeFromEpoch(params.get('before')),
+    status: status === 'error' || status === 'ok' ? status : '',
+  }
+}
+
+function shareUrl(filters: TraceSearchFilters) {
+  const params = new URLSearchParams({ view: 'service_map' })
+  if (filters.service.trim()) params.set('service', filters.service.trim())
+  if (filters.search.trim()) params.set('search', filters.search.trim())
+  const after = epochSeconds(filters.from)
+  const before = epochSeconds(filters.until)
+  if (after) params.set('after', after)
+  if (before) params.set('before', before)
+  if (filters.status) params.set('status', filters.status)
+  return `${window.location.origin}/?${params}`
 }
 
 function traceCompareUrl(side: 'baseline_trace_id' | 'current_trace_id', traceId: string) {
@@ -65,10 +105,12 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [data, setData] = useState<ServiceMapData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [search, setSearch] = useState('')
-  const [from, setFrom] = useState('')
-  const [until, setUntil] = useState('')
-  const [status, setStatus] = useState<TraceSearchFilters['status']>('')
+  const [initialFilters] = useState(sharedQueryFilters)
+  const [service, setService] = useState(initialFilters.service)
+  const [search, setSearch] = useState(initialFilters.search)
+  const [from, setFrom] = useState(initialFilters.from)
+  const [until, setUntil] = useState(initialFilters.until)
+  const [status, setStatus] = useState<TraceSearchFilters['status']>(initialFilters.status)
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
@@ -86,8 +128,9 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [editingQuery, setEditingQuery] = useState('')
   const [editingName, setEditingName] = useState('')
   const [queryBusy, setQueryBusy] = useState(false)
+  const [actionMessage, setActionMessage] = useState('')
 
-  const filters: TraceSearchFilters = { search, from, until, status }
+  const filters: TraceSearchFilters = { service, search, from, until, status }
 
   useEffect(() => {
     let disposed = false
@@ -117,7 +160,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       if (!disposed) setQueryError(reason instanceof Error ? reason.message : String(reason))
     }).finally(() => { if (!disposed) setTraceLoading(false) })
     return () => { disposed = true }
-  }, [search, from, until, status, imported, refreshKey, manualRefresh])
+  }, [service, search, from, until, status, imported, refreshKey, manualRefresh])
 
   useEffect(() => {
     let disposed = false
@@ -269,6 +312,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   }
 
   function openQuery(query: SavedQuery) {
+    setService(query.filters.service || '')
     setSearch(query.filters.search || '')
     setFrom(localDateTime(query.filters.from || ''))
     setUntil(localDateTime(query.filters.until || ''))
@@ -277,9 +321,38 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     setSelectedTrace(null)
   }
 
+  async function copyShareUrl() {
+    try {
+      await navigator.clipboard.writeText(shareUrl(filters))
+      setActionMessage('分享链接已复制。')
+    } catch {
+      setActionMessage('无法访问剪贴板，请检查浏览器权限后重试。')
+    }
+  }
+
+  function exportMatches(format: 'json' | 'csv') {
+    const content = format === 'json'
+      ? JSON.stringify({ filters: { ...filters, from: utcDateTime(from), until: utcDateTime(until) }, total: traceCount, traces: matchingTraces }, null, 2)
+      : [
+          ['trace_id', 'span_count', 'services', 'started_at'],
+          ...matchingTraces.map(trace => [trace.trace_id, String(trace.span_count), trace.services.join('|'), trace.started_at]),
+        ].map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(',')).join('\r\n')
+    const blob = new Blob([content], { type: format === 'json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `traceforge-traces-${new Date().toISOString().slice(0, 10)}.${format}`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setActionMessage(`已导出 ${matchingTraces.length.toLocaleString('zh-CN')} 条 trace（${format.toUpperCase()}）。`)
+  }
+
   const query = search.trim().toLowerCase()
-  const edges = (data?.edges || []).filter(edge => !query || `${edge.source} ${edge.target}`.toLowerCase().includes(query))
-  const matchingServices = (data?.nodes || []).filter(node => !query || node.service.toLowerCase().includes(query))
+  const exactService = service.trim().toLowerCase()
+  const edges = (data?.edges || []).filter(edge => (!query || `${edge.source} ${edge.target}`.toLowerCase().includes(query)) && (!exactService || edge.source.toLowerCase() === exactService || edge.target.toLowerCase() === exactService))
+  const matchingServices = (data?.nodes || []).filter(node => (!query || node.service.toLowerCase().includes(query)) && (!exactService || node.service.toLowerCase() === exactService))
   const serviceNames = [...new Set([...matchingServices.map(node => node.service), ...edges.flatMap(edge => [edge.source, edge.target])])]
   const points = new Map(serviceNames.map((service, index) => [service, point(index, serviceNames.length)]))
   const nodes = (data?.nodes || []).filter(node => serviceNames.includes(node.service))
@@ -295,6 +368,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   return <section className="service-map-page">
     <div className="service-map-toolbar">
       <label className="search-field"><Search size={15}/><input aria-label="搜索服务" placeholder="搜索服务名称…" value={search} onChange={event => setSearch(event.target.value)}/></label>
+      <label className="service-map-date"><span>服务（精确匹配）</span><input aria-label="服务（精确匹配）" value={service} onChange={event => setService(event.target.value)} placeholder="例如：billing"/></label>
       <label className="service-map-date"><span>开始时间</span><input aria-label="开始时间" type="datetime-local" value={from} onChange={event => setFrom(event.target.value)}/></label>
       <label className="service-map-date"><span>结束时间</span><input aria-label="结束时间" type="datetime-local" value={until} onChange={event => setUntil(event.target.value)}/></label>
       <label className="service-map-date"><span>Trace 状态</span><select aria-label="Trace 状态" value={status} onChange={event => setStatus(event.target.value as TraceSearchFilters['status'])}><option value="">全部状态</option><option value="error">错误</option><option value="ok">正常</option></select></label>
@@ -310,12 +384,13 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       <div className="saved-query-heading"><div><h2>已保存的查询</h2><span>保存当前服务与时间筛选，随时恢复结果。</span></div><button className="button secondary small" onClick={() => setShowSave(value => !value)}><Plus size={13}/>{showSave ? '取消' : '保存当前查询'}</button></div>
       {showSave && <form className="saved-query-save" onSubmit={event => void saveQuery(event)}><label><span>查询名称</span><input autoFocus aria-label="查询名称" maxLength={80} value={saveName} onChange={event => setSaveName(event.target.value)} placeholder="例如：结算服务近一小时错误"/></label><button className="button primary small" type="submit" disabled={queryBusy || !saveName.trim()}>{queryBusy ? <LoaderCircle size={13} className="spin"/> : <Check size={13}/>}保存</button></form>}
       {savedQueries.length ? <div className="saved-query-list">{savedQueries.map(query => <article className="saved-query-item" key={query.id}>
-        {editingQuery === query.id ? <form className="saved-query-rename" onSubmit={event => void renameQuery(event, query.id)}><input aria-label={`重命名 ${query.name}`} maxLength={80} value={editingName} onChange={event => setEditingName(event.target.value)} autoFocus/><button aria-label="确认重命名" className="icon-button" disabled={queryBusy || !editingName.trim()}><Check size={14}/></button><button type="button" aria-label="取消重命名" className="icon-button" onClick={() => setEditingQuery('')}><X size={14}/></button></form> : <button className="saved-query-open" onClick={() => openQuery(query)}><strong>{query.name}</strong><span>{query.result_count.toLocaleString('zh-CN')} 条匹配 trace · {query.filters.search || '所有服务'}{query.filters.status ? ` · ${query.filters.status === 'error' ? '错误' : '正常'}` : ''}{query.filters.from || query.filters.until ? ' · 时间范围' : ''}</span></button>}
+        {editingQuery === query.id ? <form className="saved-query-rename" onSubmit={event => void renameQuery(event, query.id)}><input aria-label={`重命名 ${query.name}`} maxLength={80} value={editingName} onChange={event => setEditingName(event.target.value)} autoFocus/><button aria-label="确认重命名" className="icon-button" disabled={queryBusy || !editingName.trim()}><Check size={14}/></button><button type="button" aria-label="取消重命名" className="icon-button" onClick={() => setEditingQuery('')}><X size={14}/></button></form> : <button className="saved-query-open" onClick={() => openQuery(query)}><strong>{query.name}</strong><span>{query.result_count.toLocaleString('zh-CN')} 条匹配 trace · {[query.filters.service, query.filters.search].filter(Boolean).join(' / ') || '所有服务'}{query.filters.status ? ` · ${query.filters.status === 'error' ? '错误' : '正常'}` : ''}{query.filters.from || query.filters.until ? ' · 时间范围' : ''}</span></button>}
         {editingQuery !== query.id && <div className="saved-query-actions"><button className="icon-button" aria-label={`重命名 ${query.name}`} title="重命名" disabled={queryBusy} onClick={() => { setEditingQuery(query.id); setEditingName(query.name) }}><Pencil size={13}/></button><button className="icon-button" aria-label={`删除 ${query.name}`} title="删除" disabled={queryBusy} onClick={() => void removeQuery(query.id)}><Trash2 size={13}/></button></div>}
       </article>)}</div> : <p className="saved-query-empty">尚未保存查询。调整上方筛选条件后即可保存。</p>}
     </section>
     <section className="trace-search-results" aria-label="匹配的 trace">
-      <div className="trace-search-heading"><div><h2>匹配的 traces</h2><span>{traceLoading ? '正在查询…' : `${traceCount.toLocaleString('zh-CN')} 条结果`}</span></div></div>
+      <div className="trace-search-heading"><div><h2>匹配的 traces</h2><span>{traceLoading ? '正在查询…' : `${traceCount.toLocaleString('zh-CN')} 条结果`}</span></div><div className="trace-search-actions"><button className="link-button" onClick={() => void copyShareUrl()}><Share2 size={12}/>复制分享链接</button><button className="link-button" onClick={() => exportMatches('csv')} disabled={traceLoading || !matchingTraces.length}>导出 CSV</button><button className="link-button" onClick={() => exportMatches('json')} disabled={traceLoading || !matchingTraces.length}><FileJson2 size={12}/>导出 JSON</button></div></div>
+      {actionMessage && <p className="trace-search-action-message" role="status">{actionMessage}</p>}
       {traceLoading ? <div className="trace-search-empty"><LoaderCircle size={16} className="spin"/>正在搜索导入的 traces…</div>
         : matchingTraces.length ? <div className="trace-search-list">{matchingTraces.map(trace => <article className="trace-search-item" key={trace.trace_id}><div><code>{trace.trace_id}</code><span>{trace.span_count} spans{trace.services.length ? ` · ${trace.services.join(', ')}` : ''}</span><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为基线`}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为当前`}>设为当前</a></div></div><time>{new Date(trace.started_at).toLocaleString('zh-CN')}</time><button className="link-button" onClick={() => void openTrace(trace.trace_id)}>打开 <ArrowRight size={12}/></button></article>)}</div>
           : <p className="trace-search-empty">{traceCount ? '没有可显示的结果。' : '当前筛选没有匹配 trace。'}</p>}

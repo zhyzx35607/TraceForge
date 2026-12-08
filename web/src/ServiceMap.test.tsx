@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ServiceMap from './ServiceMap'
@@ -59,6 +59,7 @@ describe('service map navigation', () => {
       id: 'edge-a', source: 'gateway', target: 'billing', relation: 'observed', calls: 1, errors: 0,
       trace_count: 1, client_duration_ms: { count: 1, min: 3, average: 3, max: 3 },
     }
+    const catalogEdge = { ...edge, id: 'edge-b', target: 'catalog' }
     const calls = [{ trace_id: 'a'.repeat(32), span_id: 'client-span', client_span_id: 'client-span',
       server_span_ids: ['server-span'], span_ids: ['client-span', 'server-span'], started_at_unix_nano: 1,
       started_at: '2026-01-01T00:00:00+00:00', name: 'GET billing/charge', error: false, duration_ms: 3,
@@ -72,7 +73,7 @@ describe('service map navigation', () => {
         status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
     ] }
     const responses: Record<string, unknown> = {
-      '/api/service-map': { nodes: [{ id: 'gateway', service: 'gateway', spans: 2 }, { id: 'billing', service: 'billing', spans: 1 }, { id: 'catalog', service: 'catalog', spans: 1 }], edges: [edge], span_count: 4 },
+      '/api/service-map': { nodes: [{ id: 'gateway', service: 'gateway', spans: 2 }, { id: 'billing', service: 'billing', spans: 1 }, { id: 'catalog', service: 'catalog', spans: 1 }], edges: [edge, catalogEdge], span_count: 4 },
       '/api/service-map/edges/edge-a': { edge, calls, trace_ids: [trace.trace_id] },
       '/api/saved-queries': [],
       '/api/traces/search': { traces: [], total: 0 },
@@ -92,6 +93,13 @@ describe('service map navigation', () => {
     expect(await screen.findByText(/parent gateway-root/)).toBeTruthy()
     expect(screen.getByText(/SERVER.*\/charge/)).toBeTruthy()
     await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${trace.trace_id}`, expect.any(Object)))
+
+    const exactServiceInput = screen.getByRole('textbox', { name: '服务（精确匹配）' })
+    await user.type(exactServiceInput, 'BILLING')
+    expect(await screen.findByRole('button', { name: /gateway 到 billing/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /gateway 到 catalog/ })).toBeNull()
+    expect(screen.queryByText('catalog')).toBeNull()
+    await user.clear(exactServiceInput)
 
     await user.type(screen.getByRole('textbox', { name: '搜索服务' }), 'catalog')
     expect(await screen.findByText('catalog')).toBeTruthy()
@@ -126,6 +134,27 @@ describe('service map navigation', () => {
     expect(await screen.findByText('TRACE DETAIL')).toBeTruthy()
     expect(screen.getAllByRole('link', { name: '设为基线' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&baseline_trace_id=${traceId}`)
     expect(screen.getAllByRole('link', { name: '设为当前' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&current_trace_id=${traceId}`)
+  })
+
+  it('matches exact service filters case-insensitively in the service map', async () => {
+    const edge = { id: 'billing-edge', source: 'gateway', target: 'billing', relation: 'observed', calls: 1,
+      errors: 0, trace_count: 1, client_duration_ms: { count: 1, min: 3, average: 3, max: 3 } }
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/saved-queries') return Response.json([])
+      if (path.startsWith('/api/traces/search')) return Response.json({ traces: [], total: 0 })
+      if (path === '/api/service-map') return Response.json({
+        nodes: [{ id: 'gateway', service: 'gateway', spans: 1 }, { id: 'billing', service: 'billing', spans: 1 }, { id: 'catalog', service: 'catalog', spans: 1 }],
+        edges: [edge], span_count: 3,
+      })
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    render(<ServiceMap/>)
+
+    await user.type(screen.getByRole('textbox', { name: '服务（精确匹配）' }), 'BILLING')
+    expect(await screen.findByRole('button', { name: /gateway 到 billing/ })).toBeTruthy()
+    expect(screen.queryByText('catalog')).toBeNull()
   })
 
   it('saves, renames, and deletes a named trace filter', async () => {
@@ -171,5 +200,92 @@ describe('service map navigation', () => {
     await user.click(screen.getByRole('button', { name: '删除 Billing failures' }))
     await waitFor(() => expect(screen.queryByText('Billing failures')).toBeNull())
     expect(saved).toHaveLength(0)
+  }, 20_000)
+
+  it('saves and reapplies filters after reload, restores a share link, and exports matching traces', async () => {
+    const traceId = 'e'.repeat(32)
+    const trace = { trace_id: traceId, span_count: 2, services: ['billing', 'gateway'], started_at: '2026-01-01T00:30:00Z' }
+    let saved: Array<Record<string, any>> = []
+    const request = vi.fn(async (path: string, init: RequestInit = {}) => {
+      if (path === '/api/saved-queries' && (!init.method || init.method === 'GET')) return Response.json(saved)
+      if (path === '/api/saved-queries' && init.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        saved = [{ id: 'saved-1', ...body, result_count: 1, updated_at: '2026-01-01T00:00:00Z' }]
+        return Response.json(saved[0], { status: 201 })
+      }
+      if (path.startsWith('/api/traces/search')) return Response.json({ traces: [trace], total: 1 })
+      if (path.startsWith('/api/service-map')) return Response.json({ nodes: [], edges: [], span_count: 0 })
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const createObjectURL = vi.fn(() => 'blob:trace-export')
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+    const exportedParts: BlobPart[][] = []
+    const NativeBlob = globalThis.Blob
+    vi.stubGlobal('Blob', class extends NativeBlob {
+      constructor(parts: BlobPart[], options?: BlobPropertyBag) {
+        exportedParts.push(parts)
+        super(parts, options)
+      }
+    })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const firstView = render(<ServiceMap/>)
+    await user.type(screen.getByRole('textbox', { name: '服务（精确匹配）' }), 'billing')
+    await user.type(screen.getByRole('textbox', { name: '搜索服务' }), 'charge')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Trace 状态' }), 'error')
+    fireEvent.change(screen.getByRole('textbox', { name: '开始时间' }), { target: { value: '2026-01-01T00:00' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '结束时间' }), { target: { value: '2026-01-01T01:00' } })
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/traces\/search\?service=billing&search=charge&after=\d+&before=\d+&status=error$/), expect.any(Object)))
+    await user.click(screen.getByRole('button', { name: '保存当前查询' }))
+    await user.type(screen.getByRole('textbox', { name: '查询名称' }), 'Billing charge errors')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('Billing charge errors')).toBeTruthy()
+    expect(saved[0].filters).toMatchObject({ service: 'billing', search: 'charge', status: 'error' })
+    expect(saved[0].filters.from).toBeTruthy()
+    expect(saved[0].filters.until).toBeTruthy()
+
+    firstView.unmount()
+    const secondView = render(<ServiceMap/>)
+    const savedButton = await screen.findByRole('button', { name: /Billing charge errors/ })
+    expect((screen.getByRole('textbox', { name: '服务（精确匹配）' }) as HTMLInputElement).value).toBe('')
+    await user.click(savedButton)
+    expect((screen.getByRole('textbox', { name: '服务（精确匹配）' }) as HTMLInputElement).value).toBe('billing')
+    expect((screen.getByRole('textbox', { name: '搜索服务' }) as HTMLInputElement).value).toBe('charge')
+    expect((screen.getByRole('combobox', { name: 'Trace 状态' }) as HTMLSelectElement).value).toBe('error')
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/traces\/search\?service=billing&search=charge&after=\d+&before=\d+&status=error$/), expect.any(Object)))
+    expect(await screen.findByText('1 条结果')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '复制分享链接' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    const sharedUrl = new URL(writeText.mock.calls[0][0])
+    expect(sharedUrl.searchParams.get('view')).toBe('service_map')
+    expect(sharedUrl.searchParams.get('service')).toBe('billing')
+    expect(sharedUrl.searchParams.get('search')).toBe('charge')
+    expect(sharedUrl.searchParams.get('status')).toBe('error')
+    expect(sharedUrl.searchParams.get('after')).toBe(String(Math.floor(Date.parse('2026-01-01T00:00') / 1000)))
+    expect(sharedUrl.searchParams.get('before')).toBe(String(Math.floor(Date.parse('2026-01-01T01:00') / 1000)))
+
+    await user.click(screen.getByRole('button', { name: '导出 CSV' }))
+    expect(String(exportedParts.at(-1)?.[0])).toContain('"trace_id","span_count","services","started_at"')
+    expect(String(exportedParts.at(-1)?.[0])).toContain(`"${traceId}","2","billing|gateway","${trace.started_at}"`)
+    await user.click(screen.getByRole('button', { name: '导出 JSON' }))
+    const exportedJson = JSON.parse(String(exportedParts.at(-1)?.[0]))
+    expect(exportedJson.filters).toMatchObject({ service: 'billing', search: 'charge', status: 'error' })
+    expect(exportedJson.total).toBe(1)
+    expect(exportedJson.traces).toEqual([trace])
+    expect(click).toHaveBeenCalledTimes(2)
+
+    secondView.unmount()
+    window.history.replaceState({}, '', `${sharedUrl.pathname}${sharedUrl.search}`)
+    render(<ServiceMap/>)
+    expect((screen.getByRole('textbox', { name: '服务（精确匹配）' }) as HTMLInputElement).value).toBe('billing')
+    expect((screen.getByRole('textbox', { name: '搜索服务' }) as HTMLInputElement).value).toBe('charge')
+    expect((screen.getByRole('combobox', { name: 'Trace 状态' }) as HTMLSelectElement).value).toBe('error')
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/traces\/search\?service=billing&search=charge&after=\d+&before=\d+&status=error$/), expect.any(Object)))
   }, 20_000)
 })

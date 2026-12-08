@@ -49,11 +49,14 @@ def test_saved_trace_query_reopens_imported_results(tmp_path, monkeypatch):
         assert imported.status_code == 201
         assert imported.json()["accepted"] == 3
 
-        filters = {"search": "checkout", "status": "error"}
+        filters = {"search": "checkout", "service": "checkout", "status": "error"}
         initial = client.get("/api/traces/search", params=filters).json()
         expected_ids = {"b" * 32}
         assert initial["total"] == 1
         assert {trace["trace_id"] for trace in initial["traces"]} == expected_ids
+        service_only = client.get("/api/traces/search", params={"service": "catalog"})
+        assert service_only.status_code == 200
+        assert {trace["trace_id"] for trace in service_only.json()["traces"]} == {"c" * 32}
 
         saved_response = client.post(
             "/api/saved-queries",

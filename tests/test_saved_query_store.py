@@ -39,3 +39,17 @@ def test_filter_spans_matches_service_status_and_inclusive_utc_window():
 
     with pytest.raises(ValueError):
         filter_spans(spans, {"from": "later", "until": "earlier"})
+
+
+def test_filter_spans_supports_exact_service_and_trace_search():
+    spans = [
+        {"trace_id": "checkout-123", "service": "checkout", "name": "GET /orders"},
+        {"trace_id": "other-123", "service": "checkout-worker", "name": "GET /orders"},
+        {"trace_id": "other-456", "service": "billing", "name": "GET /checkout"},
+    ]
+
+    assert filter_spans(spans, {"service": "CHECKOUT"}) == [spans[0]]
+    assert filter_spans(spans, {"search": "checkout-123"}) == [spans[0]]
+
+    with pytest.raises(ValueError):
+        filter_spans(spans, {"service": "x" * 257})
