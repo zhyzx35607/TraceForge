@@ -98,6 +98,8 @@ examples/route-latency/checkout-routes.json
 
 样例时间为 2026-12-08 05:00 至 05:03 UTC。导入后进入“接口延迟排行”，选择 `checkout` 服务和“全部时间”。按请求量排序时，`GET /v1/orders/{orderId}` 有 6 个请求、1 个错误，错误率为 16.7%，P50 为 120 ms，P95 为 5,000 ms。点击路由行可查看范围内最慢请求，并在时间线定位其 Trace 与入口 span。错误聚合仍使用同一批导入数据。
 
+构建好 `web/` 页面后，也可在仓库根目录运行 `python scripts/smoke_route_latency.py`。脚本会启动真实 HTTP 服务，在临时数据目录导入该样例，验证服务、时间范围筛选、排行、最慢入口 span 和时间线链接；加 `--report docs/evidence/route-latency-smoke.json` 可保存本次冒烟结果。
+
 ## 快速启动（Windows）
 
 从源码运行需要 Python 3.11+、Node.js 22+、uv。在仓库目录执行：

@@ -7,15 +7,6 @@ import './live-tail.css'
 type TraceDetail = { trace_id: string; spans: ServiceTraceSpan[] }
 type StatusFilter = '' | 'error' | 'ok'
 
-const spanKindLabels: Record<string, string> = {
-  UNSPECIFIED: '未指定',
-  INTERNAL: '内部',
-  SERVER: '服务端',
-  CLIENT: '客户端',
-  PRODUCER: '生产者',
-  CONSUMER: '消费者',
-}
-
 const traceUrl = (traceId: string) => `/?view=service_map&trace_id=${encodeURIComponent(traceId)}`
 const investigationUrl = (trace: LiveTrace) => trace.investigation_url || (trace.investigation_id
   ? `/?view=service_map&investigation=${encodeURIComponent(trace.investigation_id)}`
