@@ -8,6 +8,7 @@ type TraceDetail = { trace_id: string; spans: ServiceTraceSpan[] }
 type StatusFilter = '' | 'error' | 'ok'
 
 const traceUrl = (traceId: string) => `/?view=service_map&trace_id=${encodeURIComponent(traceId)}`
+const traceCompareUrl = (side: 'baseline_trace_id' | 'current_trace_id', traceId: string) => `/?view=trace_compare&${side}=${encodeURIComponent(traceId)}`
 const investigationUrl = (trace: LiveTrace) => trace.investigation_url || (trace.investigation_id
   ? `/?view=service_map&investigation=${encodeURIComponent(trace.investigation_id)}`
   : traceUrl(trace.trace_id))
@@ -152,7 +153,7 @@ export default function LiveTail() {
                 <code>{trace.trace_id}</code>
                 <time>{formatTime(trace.arrived_at || trace.started_at)}</time>
               </button>
-              <div className="live-tail-item-links"><a href={detailHref} target="_blank" rel="noreferrer" aria-label={`打开 Trace ${trace.trace_id} 时间线`}>时间线 <SquareArrowOutUpRight size={11}/></a><a href={investigationUrl(trace)} target="_blank" rel="noreferrer" aria-label={`打开 Trace ${trace.trace_id} 调查工作区`}>调查工作区 <ArrowUpRight size={11}/></a></div>
+              <div className="live-tail-item-links"><a href={detailHref} target="_blank" rel="noreferrer" aria-label={`打开 Trace ${trace.trace_id} 时间线`}>时间线 <SquareArrowOutUpRight size={11}/></a><a href={investigationUrl(trace)} target="_blank" rel="noreferrer" aria-label={`打开 Trace ${trace.trace_id} 调查工作区`}>调查工作区 <ArrowUpRight size={11}/></a><a href={traceCompareUrl('baseline_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为基线`}>设为基线</a><a href={traceCompareUrl('current_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为当前`}>设为当前</a></div>
             </article>
           })}</div> : <div className="live-tail-empty"><Radio size={18}/>{hasFilters ? '当前筛选没有匹配的 Trace' : '等待 Trace 到达'}</div>}
       </section>
@@ -164,7 +165,7 @@ export default function LiveTail() {
             {detailError ? <div className="live-tail-error" role="alert">{detailError}</div> : !detail ? <div className="live-tail-empty"><LoaderCircle className="spin" size={16}/>正在读取时间线…</div> : <>
               <div className="live-tail-detail-meta"><span>{selectedTrace?.operation || 'Trace 时间线'}</span><span>{selectedTrace?.services.join(' · ')}</span><span>{formatLatency(selectedTrace ? latency(selectedTrace) : null)}</span></div>
               <div className="live-tail-timeline">{detail.spans.map(span => <article id={`live-tail-span-${span.span_id}`} key={span.span_id} className={`${span.error ? 'has-error' : ''} ${span.span_id === selectedSpanId ? 'is-error-focus' : ''}`}><span className="live-tail-timeline-node"/><div><strong>{span.service} · {span.name || span.span_id}</strong>{span.span_id === selectedSpanId && <i className="live-tail-span-focus-label">目标 span</i>}<small>{span.kind_name} · {span.error ? 'ERROR' : 'OK'} · {((span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000).toFixed(2)} ms</small>{span.error_message && <p>{span.error_message}</p>}</div><time>{formatTime(new Date(span.start_time_unix_nano / 1_000_000).toISOString())}</time></article>)}</div>
-              <div className="live-tail-detail-links"><a href={selectedTrace?.detail_url || traceUrl(selectedId)} target="_blank" rel="noreferrer">打开完整时间线 <ArrowUpRight size={12}/></a>{selectedTrace && <a href={investigationUrl(selectedTrace)} target="_blank" rel="noreferrer">打开调查工作区 <ArrowUpRight size={12}/></a>}</div>
+              <div className="live-tail-detail-links"><a href={selectedTrace?.detail_url || traceUrl(selectedId)} target="_blank" rel="noreferrer">打开完整时间线 <ArrowUpRight size={12}/></a>{selectedTrace && <a href={investigationUrl(selectedTrace)} target="_blank" rel="noreferrer">打开调查工作区 <ArrowUpRight size={12}/></a>}<a href={traceCompareUrl('baseline_trace_id', selectedId)}>设为基线</a><a href={traceCompareUrl('current_trace_id', selectedId)}>设为当前</a></div>
             </>}
           </>}
       </section>

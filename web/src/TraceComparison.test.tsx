@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import TraceComparison from './TraceComparison'
@@ -7,6 +7,7 @@ import TraceComparison from './TraceComparison'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  window.history.replaceState({}, '', '/')
 })
 
 describe('链路并排比较', () => {
@@ -34,7 +35,11 @@ describe('链路并排比较', () => {
           parent_span_id: null, attributes: { 'http.response.status_code': 504 }, status_code: 2, error: true,
         },
         baseline_attributes: { 'http.response.status_code': 200 }, current_attributes: { 'http.response.status_code': 504 },
-        attribute_deltas: [{ key: 'http.response.status_code', baseline: 200, current: 504 }],
+        attribute_deltas: [
+          { key: 'http.response.status_code', baseline: 200, current: 504 },
+          { key: 'service.version', baseline: '1.4', current: '1.5', baseline_present: true, current_present: true, scope: 'resource' },
+          { key: 'deployment.note', baseline: null, current: undefined, baseline_present: true, current_present: false },
+        ],
       },
       {
         match_key: 'quote', name: 'GET /quote', service: 'shipping', delta_ms: -10, delta_pct: -25,
@@ -83,17 +88,27 @@ describe('链路并排比较', () => {
       throw new Error(`Unexpected API path ${path} ${init?.method || ''}`)
     })
     vi.stubGlobal('fetch', request)
+    window.history.replaceState({}, '', `/?baseline_trace_id=${baselineId}`)
     const user = userEvent.setup()
     render(<TraceComparison/>)
 
-    await user.selectOptions(await screen.findByRole('combobox', { name: '基线 Trace' }), baselineId)
-    await user.selectOptions(screen.getByRole('combobox', { name: '当前 Trace' }), currentId)
+    const baselineSelect = await screen.findByRole('combobox', { name: '基线链路' })
+    const currentSelect = screen.getByRole('combobox', { name: '当前链路' })
+    await waitFor(() => expect(baselineSelect).toHaveProperty('value', baselineId))
+    await user.selectOptions(currentSelect, currentId)
+    await user.type(screen.getByRole('textbox', { name: '搜索链路' }), '不存在的搜索词')
+    expect(within(baselineSelect).getByRole('option', { name: new RegExp(baselineId) })).toBeTruthy()
+    expect(within(currentSelect).getByRole('option', { name: new RegExp(currentId) })).toBeTruthy()
+    await user.clear(screen.getByRole('textbox', { name: '搜索链路' }))
     await user.click(screen.getByRole('button', { name: '开始比较' }))
 
-    expect(await screen.findByRole('heading', { name: 'Span 配对与属性差异' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '跨度配对与属性差异' })).toBeTruthy()
     expect(screen.getByText('http.response.status_code')).toBeTruthy()
     expect(screen.getByText('200')).toBeTruthy()
     expect(screen.getByText('504')).toBeTruthy()
+    expect(screen.getByText('资源 · service.version')).toBeTruthy()
+    expect(screen.getByText('null')).toBeTruthy()
+    expect(screen.getByText('（不存在）')).toBeTruthy()
     await waitFor(() => expect(request).toHaveBeenCalledWith('/api/traces/compare', expect.objectContaining({
       method: 'POST',
       body: JSON.stringify({ baseline_trace_id: baselineId, current_trace_id: currentId }),

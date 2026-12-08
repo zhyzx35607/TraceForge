@@ -45,24 +45,24 @@ def _unit(value: Any, implied: str | None) -> str:
     if candidate is None:
         candidate = "ms"
     if not isinstance(candidate, str):
-        raise TraceCompareError("timestamp_unit must be a string")
+        raise TraceCompareError("timestamp_unit 必须是字符串")
     normalized = candidate.strip().casefold()
     # casefold leaves the micro sign intact, but normalize the Greek mu too.
     normalized = normalized.replace("μ", "µ")
     if normalized not in _UNIT_TO_MS:
-        raise TraceCompareError(f"unsupported timestamp_unit: {candidate!r}")
+        raise TraceCompareError(f"不支持的 timestamp_unit：{candidate!r}")
     return normalized
 
 
 def _finite_number(value: Any, field: str, line: int) -> int | float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TraceCompareError(f"line {line}: {field} must be a finite number")
+        raise TraceCompareError(f"第 {line} 行的 {field} 必须是有限数值")
     try:
         if not math.isfinite(value):
-            raise TraceCompareError(f"line {line}: {field} must be a finite number")
+            raise TraceCompareError(f"第 {line} 行的 {field} 必须是有限数值")
         float(value)
     except OverflowError as exc:
-        raise TraceCompareError(f"line {line}: {field} must be a finite number") from exc
+        raise TraceCompareError(f"第 {line} 行的 {field} 必须是有限数值") from exc
     return value
 
 
@@ -70,21 +70,21 @@ def _timestamp_pair(row: dict[str, Any], line: int) -> tuple[int | float, int | 
     for start_key, end_key, implied_unit in _TIME_FIELDS:
         if start_key in row or end_key in row:
             if start_key not in row or end_key not in row:
-                raise TraceCompareError(f"line {line}: both {start_key} and {end_key} are required")
+                raise TraceCompareError(f"第 {line} 行必须同时提供 {start_key} 和 {end_key}")
             unit = _unit(row.get("timestamp_unit"), implied_unit)
             start = _finite_number(row[start_key], start_key, line)
             end = _finite_number(row[end_key], end_key, line)
             if end < start:
-                raise TraceCompareError(f"line {line}: end timestamp precedes start timestamp")
+                raise TraceCompareError(f"第 {line} 行的结束时间早于开始时间")
             return start, end, unit
-    raise TraceCompareError(f"line {line}: expected start/end timestamps")
+    raise TraceCompareError(f"第 {line} 行缺少开始和结束时间")
 
 
 def _identifier(value: Any, field: str, line: int, *, optional: bool = False) -> str | None:
     if optional and value is None:
         return None
     if not isinstance(value, str) or not value.strip():
-        raise TraceCompareError(f"line {line}: {field} must be a non-empty string")
+        raise TraceCompareError(f"第 {line} 行的 {field} 必须是非空字符串")
     return value
 
 
@@ -92,9 +92,9 @@ def _millisecond(value: float, unit: str) -> float:
     try:
         result = float(value) * _UNIT_TO_MS[unit]
     except OverflowError as exc:
-        raise TraceCompareError("timestamp is too large") from exc
+        raise TraceCompareError("时间戳超出支持范围") from exc
     if not math.isfinite(result):
-        raise TraceCompareError("timestamp is too large")
+        raise TraceCompareError("时间戳超出支持范围")
     return result
 
 
@@ -110,14 +110,14 @@ def _read_trace(source: str | Path, label: str) -> dict[str, Any]:
             try:
                 row = json.loads(raw)
             except json.JSONDecodeError as exc:
-                raise TraceCompareError(f"{path}:{line_number}: invalid JSON: {exc.msg}") from exc
+                raise TraceCompareError(f"{path} 第 {line_number} 行的 JSON 无效") from exc
             if not isinstance(row, dict):
-                raise TraceCompareError(f"{path}:{line_number}: each JSONL record must be an object")
+                raise TraceCompareError(f"{path} 第 {line_number} 行的 JSONL 记录必须是对象")
 
             span_id = _identifier(row.get("span_id", row.get("id")), "span_id", line_number)
             assert span_id is not None
             if span_id in seen_ids:
-                raise TraceCompareError(f"{path}:{line_number}: duplicate span_id {span_id!r}")
+                raise TraceCompareError(f"{path} 第 {line_number} 行的 span_id {span_id!r} 重复")
             seen_ids.add(span_id)
 
             raw_trace_id = row.get("trace_id", "default")
@@ -138,9 +138,9 @@ def _read_trace(source: str | Path, label: str) -> dict[str, Any]:
             try:
                 duration_ms = float(end - start) * _UNIT_TO_MS[unit]
             except OverflowError as exc:
-                raise TraceCompareError(f"{path}:{line_number}: duration is too large") from exc
+                raise TraceCompareError(f"{path} 第 {line_number} 行的耗时超出支持范围") from exc
             if not math.isfinite(duration_ms):
-                raise TraceCompareError(f"{path}:{line_number}: duration is too large")
+                raise TraceCompareError(f"{path} 第 {line_number} 行的耗时超出支持范围")
             start_ms = _millisecond(start, unit)
             source_uri = f"{path.as_uri()}#L{line_number}"
             spans.append({
@@ -156,9 +156,9 @@ def _read_trace(source: str | Path, label: str) -> dict[str, Any]:
             })
 
     if not spans:
-        raise TraceCompareError(f"{path}: trace contains no spans")
+        raise TraceCompareError(f"{path} 中没有 span")
     if len(trace_ids) != 1:
-        raise TraceCompareError(f"{path}: expected exactly one trace_id, found {len(trace_ids)}")
+        raise TraceCompareError(f"{path} 必须包含唯一的 trace_id，实际有 {len(trace_ids)} 个")
     return {"label": label, "path": str(path), "trace_id": next(iter(trace_ids)), "spans": spans}
 
 
@@ -169,7 +169,7 @@ def _assign_match_keys(trace: dict[str, Any]) -> None:
     for span in spans:
         parent_id = span["parent_span_id"]
         if parent_id == span["span_id"]:
-            raise TraceCompareError(f"{trace['path']}: span {span['span_id']!r} is its own parent")
+            raise TraceCompareError(f"{trace['path']} 中 span {span['span_id']!r} 的父节点指向自身")
         span["_tree_parent_id"] = parent_id if parent_id in by_id else None
         children[span["_tree_parent_id"]].append(span)
 
@@ -198,7 +198,7 @@ def _assign_match_keys(trace: dict[str, Any]) -> None:
                 next_nodes.append((span["span_id"], path, display_path))
         stack.extend(reversed(next_nodes))
     if assigned != len(spans):
-        raise TraceCompareError(f"{trace['path']}: parent links contain a cycle")
+        raise TraceCompareError(f"{trace['path']} 的父节点关系存在循环")
     for span in spans:
         span.pop("_tree_parent_id", None)
         span.pop("_depth", None)
@@ -255,6 +255,7 @@ def _imported_span_payload(span: dict[str, Any]) -> dict[str, Any]:
         "duration_ms": span["duration_ms"],
         "parent_span_id": span["parent_span_id"],
         "attributes": span["attributes"],
+        "resource_attributes": span["resource_attributes"],
         "status_code": span["status_code"],
         "error": span["error"],
     }
@@ -262,35 +263,35 @@ def _imported_span_payload(span: dict[str, Any]) -> dict[str, Any]:
 
 def _imported_trace(records: list[dict[str, Any]], label: str) -> dict[str, Any]:
     if not records:
-        raise TraceCompareError(f"{label} trace contains no spans")
+        raise TraceCompareError(f"{label}链路中没有 span")
 
     trace_ids: set[str] = set()
     seen_ids: set[str] = set()
     parsed: list[dict[str, Any]] = []
     for index, row in enumerate(records, 1):
         if not isinstance(row, dict):
-            raise TraceCompareError(f"{label} span {index} must be an object")
+            raise TraceCompareError(f"{label}链路的第 {index} 个 span 必须是对象")
         trace_id = row.get("trace_id")
         span_id = row.get("span_id")
         name = row.get("name")
         service = row.get("service")
         if not all(isinstance(value, str) and value.strip() for value in (trace_id, span_id, name, service)):
-            raise TraceCompareError(f"{label} span {index} is missing its trace, span, name, or service identifier")
+            raise TraceCompareError(f"{label}链路的第 {index} 个 span 缺少 trace_id、span_id、名称或服务标识")
         parent_span_id = row.get("parent_span_id")
         if not isinstance(parent_span_id, str) or not parent_span_id.strip():
             parent_span_id = None
         if span_id in seen_ids:
-            raise TraceCompareError(f"{label} trace contains duplicate span_id {span_id!r}")
+            raise TraceCompareError(f"{label}链路的 span_id {span_id!r} 重复")
         seen_ids.add(span_id)
         trace_ids.add(trace_id)
 
         start = _finite_number(row.get("start_time_unix_nano"), "start_time_unix_nano", index)
         end = _finite_number(row.get("end_time_unix_nano"), "end_time_unix_nano", index)
         if end < start:
-            raise TraceCompareError(f"{label} span {index}: end timestamp precedes start timestamp")
+            raise TraceCompareError(f"{label}链路的第 {index} 个 span 结束时间早于开始时间")
         duration_ms = float(end - start) / 1_000_000
         if not math.isfinite(duration_ms):
-            raise TraceCompareError(f"{label} span {index}: duration is too large")
+            raise TraceCompareError(f"{label}链路的第 {index} 个 span 耗时超出支持范围")
         try:
             status_code = int(row.get("status_code", 0))
         except (TypeError, ValueError, OverflowError):
@@ -308,12 +309,13 @@ def _imported_trace(records: list[dict[str, Any]], label: str) -> dict[str, Any]
             "start_ms": 0.0,
             "end_ms": duration_ms,
             "attributes": attributes,
+            "resource_attributes": _import_attributes(row.get("resource_attributes")),
             "status_code": status_code,
             "error": bool(row.get("error", False)) or status_code == 2,
         })
 
     if len(trace_ids) != 1:
-        raise TraceCompareError(f"{label} input must contain exactly one trace_id")
+        raise TraceCompareError(f"{label}输入必须包含唯一的 trace_id")
     origin = min(span["start_time_unix_nano"] for span in parsed)
     for span in parsed:
         span["start_ms"] = float(span["start_time_unix_nano"] - origin) / 1_000_000
@@ -325,13 +327,25 @@ def _imported_trace(records: list[dict[str, Any]], label: str) -> dict[str, Any]
 
 
 def _attribute_deltas(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[dict[str, Any]]:
-    baseline = before["attributes"] if before else {}
-    current = after["attributes"] if after else {}
-    return [
-        {"key": key, "baseline": baseline.get(key), "current": current.get(key)}
-        for key in sorted(baseline.keys() | current.keys())
-        if key not in baseline or key not in current or baseline[key] != current[key]
-    ]
+    changes = []
+    for scope, field in (("span", "attributes"), ("resource", "resource_attributes")):
+        baseline = before[field] if before else {}
+        current = after[field] if after else {}
+        changes.extend(
+            {
+                "key": key,
+                "scope": scope,
+                "baseline": baseline.get(key),
+                "current": current.get(key),
+                "baseline_present": key in baseline,
+                "current_present": key in current,
+            }
+            for key in sorted(baseline.keys() | current.keys())
+            if key not in baseline or key not in current or (
+                json.dumps(baseline[key], sort_keys=True) != json.dumps(current[key], sort_keys=True)
+            )
+        )
+    return changes
 
 
 def _imported_span_deltas(
@@ -422,8 +436,8 @@ def _imported_summary(
 
 def compare_imported_traces(baseline_spans: list[dict[str, Any]], current_spans: list[dict[str, Any]]) -> dict[str, Any]:
     """Compare two imported OTLP traces, retaining data needed for timeline navigation."""
-    baseline = _imported_trace(baseline_spans, "baseline")
-    current = _imported_trace(current_spans, "current")
+    baseline = _imported_trace(baseline_spans, "基准")
+    current = _imported_trace(current_spans, "当前")
     baseline_analysis = _critical_path_analysis(baseline)
     current_analysis = _critical_path_analysis(current)
     critical_keys = set()
@@ -534,19 +548,19 @@ def compare_traces(
 ) -> dict[str, Any]:
     """Compare two single-trace JSONL files and return span/service latency deltas."""
     if not percentiles:
-        raise TraceCompareError("at least one percentile is required")
+        raise TraceCompareError("至少需要一个百分位")
     normalized_percentiles: list[float] = []
     for value in percentiles:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            raise TraceCompareError("percentiles must be finite numbers from 0 to 100")
+            raise TraceCompareError("百分位必须是 0 到 100 之间的有限数值")
         if value < 0 or value > 100:
-            raise TraceCompareError("percentiles must be from 0 to 100")
+            raise TraceCompareError("百分位必须在 0 到 100 之间")
         if float(value) not in normalized_percentiles:
             normalized_percentiles.append(float(value))
     normalized_percentiles.sort()
 
-    baseline = _read_trace(baseline_path, "baseline")
-    current = _read_trace(current_path, "current")
+    baseline = _read_trace(baseline_path, "基准")
+    current = _read_trace(current_path, "当前")
     _assign_match_keys(baseline)
     _assign_match_keys(current)
     baseline_path_keys = _critical_path(baseline)

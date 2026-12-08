@@ -159,7 +159,7 @@ export default function App() {
   const demoOnly = health?.capabilities.demo_only === true
   const selectedProject = projects.find(item => item.id === run?.project_id)
   const visibleRuns = runs.filter(item => (filter === 'all' || (filter === 'active' ? !terminal.has(item.status) : item.status === filter)) && (!search || `${item.title} ${item.id} ${projects.find(project => project.id === item.project_id)?.name || ''}`.toLowerCase().includes(search.toLowerCase())))
-  const title = { runs: '调查工作台', projects: '项目注册表', memories: '知识记忆', evaluation: '评测中心', compare: '运行对比', trace_compare: '链路对比', service_map: 'Service Map', live_tail: '实时 Trace', error_groups: '错误聚合', route_latency: '路由延迟排行' }[view]
+  const title = { runs: '调查工作台', projects: '项目注册表', memories: '知识记忆', evaluation: '评测中心', compare: '运行对比', trace_compare: '链路对比', service_map: '服务地图', live_tail: '实时 Trace', error_groups: '错误聚合', route_latency: '路由延迟排行' }[view]
   const subtitle = { runs: '从线索到验证，每一步都有证据。', projects: '连接代码仓库，定义可信的执行边界。', memories: '只沉淀通过回归验证的工程经验。', evaluation: '用可复现的结果，衡量调查与修复质量。', compare: '将两次真实调查并排，审阅证据、用量与结果差异。', trace_compare: '并排比较两条已导入链路的耗时、关键路径、服务与跨度属性变化。', service_map: '从已导入的 OTLP spans 查看观测到的服务关系与 trace。', live_tail: '跟随新到达的 trace，筛选异常并直接打开时间线。', error_groups: '按异常类型查看失败频次、受影响服务和对应错误链路。', route_latency: '按服务、时间范围和 HTTP 路由比较请求量、错误率与耗时。' }[view]
 
   return <div className="app-shell">
@@ -175,7 +175,7 @@ export default function App() {
         <button className={view === 'evaluation' ? 'active' : ''} onClick={() => navigate('evaluation')}><FlaskConical size={18}/><span>评测中心</span></button>
         <button className={view === 'compare' ? 'active' : ''} onClick={() => navigate('compare')}><GitCompareArrows size={18}/><span>运行对比</span></button>
         <button className={view === 'trace_compare' ? 'active' : ''} onClick={() => navigate('trace_compare')}><GitCompareArrows size={18}/><span>链路对比</span></button>
-        <button className={view === 'service_map' ? 'active' : ''} onClick={() => navigate('service_map')}><Share2 size={18}/><span>Service Map</span></button>
+        <button className={view === 'service_map' ? 'active' : ''} onClick={() => navigate('service_map')}><Share2 size={18}/><span>服务地图</span></button>
         <button className={view === 'live_tail' ? 'active' : ''} onClick={() => navigate('live_tail')}><Radio size={18}/><span>实时 Trace</span></button>
         <button className={view === 'route_latency' ? 'active' : ''} onClick={() => navigate('route_latency')}><BarChart3 size={18}/><span>路由延迟排行</span></button>
         <button className={view === 'error_groups' ? 'active' : ''} onClick={() => navigate('error_groups')}><Bug size={18}/><span>错误聚合</span></button>

@@ -66,9 +66,13 @@ describe('live trace tail', () => {
     await waitFor(() => expect(container.querySelectorAll('.live-tail-item-main')[0]?.textContent).toContain(traceId))
     expect(screen.getByRole('link', { name: `打开 Trace ${traceId} 时间线` }).getAttribute('href')).toBe(trace.detail_url)
     expect(screen.getByRole('link', { name: `打开 Trace ${traceId} 调查工作区` }).getAttribute('href')).toBe(trace.investigation_url)
+    expect(screen.getByRole('link', { name: `将 Trace ${traceId} 设为基线` }).getAttribute('href')).toBe(`/?view=trace_compare&baseline_trace_id=${traceId}`)
+    expect(screen.getByRole('link', { name: `将 Trace ${traceId} 设为当前` }).getAttribute('href')).toBe(`/?view=trace_compare&current_trace_id=${traceId}`)
     await user.click(screen.getByRole('button', { name: /GET \/charge/ }))
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
     expect(screen.getByText('目标 span')).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: '设为基线' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&baseline_trace_id=${traceId}`)
+    expect(screen.getAllByRole('link', { name: '设为当前' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&current_trace_id=${traceId}`)
     expect(document.getElementById('live-tail-span-span-1')?.className).toContain('is-error-focus')
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
 

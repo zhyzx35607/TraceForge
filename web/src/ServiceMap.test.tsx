@@ -119,9 +119,13 @@ describe('service map navigation', () => {
     expect((screen.getByRole('combobox', { name: 'Trace 状态' }) as HTMLSelectElement).value).toBe('error')
     await waitFor(() => expect(request).toHaveBeenCalledWith('/api/traces/search?search=billing&status=error', expect.any(Object)))
     expect(await screen.findByText('1 条结果')).toBeTruthy()
+    expect(screen.getByRole('link', { name: `将 Trace ${traceId} 设为基线` }).getAttribute('href')).toBe(`/?view=trace_compare&baseline_trace_id=${traceId}`)
+    expect(screen.getByRole('link', { name: `将 Trace ${traceId} 设为当前` }).getAttribute('href')).toBe(`/?view=trace_compare&current_trace_id=${traceId}`)
     await user.click(screen.getByRole('button', { name: '打开' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${traceId}`, expect.any(Object)))
     expect(await screen.findByText('TRACE DETAIL')).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: '设为基线' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&baseline_trace_id=${traceId}`)
+    expect(screen.getAllByRole('link', { name: '设为当前' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&current_trace_id=${traceId}`)
   })
 
   it('saves, renames, and deletes a named trace filter', async () => {

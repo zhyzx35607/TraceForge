@@ -290,8 +290,12 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
 
     def trace_search(filters: dict) -> dict:
         spans = store.trace_spans()
-        matches = filter_spans(spans, filters)
-        match_ids = {span["trace_id"] for span in matches}
+        matches = filter_spans(spans, {**filters, "search": ""})
+        search = filters.get("search", "").strip().casefold()
+        match_ids = {
+            span["trace_id"] for span in matches
+            if search in span["service"].casefold() or search in span["trace_id"].casefold()
+        }
         grouped: dict[str, list[dict]] = defaultdict(list)
         for span in spans:
             if span["trace_id"] in match_ids:
@@ -348,15 +352,15 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         baseline_id = payload.baseline_trace_id
         current_id = payload.current_trace_id
         if baseline_id == current_id:
-            raise HTTPException(422, "请选择两条不同的 Trace")
+            raise HTTPException(422, "请选择两条不同的链路")
         baseline = store.trace_details(baseline_id)
         current = store.trace_details(current_id)
         if not baseline or not current:
-            raise HTTPException(404, "比较所需的 Trace 不存在")
+            raise HTTPException(404, "比较所需的链路不存在")
         try:
             return compare_imported_traces(baseline, current)
         except TraceCompareError as exc:
-            raise HTTPException(422, f"Trace 数据无法比较：{exc}") from exc
+            raise HTTPException(422, f"链路数据无法比较：{exc}") from exc
 
     @app.get("/api/traces/search")
     def search_traces(search: str = "", after: float | None = None, before: float | None = None,

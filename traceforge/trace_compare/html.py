@@ -28,7 +28,7 @@ def _duration(value: Any) -> str:
 
 def _delta(value: Any) -> str:
     if value is None:
-        return "new span"
+        return "新增 span"
     value = _number(value)
     return f"{'+' if value > 0 else ''}{value:.2f} ms"
 
@@ -36,7 +36,7 @@ def _delta(value: Any) -> str:
 def _change_label(value: Any, before: dict[str, Any] | None, after: dict[str, Any] | None) -> str:
     if value is not None:
         return _delta(value)
-    return "new span" if before is None and after is not None else "removed span"
+    return "新增 span" if before is None and after is not None else "已移除 span"
 
 
 def _source_link(span: dict[str, Any] | None) -> str:
@@ -94,7 +94,7 @@ def _span_depth(spans: list[dict[str, Any]]) -> dict[str, int]:
 def _bar(span: dict[str, Any] | None, *, start: float, scale: float, changed: bool,
          critical: bool, current: bool) -> str:
     if span is None:
-        return '<span class="absent">not present</span>'
+        return '<span class="absent">不存在</span>'
     span_start = _number(span.get("start_ms")) - start
     duration = max(0.0, _number(span.get("duration_ms")))
     left = max(0.0, min(100.0, span_start / scale * 100)) if scale > 0 else 0.0
@@ -144,12 +144,12 @@ def _timeline_rows(report: dict[str, Any]) -> tuple[str, float, float, int]:
         service = item.get("service", anchor_span.get("service", "unknown"))
         baseline_id = before.get("span_id", "—") if before else "—"
         current_id = after.get("span_id", "—") if after else "—"
-        badge = '<span class="critical-tag">critical path</span>' if critical else ""
+        badge = '<span class="critical-tag">关键路径</span>' if critical else ""
         row_class = "timeline-row" + (" row-critical" if critical else "")
         rows.append(
             f'<div class="{row_class}" data-match="{_text(key)}">'
             f'<div class="span-label" style="--depth:{depth}"><strong>{_text(name)}</strong>'
-            f'<small>{_text(service)} · IDs: {_text(baseline_id)} → {_text(current_id)}</small>{badge}'
+            f'<small>{_text(service)} · Span ID：{_text(baseline_id)} → {_text(current_id)}</small>{badge}'
             f'<span class="row-source">{_source_link(after) or _source_link(before)}</span></div>'
             f'<div class="track"><div class="track-inner">'
             f'{_bar(before, start=baseline_start, scale=scale, changed=regressed, critical=critical, current=False)}'
@@ -180,7 +180,7 @@ def _regression_rows(report: dict[str, Any]) -> str:
             critical = key in set(path.get("baseline", [])) | set(path.get("current", []))
         pct = item.get("delta_pct")
         pct_label = "—" if pct is None else f"{_number(pct):+.1f}%"
-        critical_badge = '<span class="critical-tag">critical</span>' if critical else ""
+        critical_badge = '<span class="critical-tag">关键路径</span>' if critical else ""
         rows.append(
             f'<tr class="{"largest" if index == 0 and positive else ""}">'
             f'<td class="rank">{index + 1:02d}</td>'
@@ -193,7 +193,7 @@ def _regression_rows(report: dict[str, Any]) -> str:
             f'<td>{critical_badge}</td>'
             f'</tr>'
         )
-    return "\n".join(rows) or '<tr><td colspan="6" class="empty">No paired spans to compare.</td></tr>'
+    return "\n".join(rows) or '<tr><td colspan="6" class="empty">没有可配对比较的 span。</td></tr>'
 
 
 def _service_rows(report: dict[str, Any]) -> str:
@@ -215,7 +215,7 @@ def _service_rows(report: dict[str, Any]) -> str:
             f'<td><small>{_percentile_summary(service.get("current_percentiles"))}</small></td>'
             f'<td class="percentile-deltas">{"".join(percentile_cells) or "—"}</td></tr>'
         )
-    return "\n".join(rows) or '<tr><td colspan="5" class="empty">No service data.</td></tr>'
+    return "\n".join(rows) or '<tr><td colspan="5" class="empty">没有服务数据。</td></tr>'
 
 
 def render_html(report: dict[str, Any]) -> str:
@@ -239,20 +239,20 @@ def render_html(report: dict[str, Any]) -> str:
             segment_labels[key] = f"{item.get('service', 'unknown')} / {item.get('name', 'span')}"
     changed_label = (
         ", ".join(str(segment_labels.get(key, key)) for key in changed)
-        if changed else "No changed critical-path segments"
+        if changed else "关键路径没有变化"
     )
-    percentiles = ", ".join(f"p{_text(value)}" for value in report.get("percentiles", [])) or "configured"
+    percentiles = "、".join(f"p{_text(value)}" for value in report.get("percentiles", [])) or "默认配置"
     scale = max(
         _trace_end(baseline.get("spans", []), baseline_start),
         _trace_end(current.get("spans", []), current_start),
         1.0,
     )
     return f'''<!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trace regression report</title>
+<title>TraceForge 链路比较报告</title>
 <style>
 :root{{--bg:#0b1220;--panel:#111c2d;--panel2:#152237;--line:#263750;--text:#e8f0fa;--muted:#91a4bd;--cyan:#4fd1e8;--green:#36d399;--red:#fb7185;--amber:#f6c76d;--zoom:1}}
 *{{box-sizing:border-box}}body{{margin:0;background:radial-gradient(ellipse at 85% -10%,#19304a 0,transparent 38%),var(--bg);color:var(--text);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}}
@@ -266,23 +266,23 @@ footer{{color:var(--muted);font-size:11px;margin:18px 4px}}@media(max-width:780p
 </head>
 <body>
 <main>
- <header class="hero"><div><div class="eyebrow">TraceForge · performance comparison</div><h1>Trace-to-trace latency report</h1><p class="lede">Compare matched operations and service latency distributions. Timeline bars share a scale; source links open the original JSONL event.</p><div class="chips"><span class="chip">{span_count} matched or changed spans</span><span class="chip">Summaries: {_text(percentiles)}</span><span class="chip">Units: milliseconds</span></div></div></header>
+ <header class="hero"><div><div class="eyebrow">TraceForge · 性能比较</div><h1>链路耗时比较报告</h1><p class="lede">比较配对操作与服务耗时分布。两条时间线共用刻度，来源链接可打开原始 JSONL 记录。</p><div class="chips"><span class="chip">{span_count} 个已配对或有变化的 span</span><span class="chip">统计分位：{_text(percentiles)}</span><span class="chip">单位：毫秒</span></div></div></header>
  <section class="summary">
-  <article><label>Baseline</label><strong>{_text(baseline.get("label", "baseline"))}</strong><small>{_text(baseline.get("path", ""))}</small></article>
-  <article><label>Current</label><strong>{_text(current.get("label", "current"))}</strong><small>{_text(current.get("path", ""))}</small></article>
-  <article><label>Critical-path changes</label><strong class="changed">{len(changed)} changed segment{'s' if len(changed) != 1 else ''}</strong><small>{_text(changed_label)}</small></article>
+  <article><label>基准链路</label><strong>{_text(baseline.get("label", "基准"))}</strong><small>{_text(baseline.get("path", ""))}</small></article>
+  <article><label>当前链路</label><strong>{_text(current.get("label", "当前"))}</strong><small>{_text(current.get("path", ""))}</small></article>
+  <article><label>关键路径变化</label><strong class="changed">{len(changed)} 段有变化</strong><small>{_text(changed_label)}</small></article>
  </section>
  <section class="panel">
-  <div class="panel-head"><div><h2>Aligned span timelines</h2><p>Rows use stable operation paths; missing spans remain visible for comparison.</p></div><label class="zoom-control">Synchronized zoom <input id="zoom" type="range" min="100" max="400" step="25" value="100"><output id="zoom-value">100%</output></label></div>
+  <div class="panel-head"><div><h2>Span 时间线并排对照</h2><p>按稳定的操作路径配对展示，缺失的 span 也会保留在比较中。</p></div><label class="zoom-control">同步缩放 <input id="zoom" type="range" min="100" max="400" step="25" value="100"><output id="zoom-value">100%</output></label></div>
   <div class="timeline-scroll"><div class="timeline-grid" style="--zoom:1">
-   <div class="timeline-head"><div>Span / service</div><div>Baseline · {_text(baseline.get("label", "baseline"))}</div><div>Current · {_text(current.get("label", "current"))}</div><div>Δ latency</div></div>
-   {rows or '<div class="empty">No spans found.</div>'}
+   <div class="timeline-head"><div>Span / 服务</div><div>基准 · {_text(baseline.get("label", "基准"))}</div><div>当前 · {_text(current.get("label", "当前"))}</div><div>耗时变化</div></div>
+   {rows or '<div class="empty">没有 span。</div>'}
   </div></div>
-  <div class="legend"><span><i class="dot"></i>baseline</span><span><i class="dot now"></i>current</span><span><i class="dot regressed"></i>regression</span><span><i class="dot path"></i>critical path</span></div>
+  <div class="legend"><span><i class="dot"></i>基准链路</span><span><i class="dot now"></i>当前链路</span><span><i class="dot regressed"></i>耗时增加</span><span><i class="dot path"></i>关键路径</span></div>
  </section>
- <section class="panel"><div class="panel-head"><div><h2>Ranked span regressions</h2><p>Largest positive latency change is emphasized first.</p></div></div><div class="table-wrap"><table><thead><tr><th>#</th><th>Span</th><th>Baseline</th><th>Current</th><th>Change</th><th>Path</th></tr></thead><tbody>{regression_rows}</tbody></table></div></section>
- <section class="panel"><div class="panel-head"><div><h2>Service latency summaries</h2><p>Percentiles are calculated over each service's span durations.</p></div></div><div class="table-wrap"><table class="service-table"><thead><tr><th>Service</th><th>Span count</th><th>Baseline percentiles</th><th>Current percentiles</th><th>Percentile change</th></tr></thead><tbody>{service_rows}</tbody></table></div></section>
- <footer>All calculations use the supplied trace spans. Timeline scale maximum: {_text(f'{scale:.2f} ms')} · baseline origin {_text(f'{baseline_start:.2f} ms')} · current origin {_text(f'{current_start:.2f} ms')}.</footer>
+ <section class="panel"><div class="panel-head"><div><h2>Span 耗时变化排序</h2><p>耗时增加最多的 span 排在前面。</p></div></div><div class="table-wrap"><table><thead><tr><th>序号</th><th>Span</th><th>基准耗时</th><th>当前耗时</th><th>变化</th><th>路径</th></tr></thead><tbody>{regression_rows}</tbody></table></div></section>
+ <section class="panel"><div class="panel-head"><div><h2>服务耗时统计</h2><p>按每个服务的 span 耗时计算百分位数。</p></div></div><div class="table-wrap"><table class="service-table"><thead><tr><th>服务</th><th>Span 数量</th><th>基准百分位</th><th>当前百分位</th><th>百分位变化</th></tr></thead><tbody>{service_rows}</tbody></table></div></section>
+ <footer>所有计算均基于所提供的 trace spans。时间线刻度上限：{_text(f'{scale:.2f} ms')} · 基准起点 {_text(f'{baseline_start:.2f} ms')} · 当前起点 {_text(f'{current_start:.2f} ms')}。</footer>
 </main>
 <script>
 const zoom = document.getElementById('zoom');

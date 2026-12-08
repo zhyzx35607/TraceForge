@@ -53,9 +53,31 @@ traceforge compare baseline.jsonl current.jsonl --percentiles 50,90,99 --html re
 
 ## 已导入链路并排比较
 
-工作台可以并排比较已导入的两条链路。先在“实时 Trace”页面选择并导入 OTLP JSON 文件，再打开“链路对比”，分别选择基线链路和当前链路。页面汇总两条链路的总耗时、关键路径和服务耗时，并按服务与操作配对跨度，列出耗时变化、错误状态和相同跨度的属性差异。可按服务、耗时变化和错误状态筛选差异行；点击差异行即可打开对应链路的“实时 Trace”时间线并定位到跨度。
+工作台可并排比较两条已导入链路，查看总耗时、关键路径、服务耗时和相同 span 的属性变化。span 按服务与操作路径配对，两条链路的 trace ID 和 span ID 可以不同。
 
-可以导入 `examples/error-groups/repeated-errors.json`，然后选择其中的 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 和 `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 进行核对。两条链路的 `POST /checkout` 跨度分别耗时 120 ms 和 100 ms，并记录了不同的 HTTP 状态码；第一条链路还包含支付授权跨度，便于查看未配对的操作。
+1. 启动工作台，在“服务地图”点击“导入 OTLP JSON”，选择 `examples/error-groups/repeated-errors.json`。
+2. 打开“链路对比”，将 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 选为“基线链路”，将 `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 选为“当前链路”，点击“开始比较”。也可从“实时 Trace”或“服务地图”的链路结果点击“设为基线”或“设为当前”预选一侧。
+3. 核对并排摘要、关键路径、服务耗时变化和 span 属性差异。耗时差值按当前减基线计算，正数表示当前变慢，负数表示当前变快。
+4. 选择服务 `payments`，将“最小耗时变化”设为 `10` ms，再将“错误状态”选为“错误状态变化”，可筛出 `POST /checkout`。最小耗时变化按差值的绝对值筛选，“变化方向”可进一步选择当前变慢或当前变快。
+5. 在差异行点击“查看基线时间线”或“查看当前时间线”，打开对应链路的“实时 Trace”详情并高亮该 span。关键路径中的“定位时间线”也可跳转到对应位置。
+
+这份 fixture 导入 6 个 span，比较结果可与以下数据核对。
+
+| 项目 | 基线链路 | 当前链路 | 当前减基线 |
+| --- | --- | --- | --- |
+| 总耗时 | 120 ms | 100 ms | -20 ms |
+| 关键路径时长 | 120 ms | 100 ms | -20 ms |
+| `payments` 服务耗时 | 200 ms | 100 ms | -100 ms |
+| `POST /checkout` 耗时 | 120 ms | 100 ms | -20 ms |
+| `http.response.status_code` 属性 | 200 | 504 | 属性变化 |
+
+服务耗时为该服务所有 span 的耗时之和，嵌套 span 的时间会重叠，因此该值可以超过链路总耗时。基线链路还包含 `authorize-payment` 和 `retry-payment-authorization`，在当前链路中显示为未配对的操作。
+
+构建好 `web/` 页面后，在仓库根目录运行以下冒烟命令。脚本会启动真实 HTTP 服务，以临时数据目录导入同一份 fixture，通过运行中的 API 和页面交互验证链路选择、耗时与属性差异、服务与错误筛选及两侧时间线跳转，并保存结果。
+
+```sh
+python scripts/smoke_trace_compare.py --report docs/evidence/trace-compare-smoke.json
+```
 
 ## Docker 演示
 
@@ -82,13 +104,13 @@ Compose 将服务绑定到 loopback。演示仅开放内置 Checkout 样例，�
 
 错误聚合根据已导入的 span 错误状态、异常类型和消息归并失败请求，展示出现次数、首次与最近发生时间、受影响服务和代表性错误。可按时间范围、服务和异常关键词筛选；打开分组可查看对应的真实 trace，并从错误 span 跳转到实时 Trace 时间线。没有异常类型或消息的失败请求会单独列出。页面默认显示最近 24 小时；内置示例包含较早的请求，导入后选择“全部时间”即可查看全部分组。
 
-可以通过工作台“实时 Trace”页面的导入入口载入本仓库的 OTLP JSON 示例，再打开“错误聚合”查看重复异常和不同异常的归组结果：
+可以通过工作台“服务地图”页面的“导入 OTLP JSON”载入本仓库示例，再打开“错误聚合”查看重复异常和不同异常的归组结果。
 
 ```text
 examples/error-groups/repeated-errors.json
 ```
 
-在工作台打开“实时 Trace”，选择该文件并导入。源码运行时先在 `web/` 执行 `npm ci && npm run build`，后端会提供构建好的页面。也可以运行 `python scripts/smoke_error_groups.py`，由脚本通过测试客户端创建临时应用、检查页面资源，再调用导入接口载入示例并核对分组、时间与服务筛选和错误 span 定位。
+在工作台打开“服务地图”，选择该文件并导入。源码运行时先在 `web/` 执行 `npm ci && npm run build`，后端会提供构建好的页面。也可以运行 `python scripts/smoke_error_groups.py`，由脚本通过测试客户端创建临时应用、检查页面资源，再调用导入接口载入示例并核对分组、时间与服务筛选和错误 span 定位。
 
 ## 接口延迟排行
 
@@ -96,7 +118,7 @@ examples/error-groups/repeated-errors.json
 
 请求量按入口 span 计数。错误率为被识别为错误的入口 span 数除以请求量，沿用 Trace 查询中的错误判定。P50 和 P95 使用最近秩法，不做插值：将耗时从小到大排序，取 `ceil(分位数 × 请求数)` 位置的值，位置从 1 开始。选择接口后会显示该范围内耗时最长的真实请求，可打开其 Trace，并定位到该服务入口 span。
 
-可以通过“实时 Trace”的导入入口载入原创样例。样例包含不同请求量、服务、成功与错误状态、慢请求，以及缺少 `http.route` 的未归一化记录：
+可以通过“服务地图”的“导入 OTLP JSON”载入原创样例。样例包含不同请求量、服务、成功与错误状态、慢请求，以及缺少 `http.route` 的未归一化记录。
 
 ```text
 examples/route-latency/checkout-routes.json
@@ -106,22 +128,40 @@ examples/route-latency/checkout-routes.json
 
 构建好 `web/` 页面后，也可在仓库根目录运行 `python scripts/smoke_route_latency.py`。脚本会启动真实 HTTP 服务，在临时数据目录导入该样例，验证服务、时间范围筛选、排行、最慢入口 span 和时间线链接；加 `--report docs/evidence/route-latency-smoke.json` 可保存本次冒烟结果。
 
-## 快速启动（Windows）
+## 快速启动
 
-从源码运行需要 Python 3.11+、Node.js 22+、uv。在仓库目录执行：
+从源码运行需要 Python 3.11+ 和 Node.js 22+。在仓库目录创建位于 `$TMPDIR/venv` 的临时虚拟环境。macOS/Linux 可直接运行以下命令。
 
-```powershell
-uv sync --extra dev
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -e ".[dev]"
 cd web
 npm ci
 npm run build
 cd ..
-.venv\Scripts\python.exe -m traceforge serve
+python -m traceforge serve
+```
+
+Windows PowerShell 使用以下命令。
+
+```powershell
+if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
+$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
+python -m venv $traceforgeVenv
+& "$traceforgeVenv\Scripts\Activate.ps1"
+python -m pip install -e ".[dev]"
+cd web
+npm ci
+npm run build
+cd ..
+python -m traceforge serve
 ```
 
 打开 `http://127.0.0.1:8710`，点击“离线演示”，审阅后批准补丁。演示运行的是仓库内可信的合成 Python 服务，不需要 API Key 或 Docker。测试前后都在副本中运行，原始样例持续保持有缺陷的状态，便于重复演示。
 
-macOS/Linux 的启动命令为 `.venv/bin/python -m traceforge serve`。项目包含对应 CI 配置，但请以实际运行结果为准。
+后续命令均在已激活虚拟环境的终端执行。项目包含对应 CI 配置，请以实际运行结果为准。
 
 也可以安装已构建的 wheel。wheel 内含前端、演示、十个旧版基准案例和 60 个多语言事故案例；安装后的用户无需 Node.js 或源码目录。构建、独立安装和复现步骤见 [发布包说明](docs/release.md)。这不包含 Python 解释器、Docker 或第三方 Python 依赖，依赖仍由安装器解析安装。
 
@@ -131,7 +171,7 @@ macOS/Linux 的启动命令为 `.venv/bin/python -m traceforge serve`。项目�
 
 ```powershell
 $env:TRACEFORGE_ALLOWED_ROOTS = '["D:/project/my-service"]'
-.venv\Scripts\python.exe -m traceforge serve
+python -m traceforge serve
 ```
 
 测试命令示例：`["python", "-m", "unittest", "discover", "-v"]`。命令用参数数组执行，不经 shell 拼接。
@@ -149,20 +189,27 @@ $env:TRACEFORGE_BASE_URL = 'https://your-compatible-provider/v1'
 $env:TRACEFORGE_API_KEY = '<在本机设置>'
 $env:TRACEFORGE_MODEL = '<该服务实际支持的模型>'
 $env:TRACEFORGE_API_STYLE = 'responses' # 或 chat
-.venv\Scripts\python.exe -m traceforge serve
+python -m traceforge serve
 ```
 
-先运行 `.venv\Scripts\python.exe -m traceforge doctor` 检查依赖与模型列表；加 `--smoke` 会发起一次最小生成请求，可能产生服务费用。列表中存在模型只证明它被列出，不能证明生成或函数调用可用。不要在启动脚本或仓库文件中填写密钥。
+先运行 `python -m traceforge doctor` 检查依赖与模型列表。加 `--smoke` 会发起一次最小生成请求，可能产生服务费用。列表中存在模型只证明它被列出，不能证明生成或函数调用可用。不要在启动脚本或仓库文件中填写密钥。
 
 模型服务需要支持 Function Calling。系统提供 `search`、`read`、`finish` 三个工具，限制步数、总时间、上下文和实际 Token 用量。拒绝未知工具、无效参数和不存在的引用。模型不能指定任意执行命令。
 
-Windows 可使用隐藏输入启动，避免将 Key 写进命令历史：
+Windows 设置好上述服务地址和模型后，可使用隐藏输入启动，避免将密钥写进命令历史。
 
 ```powershell
-./scripts/start-live.ps1 -BaseUrl 'http://127.0.0.1:8788/v1' -Model 'deepseek-v4.1-flash'
+$previousApiKey = $env:TRACEFORGE_API_KEY
+$secureApiKey = Read-Host '请输入模型服务密钥' -AsSecureString
+try {
+    $env:TRACEFORGE_API_KEY = [System.Net.NetworkCredential]::new('', $secureApiKey).Password
+    python -m traceforge serve
+} finally {
+    $env:TRACEFORGE_API_KEY = $previousApiKey
+}
 ```
 
-这是本次验证的本地网关配置；需先启动你自己的网关。脚本优先使用已有 `TRACEFORGE_API_KEY`，否则提示隐藏输入，仅在进程环境中传递。停止服务后恢复之前的提供方环境。网页不会保存模型密钥。
+密钥仅在进程环境中传递，停止服务后恢复之前的密钥环境变量。网页不会保存模型密钥。
 
 仓库材料和输入日志会作为证据发送到你配置的服务。本次 live 验收仅使用项目自带合成样例；此前旧服务的 403、429 和超时保留在历史记录中，未算作成功。模型名称记录的是请求配置，不证明网关实际路由到哪一底层模型。
 
@@ -185,12 +232,12 @@ Windows 可使用隐藏输入启动，避免将 Key 写进命令历史：
 ## 验证与评测
 
 ```powershell
-.venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe -m traceforge evaluate
-.venv\Scripts\python.exe -m traceforge retrieval-evaluate
-.venv\Scripts\python.exe -m traceforge benchmark --mode oracle
+python -m pytest -q
+python -m traceforge evaluate
+python -m traceforge retrieval-evaluate
+python -m traceforge benchmark --mode oracle
 # 已配置可用模型且 Docker 就绪后，可先执行单个真实模型案例：
-.venv\Scripts\python.exe -m traceforge benchmark --mode live --case unit_conversion
+python -m traceforge benchmark --mode live --case unit_conversion
 cd web
 npm run build
 ```

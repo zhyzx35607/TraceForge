@@ -33,7 +33,14 @@ type SpanDelta = {
   current: CompareSpan | null
   baseline_attributes: Record<string, unknown>
   current_attributes: Record<string, unknown>
-  attribute_deltas: { key: string; baseline: unknown; current: unknown }[]
+  attribute_deltas: {
+    key: string
+    baseline: unknown
+    current: unknown
+    baseline_present?: boolean
+    current_present?: boolean
+    scope?: 'span' | 'resource'
+  }[]
   delta_ms: number | null
   delta_pct: number | null
   error_changed: boolean
@@ -58,7 +65,7 @@ type TraceComparisonResult = {
 const formatMs = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
 const formatPercent = (value: number | null) => value === null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-const formatAttribute = (value: unknown) => value === undefined ? '（不存在）' : JSON.stringify(value)
+const formatAttribute = (value: unknown, present = value !== undefined) => present ? JSON.stringify(value) : '（不存在）'
 
 function timelineHref(traceId: string, spanId: string) {
   const query = new URLSearchParams({ view: 'live_tail', trace_id: traceId, span_id: spanId })
@@ -86,8 +93,8 @@ export default function TraceComparison() {
   const [traceLoading, setTraceLoading] = useState(true)
   const [traceError, setTraceError] = useState('')
   const [traceSearch, setTraceSearch] = useState('')
-  const [baselineId, setBaselineId] = useState('')
-  const [currentId, setCurrentId] = useState('')
+  const [baselineId, setBaselineId] = useState(() => new URLSearchParams(window.location.search).get('baseline_trace_id') || '')
+  const [currentId, setCurrentId] = useState(() => new URLSearchParams(window.location.search).get('current_trace_id') || '')
   const [result, setResult] = useState<TraceComparisonResult | null>(null)
   const [compareLoading, setCompareLoading] = useState(false)
   const [compareError, setCompareError] = useState('')
@@ -102,6 +109,8 @@ export default function TraceComparison() {
     try {
       const response = await api<TraceSearchResult>('/traces/search')
       setTraces(response.traces)
+      setBaselineId(selected => response.traces.some(trace => trace.trace_id === selected) ? selected : '')
+      setCurrentId(selected => response.traces.some(trace => trace.trace_id === selected) ? selected : '')
     } catch (reason) {
       setTraceError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -114,8 +123,8 @@ export default function TraceComparison() {
   const visibleTraces = useMemo(() => {
     const needle = traceSearch.trim().toLocaleLowerCase()
     if (!needle) return traces
-    return traces.filter(trace => `${trace.trace_id} ${trace.services.join(' ')}`.toLocaleLowerCase().includes(needle))
-  }, [traces, traceSearch])
+    return traces.filter(trace => trace.trace_id === baselineId || trace.trace_id === currentId || `${trace.trace_id} ${trace.services.join(' ')}`.toLocaleLowerCase().includes(needle))
+  }, [traces, traceSearch, baselineId, currentId])
 
   const selectedBaseline = traces.find(trace => trace.trace_id === baselineId)
   const selectedCurrent = traces.find(trace => trace.trace_id === currentId)
@@ -153,30 +162,30 @@ export default function TraceComparison() {
     }
   }
 
-  const selectionReady = baselineId && currentId && baselineId !== currentId
+  const selectionReady = selectedBaseline && selectedCurrent && baselineId !== currentId && !traceLoading
 
   return <section className="trace-comparison-page">
     <div className="trace-compare-toolbar">
       <div><GitCompareArrows size={17}/><span>选择已导入的链路，查看发布前后的耗时与属性变化。</span></div>
-      <button className="button secondary small" onClick={() => void loadTraces()} disabled={traceLoading}><RefreshCw size={13} className={traceLoading ? 'trace-compare-spin' : ''}/>刷新链路</button>
+      <button className="button secondary small" onClick={() => void loadTraces()} disabled={traceLoading || compareLoading}><RefreshCw size={13} className={traceLoading ? 'trace-compare-spin' : ''}/>刷新链路</button>
     </div>
 
     <section className="trace-compare-picker">
       <div className="trace-compare-picker-heading"><div><h2>选择两条链路</h2><p>{traceLoading ? '正在读取已导入链路…' : `共找到 ${traces.length} 条已导入链路`}</p></div><label className="trace-compare-search"><Search size={14}/><input aria-label="搜索链路" placeholder="按链路 ID 或服务搜索" value={traceSearch} onChange={event => setTraceSearch(event.target.value)}/></label></div>
       {traceError && <div className="trace-compare-error" role="alert"><XCircle size={15}/>{traceError}</div>}
       <div className="trace-compare-selectors">
-        <label><span>基线链路</span><select aria-label="基线链路" value={baselineId} onChange={event => { setBaselineId(event.target.value); setResult(null) }} disabled={traceLoading}>
+        <label><span>基线链路</span><select aria-label="基线链路" value={baselineId} onChange={event => { setBaselineId(event.target.value); setResult(null) }} disabled={traceLoading || compareLoading}>
           <option value="">请选择基线链路</option>{visibleTraces.map(trace => <option key={trace.trace_id} value={trace.trace_id}>{formatTime(trace.started_at)} · {trace.services.join('、')} · {trace.span_count} 个跨度 · {trace.trace_id}</option>)}
         </select>{selectedBaseline && <small>{selectedBaseline.span_count} 个跨度 · {selectedBaseline.services.join('、')}</small>}</label>
         <ArrowRight className="trace-compare-pair-arrow" size={17}/>
-        <label><span>当前链路</span><select aria-label="当前链路" value={currentId} onChange={event => { setCurrentId(event.target.value); setResult(null) }} disabled={traceLoading}>
+        <label><span>当前链路</span><select aria-label="当前链路" value={currentId} onChange={event => { setCurrentId(event.target.value); setResult(null) }} disabled={traceLoading || compareLoading}>
           <option value="">请选择当前链路</option>{visibleTraces.map(trace => <option key={trace.trace_id} value={trace.trace_id}>{formatTime(trace.started_at)} · {trace.services.join('、')} · {trace.span_count} 个跨度 · {trace.trace_id}</option>)}
         </select>{selectedCurrent && <small>{selectedCurrent.span_count} 个跨度 · {selectedCurrent.services.join('、')}</small>}</label>
         <button className="button primary trace-compare-submit" onClick={() => void compare()} disabled={!selectionReady || compareLoading}>
           {compareLoading ? <LoaderCircle size={15} className="trace-compare-spin"/> : <Activity size={15}/>}开始比较
         </button>
       </div>
-      {!traces.length && !traceLoading && !traceError && <p className="trace-compare-empty">还没有已导入的链路。请先在服务拓扑页面导入 OTLP JSON 示例文件。</p>}
+      {!traces.length && !traceLoading && !traceError && <p className="trace-compare-empty">还没有已导入的链路。请前往服务地图导入 OTLP JSON。</p>}
       {baselineId && currentId && baselineId === currentId && <p className="trace-compare-hint">请选择两条不同的链路。</p>}
       {traceError && <p className="trace-compare-hint">仍可从左侧导航打开链路查询和调查工作台。</p>}
     </section>
@@ -208,7 +217,7 @@ export default function TraceComparison() {
             <div><span>基线 · {formatMs(span.baseline?.duration_ms)}{span.baseline?.error ? ' · 错误' : ''}</span>{span.baseline ? <a href={timelineHref(span.baseline.trace_id, span.baseline.span_id)}>查看基线时间线 <ArrowRight size={12}/></a> : <small>未找到配对跨度</small>}</div>
             <div><span>当前 · {formatMs(span.current?.duration_ms)}{span.current?.error ? ' · 错误' : ''}</span>{span.current ? <a href={timelineHref(span.current.trace_id, span.current.span_id)}>查看当前时间线 <ArrowRight size={12}/></a> : <small>未找到配对跨度</small>}</div>
           </div>
-          <div className="trace-compare-attributes"><strong>属性变化</strong>{span.attribute_deltas.length ? <div>{span.attribute_deltas.map(attribute => <div className="trace-compare-attribute" key={attribute.key}><code>{attribute.key}</code><span title={formatAttribute(attribute.baseline)}>{formatAttribute(attribute.baseline)}</span><ArrowRight size={12}/><span title={formatAttribute(attribute.current)}>{formatAttribute(attribute.current)}</span></div>)}</div> : <p>属性无变化</p>}</div>
+          <div className="trace-compare-attributes"><strong>属性变化</strong>{span.attribute_deltas.length ? <div>{span.attribute_deltas.map(attribute => <div className="trace-compare-attribute" key={`${attribute.scope ?? 'span'}:${attribute.key}`}><code>{attribute.scope === 'resource' ? '资源 · ' : ''}{attribute.key}</code><span title={formatAttribute(attribute.baseline, attribute.baseline_present)}>{formatAttribute(attribute.baseline, attribute.baseline_present)}</span><ArrowRight size={12}/><span title={formatAttribute(attribute.current, attribute.current_present)}>{formatAttribute(attribute.current, attribute.current_present)}</span></div>)}</div> : <p>属性无变化</p>}</div>
         </article>)}</div> : <div className="trace-compare-no-results"><Clock3 size={17}/><span>没有符合当前筛选条件的跨度差异。</span></div>}
       </section>
     </>}

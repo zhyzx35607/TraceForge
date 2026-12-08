@@ -33,6 +33,10 @@ function traceSearchQuery(filters: TraceSearchFilters) {
   return query.toString() ? `?${query}` : ''
 }
 
+function traceCompareUrl(side: 'baseline_trace_id' | 'current_trace_id', traceId: string) {
+  return `/?view=trace_compare&${side}=${encodeURIComponent(traceId)}`
+}
+
 function utcDateTime(value: string) {
   if (!value) return ''
   const date = new Date(value)
@@ -313,7 +317,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     <section className="trace-search-results" aria-label="匹配的 trace">
       <div className="trace-search-heading"><div><h2>匹配的 traces</h2><span>{traceLoading ? '正在查询…' : `${traceCount.toLocaleString('zh-CN')} 条结果`}</span></div></div>
       {traceLoading ? <div className="trace-search-empty"><LoaderCircle size={16} className="spin"/>正在搜索导入的 traces…</div>
-        : matchingTraces.length ? <div className="trace-search-list">{matchingTraces.map(trace => <article className="trace-search-item" key={trace.trace_id}><div><code>{trace.trace_id}</code><span>{trace.span_count} spans{trace.services.length ? ` · ${trace.services.join(', ')}` : ''}</span></div><time>{new Date(trace.started_at).toLocaleString('zh-CN')}</time><button className="link-button" onClick={() => void openTrace(trace.trace_id)}>打开 <ArrowRight size={12}/></button></article>)}</div>
+        : matchingTraces.length ? <div className="trace-search-list">{matchingTraces.map(trace => <article className="trace-search-item" key={trace.trace_id}><div><code>{trace.trace_id}</code><span>{trace.span_count} spans{trace.services.length ? ` · ${trace.services.join(', ')}` : ''}</span><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为基线`}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为当前`}>设为当前</a></div></div><time>{new Date(trace.started_at).toLocaleString('zh-CN')}</time><button className="link-button" onClick={() => void openTrace(trace.trace_id)}>打开 <ArrowRight size={12}/></button></article>)}</div>
           : <p className="trace-search-empty">{traceCount ? '没有可显示的结果。' : '当前筛选没有匹配 trace。'}</p>}
     </section>
     <div className="service-map-layout">
@@ -364,9 +368,10 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
             {call.duration_ms !== null && <span className="service-map-call-duration">Observed client span · {formatDuration(call.duration_ms)}</span>}
             <code>{call.trace_id.slice(0, 16)}…</code>
             <button className="link-button" onClick={() => void openTrace(call.trace_id)}>查看实际 spans <ArrowRight size={12}/></button>
+            <div><a className="link-button" href={traceCompareUrl('baseline_trace_id', call.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', call.trace_id)}>设为当前</a></div>
           </article>)}</div>
         </> : null}
-        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="service-map-span-list">{selectedTrace.spans.map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
+        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a></div><div className="service-map-span-list">{selectedTrace.spans.map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
           <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
           <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
           <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>

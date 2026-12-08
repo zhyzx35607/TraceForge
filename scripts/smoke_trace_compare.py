@@ -1,4 +1,4 @@
-"""Exercise the Trace comparison screen against a real local API and fixture."""
+"""启动真实本地服务，使用仓库 fixture 验证链路比较与时间线跳转。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -89,7 +90,7 @@ def main() -> int:
         "--report",
         type=Path,
         default=ROOT / "docs" / "evidence" / "trace-compare-smoke.json",
-        help="write reproducible smoke evidence as JSON",
+        help="将可复核的冒烟证据写入 JSON 文件",
     )
     args = parser.parse_args()
 
@@ -98,13 +99,17 @@ def main() -> int:
     port = choose_port()
     base_url = f"http://127.0.0.1:{port}"
     report: dict = {"status": "running"}
-    with tempfile.TemporaryDirectory(prefix=".trace-compare-smoke-", dir=ROOT) as raw_data_dir:
+    output_dir = ROOT / "output"
+    output_dir.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="trace-compare-smoke-", dir=output_dir) as raw_data_dir:
         env = os.environ.copy()
         for name in (
             "TRACEFORGE_API_KEY", "TRACEFORGE_API_TOKEN", "TRACEFORGE_BASE_URL", "TRACEFORGE_MODEL",
         ):
             env.pop(name, None)
         env.update({
+            "TMPDIR": raw_data_dir,
+            "npm_config_cache": str(output_dir / "npm-cache"),
             "TRACEFORGE_DATA_DIR": raw_data_dir,
             "TRACEFORGE_ALLOWED_ROOTS": "[]",
             "TRACEFORGE_DEMO_ONLY": "1",
@@ -123,8 +128,6 @@ def main() -> int:
 
             page_status, page_bytes = request(base_url, "/?view=trace_compare")
             page = page_bytes.decode("utf-8")
-            import re
-
             bundle_match = re.search(r'<script[^>]+src="([^"]+\.js)"', page)
             assert page_status == 200 and '<div id="root"></div>' in page, "请先在 web/ 执行 npm run build"
             assert bundle_match, "构建好的应用入口缺少 JavaScript bundle"
@@ -193,6 +196,44 @@ def main() -> int:
                     "present_in_timeline": True,
                 }
 
+            live_path = "/api/traces/live-tail?" + urlencode({
+                "service": "payments", "min_duration_ms": 110, "selected_trace_id": CURRENT_ID,
+            })
+            live_status, live = get_json(base_url, live_path)
+            assert live_status == 200 and len(live["traces"]) == 1, live
+            assert (live["traces"][0]["trace_id"], live["traces"][0]["latency_ms"]) == (
+                BASELINE_ID, 120,
+            ), live
+            assert live["selected_trace"]["trace_id"] == CURRENT_ID, live
+            map_status, service_map = get_json(base_url, "/api/service-map")
+            assert map_status == 200 and service_map["span_count"] == 6, service_map
+            assert next(node for node in service_map["nodes"] if node["id"] == "payments")["spans"] == 4
+
+            references = [
+                {"trace_id": target["trace_id"], "span_id": target["span_id"]}
+                for target in timeline_targets.values()
+            ]
+            investigation_status, investigation_bytes = request(
+                base_url, "/api/investigations", method="POST",
+                body={"title": "链路比较冒烟调查", "owner": "冒烟验证", "span_ids": references},
+            )
+            investigation = json.loads(investigation_bytes)
+            assert investigation_status == 201 and investigation["span_ids"] == references, investigation
+            detail_status, detail = get_json(base_url, f"/api/investigations/{investigation['id']}")
+            assert detail_status == 200 and len(detail["spans"]) == 2, detail
+            list_status, list_bytes = request(base_url, "/api/investigations")
+            investigations = json.loads(list_bytes)
+            assert list_status == 200 and any(
+                item["id"] == investigation["id"] and item["span_count"] == 2
+                for item in investigations
+            ), investigations
+            _, linked = get_json(base_url, "/api/traces/live-tail?service=payments")
+            assert len(linked["traces"]) == 2 and all(
+                item["investigation_id"] == investigation["id"]
+                and item["investigation_url"].endswith("investigation=" + investigation["id"])
+                for item in linked["traces"]
+            ), linked
+
             run_ui_smoke(base_url, env)
             report = {
                 "status": "passed",
@@ -230,13 +271,26 @@ def main() -> int:
                     "entry": "应用侧栏 > 链路对比",
                     "test_file": UI_TEST,
                     "test_count": 1,
-                    "result": "passed against the running local API",
+                    "result": "React 交互测试已连接运行中的真实 HTTP 服务并通过",
                     "checks": [
                         "导航打开链路对比",
                         "通过搜索结果选择基线和当前 Trace 并提交比较",
                         "服务、耗时变化、错误状态筛选",
                         "差异行打开两侧时间线并聚焦目标 Span",
                     ],
+                },
+                "existing_entries": {
+                    "search_status": search_status,
+                    "live_tail_status": live_status,
+                    "filtered_trace_count": len(live["traces"]),
+                    "selected_trace_preserved": True,
+                    "service_map_status": map_status,
+                    "service_map_span_count": service_map["span_count"],
+                    "investigation_create_status": investigation_status,
+                    "investigation_detail_status": detail_status,
+                    "investigation_list_status": list_status,
+                    "investigation_span_count": len(detail["spans"]),
+                    "live_tail_investigation_links": True,
                 },
             }
         finally:

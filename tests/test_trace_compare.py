@@ -32,11 +32,12 @@ def test_compare_cli_writes_html_highlighting_largest_changed_span(tmp_path):
     )
 
     assert result.returncode == 0, result.stderr
-    assert "Largest regression: inventory-db / SELECT inventory" in result.stdout
+    assert "最大耗时增加：inventory-db / SELECT inventory" in result.stdout
     html = output.read_text(encoding="utf-8")
     largest_row = html.split('<tr class="largest">', 1)[1].split("</tr>", 1)[0]
     assert "SELECT inventory" in largest_row and "+75.00 ms" in largest_row
-    assert "Synchronized zoom" in html and "file://" in html
+    assert "同步缩放" in html and "file://" in html
+    assert '<html lang="zh-CN">' in html
     assert "baseline.jsonl#L3" in html and "current.jsonl#L3" in html
     assert "baseline.jsonl" in html and "current.jsonl" in html
 
@@ -90,13 +91,28 @@ def test_imported_trace_comparison_pairs_spans_and_reports_attributes_and_errors
     baseline = [{
         "trace_id": "before", "span_id": "b1", "parent_span_id": None,
         "name": "GET /items", "service": "api", "start_time_unix_nano": 1_000_000_000,
-        "end_time_unix_nano": 1_100_000_000, "attributes": {"region": "west", "retry": 0},
+        "end_time_unix_nano": 1_100_000_000,
+        "attributes": {
+            "region": "west", "retry": 0, "removed": None,
+            "typed": {"enabled": True, "attempts": [False]},
+            "reordered": {"left": 1, "right": 2},
+        },
+        "resource_attributes": [
+            {"key": "service.version", "value": "1.0"},
+            {"key": "feature.enabled", "value": True},
+        ],
         "status_code": 1, "error": False,
     }]
     current = [{
         "trace_id": "after", "span_id": "c1", "parent_span_id": None,
         "name": "GET /items", "service": "api", "start_time_unix_nano": 2_000_000_000,
-        "end_time_unix_nano": 2_250_000_000, "attributes": {"region": "east", "retry": 1},
+        "end_time_unix_nano": 2_250_000_000,
+        "attributes": {
+            "region": "east", "retry": 1, "added": None,
+            "typed": {"attempts": [0], "enabled": 1},
+            "reordered": {"right": 2, "left": 1},
+        },
+        "resource_attributes": {"service.version": "2.0", "feature.enabled": 1},
         "status_code": 2, "error": True,
     }]
 
@@ -106,9 +122,64 @@ def test_imported_trace_comparison_pairs_spans_and_reports_attributes_and_errors
     assert report["current"]["critical_path_ms"] == 250
     delta = report["span_deltas"][0]
     assert (delta["delta_ms"], delta["error_changed"]) == (150, True)
-    assert delta["attribute_deltas"] == [
-        {"key": "region", "baseline": "west", "current": "east"},
-        {"key": "retry", "baseline": 0, "current": 1},
-    ]
+    assert {
+        (change["scope"], change["key"]): (
+            change["baseline"], change["current"], change["baseline_present"], change["current_present"],
+        )
+        for change in delta["attribute_deltas"]
+    } == {
+        ("span", "added"): (None, None, False, True),
+        ("span", "region"): ("west", "east", True, True),
+        ("span", "removed"): (None, None, True, False),
+        ("span", "retry"): (0, 1, True, True),
+        ("span", "typed"): (
+            {"enabled": True, "attempts": [False]}, {"attempts": [0], "enabled": 1}, True, True,
+        ),
+        ("resource", "feature.enabled"): (True, 1, True, True),
+        ("resource", "service.version"): ("1.0", "2.0", True, True),
+    }
     assert delta["baseline"]["span_id"] == "b1"
     assert delta["current"]["span_id"] == "c1"
+    assert delta["current"]["resource_attributes"] == {"service.version": "2.0", "feature.enabled": 1}
+
+
+def test_imported_pairing_uses_parent_paths_and_sibling_order_with_unmatched_spans():
+    def trace(trace_id, offset, changes):
+        rows = [
+            ("root", None, "request", 0, 100),
+            ("left", "root", "left", 0, 60),
+            ("right", "root", "right", 60, 30),
+            ("first", "left", "query", 5, 10),
+            ("second", "left", "query", 20, 10),
+            ("other", "right", "query", 65, 10),
+            *changes,
+        ]
+        return [{
+            "trace_id": trace_id, "span_id": trace_id + span_id,
+            "parent_span_id": trace_id + parent if parent else None,
+            "name": name, "service": "api",
+            "start_time_unix_nano": offset + start * 1_000_000,
+            "end_time_unix_nano": offset + (start + duration) * 1_000_000,
+        } for span_id, parent, name, start, duration in rows]
+
+    baseline = trace("b", 1_800_000_000_000_000_000, [("old", "root", "old", 95, 1)])
+    current = trace("c", 1_800_001_000_000_000_000, [("new", "root", "new", 95, 1)])
+    current[3]["end_time_unix_nano"] += 3_000_000
+    current[4]["end_time_unix_nano"] += 5_000_000
+    current[5]["end_time_unix_nano"] -= 2_000_000
+
+    report = compare_imported_traces(list(reversed(baseline)), current[2:] + current[:2])
+
+    paired = {
+        (row["baseline"]["span_id"], row["current"]["span_id"]): row["delta_ms"]
+        for row in report["span_deltas"] if row["baseline"] and row["current"]
+    }
+    assert paired == {
+        ("broot", "croot"): 0, ("bleft", "cleft"): 0, ("bright", "cright"): 0,
+        ("bfirst", "cfirst"): 3, ("bsecond", "csecond"): 5, ("bother", "cother"): -2,
+    }
+    unmatched = [row for row in report["span_deltas"] if row["delta_ms"] is None]
+    assert {(row["name"], row["baseline"] is None, row["current"] is None) for row in unmatched} == {
+        ("old", False, True), ("new", True, False),
+    }
+    assert report["baseline"]["duration_ms"] == report["current"]["duration_ms"] == 100
