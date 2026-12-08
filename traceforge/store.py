@@ -430,15 +430,17 @@ class Store:
         created_at = utcnow()
         accepted = int(summary.get("accepted", len(spans)))
         rejected = int(summary.get("rejected", 0))
+        safe_spans = sanitized(spans)
+        safe_summary = sanitized(summary)
         with self.transaction() as db:
             db.execute("INSERT INTO trace_imports VALUES(?,?,?,?,?,?)",
-                       (import_id, "trace.imported", created_at, accepted, rejected, encode(summary)))
+                       (import_id, "trace.imported", created_at, accepted, rejected, encode(safe_summary)))
             db.executemany(
                 """INSERT INTO trace_spans(trace_id,span_id,import_id,start_time_unix_nano,data)
                    VALUES(?,?,?,?,?) ON CONFLICT(trace_id,span_id) DO UPDATE SET
                    import_id=excluded.import_id,start_time_unix_nano=excluded.start_time_unix_nano,data=excluded.data""",
                 [(span["trace_id"], span["span_id"], import_id, span["start_time_unix_nano"], encode(span))
-                 for span in spans],
+                 for span in safe_spans],
             )
         return {"import_id": import_id, "created_at": created_at, "accepted": accepted, "rejected": rejected}
 
