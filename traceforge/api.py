@@ -257,6 +257,22 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         return (int(after * 1_000_000_000) if after is not None else None,
                 int(before * 1_000_000_000) if before is not None else None)
 
+    def route_latency_time(value: str | None, field: str) -> int | None:
+        if value is None:
+            return None
+        if len(value) > 64:
+            raise HTTPException(422, f"{field} 必须是有效的 ISO-8601 时间")
+        try:
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None:
+                raise ValueError("timezone is required")
+            timestamp = parsed.timestamp()
+        except (ValueError, OverflowError, OSError) as exc:
+            raise HTTPException(422, f"{field} 必须是带时区的 ISO-8601 时间") from exc
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise HTTPException(422, f"{field} 时间范围无效")
+        return int(timestamp * 1_000_000_000)
+
     def query_owner(value: str | None) -> str:
         if value is None or re.fullmatch(r"[0-9a-f]{32}", value) is None:
             raise HTTPException(400, "X-TraceForge-User must be a 32-character lowercase hex ID")
@@ -400,6 +416,25 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             span_counts[span["trace_id"]] += 1
         traces = [{**trace, "span_count": span_counts[trace["trace_id"]]} for trace in group["traces"]]
         return {"group": summary, "traces": traces}
+
+    @app.get("/api/route-latency")
+    def route_latency(service: str | None = Query(None, max_length=256),
+                      start: str | None = Query(None, max_length=64),
+                      end: str | None = Query(None, max_length=64),
+                      sort: Literal["request_count", "p95", "error_rate"] = "request_count"):
+        from .route_latency import query_route_latency
+
+        start_ns = route_latency_time(start, "start")
+        end_ns = route_latency_time(end, "end")
+        if start_ns is not None and end_ns is not None and end_ns < start_ns:
+            raise HTTPException(422, "结束时间不能早于开始时间")
+        service_filter = service.strip() if service and service.strip() else None
+        try:
+            result = query_route_latency(store.trace_spans(), start_ns=start_ns, end_ns=end_ns,
+                                         service=service_filter, sort=sort)
+        except ValueError as exc:
+            raise HTTPException(422, "路由排行筛选条件无效") from exc
+        return result | {"start": start, "end": end}
 
     @app.get("/api/saved-queries")
     def list_saved_queries(x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):

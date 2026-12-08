@@ -1,4 +1,4 @@
-export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare' | 'service_map' | 'live_tail' | 'error_groups'
+export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare' | 'service_map' | 'live_tail' | 'error_groups' | 'route_latency'
 export type DetailTab = 'overview' | 'evidence' | 'swarm' | 'patch' | 'verification' | 'events'
 export type Project = { id: string; name: string; root: string; test_command: string[]; runner: 'docker' | 'local'; trusted: boolean; github_repo?: string | null; created_at: string }
 export type Evidence = { id: string; source: string; path: string; line_start: number; line_end: number; content: string; score: number; kind: string; sha256: string; partial_line?: boolean }

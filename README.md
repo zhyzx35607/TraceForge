@@ -84,6 +84,20 @@ examples/error-groups/repeated-errors.json
 
 在工作台打开“实时 Trace”，选择该文件并导入。源码运行时先在 `web/` 执行 `npm ci && npm run build`，后端会提供构建好的页面。也可以运行 `python scripts/smoke_error_groups.py`，由脚本启动服务，检查页面资源，再通过同一导入 API 载入示例并核对分组、时间与服务筛选和错误 span 定位。
 
+## 接口延迟排行
+
+“接口延迟排行”按时间范围和服务筛选 HTTP 服务端入口 span，可按请求量、P95 或错误率排序。系统只使用导入数据中的 `http.route` 路由模板，并按 HTTP 方法区分接口。没有 `http.route` 的 span 会以“未归一化”状态和原始 span 名称单独展示，不会从请求路径推测模板。
+
+请求量按入口 span 计数。错误率为被识别为错误的入口 span 数除以请求量，沿用 Trace 查询中的错误判定。P50 和 P95 使用最近秩法，不做插值：将耗时从小到大排序，取 `ceil(分位数 × 请求数)` 位置的值，位置从 1 开始。选择接口后会显示该范围内耗时最长的真实请求，可打开其 Trace，并定位到该服务入口 span。
+
+可以通过“实时 Trace”的导入入口载入原创样例。样例包含不同请求量、服务、成功与错误状态、慢请求，以及缺少 `http.route` 的未归一化记录：
+
+```text
+examples/route-latency/checkout-routes.json
+```
+
+样例时间为 2026-12-08 05:00 至 05:03 UTC。导入后进入“接口延迟排行”，选择 `checkout` 服务和“全部时间”。按请求量排序时，`GET /v1/orders/{orderId}` 有 6 个请求、1 个错误，错误率为 16.7%，P50 为 120 ms，P95 为 5,000 ms。点击路由行可查看范围内最慢请求，并在时间线定位其 Trace 与入口 span。错误聚合仍使用同一批导入数据。
+
 ## 快速启动（Windows）
 
 从源码运行需要 Python 3.11+、Node.js 22+、uv。在仓库目录执行：

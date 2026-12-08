@@ -196,7 +196,7 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
   }
 
   return <section className="repro-case-editor" aria-label="复现用例">
-    <div className="repro-case-heading"><div><span className="eyebrow">REPRO CASE</span><h3>{method} · {item.name || url}</h3></div><a href={traceHref} target="_blank" rel="noreferrer">打开源 trace <ArrowUpRight size={12}/></a></div>
+    <div className="repro-case-heading"><div><span className="eyebrow">复现用例</span><h3><strong>{method} {url}</strong></h3></div><a href={traceHref} target="_blank" rel="noreferrer">打开源 trace <ArrowUpRight size={12}/></a></div>
     <div className="repro-case-summary"><span>预期状态 <strong>{item.expected_status ?? '未记录'}</strong></span><span>请求耗时 <strong>{Number.isFinite(item.request_duration_ms) ? `${item.request_duration_ms.toFixed(2)} ms` : '—'}</strong></span><span>来源 span <code>{item.span_id}</code></span></div>
     <div className="repro-case-form">
       <div className="repro-request-line"><label>方法<input aria-label="HTTP 方法" value={method} onChange={event => setMethod(event.target.value.toUpperCase())}/></label><label>URL<input aria-label="请求 URL" value={url} onChange={event => setUrl(event.target.value)}/><div className="repro-body-actions"><button type="button" className="link-button" onClick={() => setUrl('<REDACTED>')}><Shield size={12}/>脱敏 URL</button><button type="button" className="link-button" onClick={() => setUrl('${BASE_URL}')}><code>$</code>改用环境变量</button></div></label></div>

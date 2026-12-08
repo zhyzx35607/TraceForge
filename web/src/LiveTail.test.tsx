@@ -68,7 +68,7 @@ describe('live trace tail', () => {
     expect(screen.getByRole('link', { name: `打开 Trace ${traceId} 调查工作区` }).getAttribute('href')).toBe(trace.investigation_url)
     await user.click(screen.getByRole('button', { name: /GET \/charge/ }))
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
-    expect(screen.getByText('错误聚合定位')).toBeTruthy()
+    expect(screen.getByText('目标 span')).toBeTruthy()
     expect(document.getElementById('live-tail-span-span-1')?.className).toContain('is-error-focus')
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
 

@@ -147,6 +147,12 @@ def capture_http_fields(span: dict) -> dict:
     if not _HEADER.fullmatch(method):
         method = ""
 
+    route = attributes.get("http.route")
+    if not isinstance(route, str) or not route.strip() or len(route) > 512:
+        route = None
+    else:
+        route = route.strip()
+
     raw_url = attributes.get("url.full", attributes.get("http.url", attributes.get("http.target")))
     if not raw_url and name_match:
         raw_url = name_match.group(2)
@@ -172,6 +178,8 @@ def capture_http_fields(span: dict) -> dict:
     except (TypeError, ValueError):
         status = None
     return {
+        "http_route": route,
+        "http_method": method or None,
         "http_request": request,
         "http_response": {"status": status, "headers": response_headers},
         "http_repro_available": request is not None,
