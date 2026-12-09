@@ -4,9 +4,17 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ServiceMap from './ServiceMap'
 
+let originalScrollIntoView: PropertyDescriptor | undefined
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  if (originalScrollIntoView) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  }
+  originalScrollIntoView = undefined
   window.history.replaceState({}, '', '/')
 })
 
@@ -41,6 +49,12 @@ describe('链路服务耗时汇总', () => {
       throw new Error(`Unexpected API path ${path}`)
     })
     vi.stubGlobal('fetch', request)
+    const scrollToRequest = vi.fn()
+    originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollToRequest,
+    })
     const user = userEvent.setup()
     render(<ServiceMap />)
 
@@ -53,7 +67,7 @@ describe('链路服务耗时汇总', () => {
     ])
     expect(serviceButtons[0].textContent).toContain('调用 1 次 · 累计 15.00 ms · 平均 15.00 ms')
     expect(serviceButtons[1].textContent).toContain('调用 2 次 · 累计 12.00 ms · 平均 6.00 ms')
-    expect(await screen.findByText(/SELECT orders/)).toBeTruthy()
+    await screen.findByText(/SELECT orders/)
     expect(screen.getByText(/process order/)).toBeTruthy()
     expect(screen.getByText(/publish event/)).toBeTruthy()
 
@@ -63,6 +77,7 @@ describe('链路服务耗时汇总', () => {
       expect.any(Object),
     ))
     expect(await screen.findByText(/SELECT orders/)).toBeTruthy()
+    expect(scrollToRequest).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
     expect(document.getElementById('trace-span-database-query')).toBeTruthy()
     expect(screen.queryByText(/process order/)).toBeNull()
     expect(screen.queryByText(/publish event/)).toBeNull()

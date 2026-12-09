@@ -107,6 +107,7 @@
 .service-map-span-list article>span { color: #b9c7d2; overflow-wrap: anywhere; }
 .service-map-span-list code { color: #738b9c; font-size: 7px; overflow-wrap: anywhere; }
 .service-map-span-list { max-height: 540px; }
+.service-map-span-loading { margin: 4px 0; color: #8fa8b2; font-size: 8px; }
 .service-map-span-list .service-map-span-heading { justify-content: flex-start; gap: 9px; flex-wrap: wrap; }
 .service-map-span-heading .span-select { display: inline-flex; align-items: center; gap: 5px; color: #8ba3ad; font-size: 8px; cursor: pointer; }
 .service-map-span-heading input, .investigation-span-select input { accent-color: #65c8b7; }

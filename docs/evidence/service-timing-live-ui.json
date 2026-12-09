@@ -1,0 +1,69 @@
+{
+  "status": "passed",
+  "verified_at_utc": "2026-12-09T20:06:04.009Z",
+  "example": "examples/service_calls/run.py",
+  "application": {
+    "mode": "running TraceForge web application",
+    "trace_imported_from_example": true
+  },
+  "trace_id": "37c57de9eccb4c1f979bdbd40e985e5c",
+  "services": [
+    {
+      "service": "gateway",
+      "calls": 2,
+      "total_duration_ns": 3317560,
+      "average_duration_ns": 1658780
+    },
+    {
+      "service": "billing",
+      "calls": 1,
+      "total_duration_ns": 11741,
+      "average_duration_ns": 11741
+    }
+  ],
+  "rendered_services": [
+    {
+      "label": "筛选 gateway 请求",
+      "text": "gateway 调用 2 次 · 累计 3.32 ms · 平均 1.66 ms"
+    },
+    {
+      "label": "筛选 billing 请求",
+      "text": "billing 调用 1 次 · 累计 0.01 ms · 平均 0.01 ms"
+    }
+  ],
+  "selected_service": "gateway",
+  "selected_requests": [
+    {
+      "span_id": "7a9b23c6c89646d8",
+      "service": "gateway",
+      "name": "/checkout"
+    },
+    {
+      "span_id": "96087bc00b754325",
+      "service": "gateway",
+      "name": "GET billing/charge"
+    }
+  ],
+  "displayed_request_details": [
+    {
+      "span_id": "7a9b23c6c89646d8",
+      "service": "gateway",
+      "name": "/checkout"
+    },
+    {
+      "span_id": "96087bc00b754325",
+      "service": "gateway",
+      "name": "GET billing/charge"
+    }
+  ],
+  "navigation": {
+    "service_filter_applied": true,
+    "matching_request_details_visible": true,
+    "scroll_into_view_called_for_first_matching_request": "trace-span-7a9b23c6c89646d8"
+  },
+  "browser": {
+    "page_title": "TraceForge · 工程调查工作台",
+    "page_errors": [],
+    "console_errors": []
+  }
+}

@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "verified_at_utc": "2026-12-09T15:30:47.879170+00:00",
+  "verified_at_utc": "2026-12-09T20:04:23.915050+00:00",
   "example": "examples/service_calls/run.py",
   "application": {
     "health_status": 200,
@@ -8,30 +8,30 @@
     "accepted_spans": 6,
     "rejected_spans": 0
   },
-  "trace_id": "ad1569f18b284506aaf67d82b0e79b92",
+  "trace_id": "7de39f8cf4c74e3ebda33e84d21d8d65",
   "services": [
     {
       "service": "gateway",
       "calls": 2,
-      "total_duration_ns": 204173960,
-      "average_duration_ns": 102086980.0
+      "total_duration_ns": 4974384,
+      "average_duration_ns": 2487192.0
     },
     {
       "service": "billing",
       "calls": 1,
-      "total_duration_ns": 16729,
-      "average_duration_ns": 16729.0
+      "total_duration_ns": 15399,
+      "average_duration_ns": 15399.0
     }
   ],
   "selected_service": "gateway",
   "selected_requests": [
     {
-      "span_id": "b1b679b63ad946e1",
+      "span_id": "773b916fd7e247b9",
       "service": "gateway",
       "name": "/checkout"
     },
     {
-      "span_id": "d99f707039984644",
+      "span_id": "2b963262a5364219",
       "service": "gateway",
       "name": "GET billing/charge"
     }

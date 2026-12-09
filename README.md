@@ -104,9 +104,24 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 在“服务地图”打开 trace `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`，选择 span `aaaaaaaaaaaaaaaa` 并在请求详情创建复现用例。生成的 cURL 会访问本地 `/api/health?source=trace_fixture`；复制后在终端执行即可验证本地重放。
 
-链路详情还会按服务汇总调用次数、累计耗时和平均耗时，并按累计耗时从高到低排列。调用次数按该服务的 span 数计，累计耗时为这些 span 耗时之和，嵌套和并行 span 可能重叠。点击服务汇总项可筛出该服务的相关请求，再打开请求详情并定位到对应 span。
+### 按服务查看链路耗时
 
-同一份 `examples/traces/repro-case-demo.json` 也可查看服务耗时分布。链路 `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` 包含 `traceforge-demo-client` 和 `traceforge` 两个服务，示例 span 耗时分别为 12 ms 和 7 ms。导入后打开该链路，可在服务汇总中查看两个服务，再点击服务项下钻到对应请求。
+在“服务地图”打开一条 Trace 后，详情中的“服务耗时分布”会按累计耗时从高到低列出各服务的调用次数、累计耗时和平均耗时。调用次数按该服务的 span 数计，累计耗时为这些 span 耗时之和，平均耗时为累计耗时除以调用次数。嵌套和并行 span 的区间可能重叠，因此累计值不一定等于整条 Trace 的墙钟耗时。
+
+点击服务汇总项后，页面会筛出该服务的请求详情并定位到首个相关 span。点击“全部服务”可恢复该 Trace 的完整请求列表。
+
+可用仓库中的本地 HTTP 示例生成真实运行时采集的 OTLP 链路数据。示例会启动临时的 `gateway` 和 `billing` HTTP 服务，实际发起成功及失败请求，然后退出并输出两条 Trace、六个 spans。先启动 TraceForge，再将示例数据直接导入：
+
+```sh
+set -o pipefail
+python3 examples/service_calls/run.py | curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @-
+```
+
+导入成功后，在“服务地图”的 Trace 列表中打开新导入的链路，即可查看服务耗时分布并下钻请求。每次运行都会产生新的 Trace ID 和实测耗时。也可以运行 `python3 scripts/smoke_service_timing.py`，由脚本启动隔离的本地 TraceForge 实例，导入同一示例并检查服务排序、服务筛选和请求详情 API；浏览器实跑记录见[链路服务耗时验证](docs/service-timing-validation.md)。
+
+固定 OTLP 示例 `examples/traces/repro-case-demo.json` 也适合快速浏览。链路 `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` 包含 `traceforge-demo-client` 和 `traceforge` 两个服务，示例 span 耗时分别为 12 ms 和 7 ms。导入后打开该链路，可在服务汇总中查看两个服务，再点击服务项下钻到对应请求。
 
 选择“链路对比”可比较已导入的两条链路。`examples/error-groups/repeated-errors.json` 中包含 ID 为 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 和 `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 的两条示例链路。差值按当前减基线计算；服务耗时是其所有 span 耗时之和，嵌套 span 可能重叠。
 

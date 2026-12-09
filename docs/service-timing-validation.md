@@ -4,18 +4,18 @@
 
 ## API 结果
 
-健康检查返回 HTTP 200，导入返回 HTTP 201，6 个 spans 全部接收、0 个拒绝。报告中的 trace `20274e5aaa9445fcb3145a43e6a7fd6f` 显示服务按累计耗时降序排列：
+健康检查返回 HTTP 200，导入返回 HTTP 201，6 个 spans 全部接收、0 个拒绝。API 冒烟报告中的 trace `7de39f8cf4c74e3ebda33e84d21d8d65` 显示服务按累计耗时降序排列：
 
 | 排序 | 服务 | 调用数 | 累计耗时 | 平均耗时 |
 | --- | --- | ---: | ---: | ---: |
-| 1 | `gateway` | 2 | 147.147992 ms | 73.573996 ms |
-| 2 | `billing` | 1 | 0.0238 ms | 0.0238 ms |
+| 1 | `gateway` | 2 | 4.974384 ms | 2.487192 ms |
+| 2 | `billing` | 1 | 0.015399 ms | 0.015399 ms |
 
-选中 `gateway` 后，请求详情返回 `/checkout`（span `b5a7ba21f25f4a32`）和 `GET billing/charge`（span `02cdddf823664fb1`）。trace 详情共 3 个 spans，包含这两个请求。原始 API 数值和服务响应保存在 [API 冒烟报告](evidence/service-timing-api-smoke.json)。
+选中 `gateway` 后，请求详情返回 `/checkout`（span `773b916fd7e247b9`）和 `GET billing/charge`（span `2b963262a5364219`）。trace 详情共 3 个 spans，包含这两个请求。原始 API 数值和服务响应保存在 [API 冒烟报告](evidence/service-timing-api-smoke.json)。
 
 ## 浏览器结果
 
-使用真实应用页面打开导入的 trace，在“服务耗时分布”区域检查调用数和累计、平均耗时的显示顺序，再点击 `gateway` 汇总项。页面只显示该服务的 `/checkout` 和 `GET billing/charge` 请求卡片；卡片 span ID 与 API 返回一致，浏览器无页面异常。实际浏览器运行记录见 [UI 验证报告](evidence/service-timing-live-ui.json)。
+使用真实应用页面打开导入的 trace，在“服务耗时分布”区域检查调用次数、累计耗时和平均耗时与 API 返回一致，再点击 `gateway` 汇总项。页面只显示该服务的 `/checkout` 和 `GET billing/charge` 请求卡片，span ID、服务名和请求名均与 API 返回一致，页面将首个匹配请求作为 `scrollIntoView` 目标，浏览器无页面异常。实际浏览器运行记录见 [UI 验证报告](evidence/service-timing-live-ui.json)。
 
 浏览器显示的耗时按毫秒保留两位小数，服务排序与 API 返回的累计纳秒值一致。API 冒烟脚本可用以下命令复跑：
 
