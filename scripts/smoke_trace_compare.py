@@ -1,4 +1,4 @@
-"""启动真实本地服务，使用仓库 fixture 验证链路比较与时间线跳转。"""
+"""启动真实本地服务，导入快慢链路并验证比较结果与时间线目标。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "examples" / "error-groups" / "repeated-errors.json"
+FIXTURE_PATH = "examples/traces/slow-fast-db-comparison.json"
+FIXTURE = ROOT / FIXTURE_PATH
 BASELINE_ID = "a" * 32
 CURRENT_ID = "b" * 32
 UI_TEST = "src/TraceCompareSmoke.test.tsx"
@@ -79,13 +80,11 @@ def run_ui_smoke(base_url: str, env: dict[str, str]) -> None:
         timeout=120,
         check=False,
     )
-    if result.returncode != 0:
-        raise RuntimeError(
-            "链路比较 UI 集成冒烟失败：\n" + (result.stdout + result.stderr)[-8000:]
-        )
     output = result.stdout + result.stderr
+    if result.returncode != 0:
+        raise RuntimeError("链路比较 UI 集成冒烟失败：\n" + output[-8000:])
     if not re.search(r"^\s*Tests?\s+1 passed(?:\s+\(1\))?\s*$", output, re.MULTILINE):
-        raise RuntimeError("UI 冒烟没有确认恰好执行并通过一个端到端用例。\n" + output[-4000:])
+        raise RuntimeError("UI 冒烟没有确认恰好执行并通过一个真实 API 用例。\n" + output[-4000:])
 
 
 def main() -> int:
@@ -102,7 +101,6 @@ def main() -> int:
     fixture = json.loads(fixture_bytes)
     port = choose_port()
     base_url = f"http://127.0.0.1:{port}"
-    report: dict = {"status": "running"}
     output_dir = ROOT / "output"
     output_dir.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="trace-compare-smoke-", dir=output_dir) as raw_data_dir:
@@ -131,7 +129,6 @@ def main() -> int:
             )
         try:
             health = wait_for_service(process, base_url, server_log)
-
             page_status, page_bytes = request(base_url, "/?view=trace_compare")
             page = page_bytes.decode("utf-8")
             bundle_match = re.search(r'<script[^>]+src="([^"]+\.js)"', page)
@@ -144,10 +141,12 @@ def main() -> int:
                 base_url, "/api/traces/import", method="POST", body=fixture,
             )
             imported = json.loads(imported_bytes)
-            assert import_status == 201 and imported.get("accepted") == 6, imported
+            assert import_status == 201 and imported.get("accepted") == 11, imported
 
-            search_path = "/api/traces/search?" + urlencode({"search": "payments", "status": "error"})
-            search_status, selection = get_json(base_url, search_path)
+            search_status, selection = get_json(
+                base_url,
+                "/api/traces/search?" + urlencode({"search": "orders-db"}),
+            )
             selected_ids = {trace["trace_id"] for trace in selection["traces"]}
             assert search_status == 200 and selected_ids == {BASELINE_ID, CURRENT_ID}, selection
 
@@ -160,91 +159,45 @@ def main() -> int:
             comparison = json.loads(comparison_bytes)
             assert compare_status == 200, comparison
             baseline, current = comparison["baseline"], comparison["current"]
-            assert (baseline["duration_ms"], current["duration_ms"]) == (120, 100), comparison
-            assert (baseline["critical_path_ms"], current["critical_path_ms"]) == (120, 100), comparison
-            critical_path_names = {
-                "baseline": [span["name"] for span in baseline["critical_path"]],
-                "current": [span["name"] for span in current["critical_path"]],
-            }
-            assert critical_path_names["baseline"] == [
-                "POST /checkout", "authorize-payment", "retry-payment-authorization",
-            ], critical_path_names
-            assert critical_path_names["current"] == ["POST /checkout"], critical_path_names
-            payment_services = {
-                side: next(service for service in comparison[side]["services"] if service["service"] == "payments")
-                for side in ("baseline", "current")
-            }
-            assert (payment_services["baseline"]["duration_ms"], payment_services["current"]["duration_ms"]) == (
-                200, 100,
-            ), payment_services
-            payment_delta = next(row for row in comparison["service_deltas"] if row["service"] == "payments")
-            assert (payment_delta["baseline_ms"], payment_delta["current_ms"], payment_delta["delta_ms"]) == (
-                200, 100, -100,
-            ), payment_delta
-
-            root_delta = next(row for row in comparison["span_deltas"] if row["name"] == "POST /checkout")
-            assert (root_delta["delta_ms"], root_delta["error_changed"]) == (-20, True), root_delta
-            assert {
-                (row["key"], row["baseline"], row["current"])
-                for row in root_delta["attribute_deltas"]
-            } >= {("http.response.status_code", 200, 504)}, root_delta["attribute_deltas"]
-            removed = {row["name"] for row in comparison["span_deltas"] if row["current"] is None}
-            assert {"authorize-payment", "retry-payment-authorization"} <= removed, removed
-            timeline_targets = {}
-            for side in ("baseline", "current"):
-                target = root_delta[side]
-                timeline_status, timeline = get_json(base_url, f"/api/traces/{target['trace_id']}")
-                span_ids = {span["span_id"] for span in timeline["spans"]}
-                assert timeline_status == 200 and target["span_id"] in span_ids, (side, target, span_ids)
-                timeline_targets[side] = {
-                    "trace_id": target["trace_id"],
-                    "span_id": target["span_id"],
-                    "present_in_timeline": True,
-                }
-
-            live_path = "/api/traces/live-tail?" + urlencode({
-                "service": "payments", "min_duration_ms": 110, "selected_trace_id": CURRENT_ID,
-            })
-            live_status, live = get_json(base_url, live_path)
-            assert live_status == 200 and len(live["traces"]) == 1, live
-            assert (live["traces"][0]["trace_id"], live["traces"][0]["latency_ms"]) == (
-                BASELINE_ID, 120,
-            ), live
-            assert live["selected_trace"]["trace_id"] == CURRENT_ID, live
-            map_status, service_map = get_json(base_url, "/api/service-map")
-            assert map_status == 200 and service_map["span_count"] == 6, service_map
-            assert next(node for node in service_map["nodes"] if node["id"] == "payments")["spans"] == 4
-
-            references = [
-                {"trace_id": target["trace_id"], "span_id": target["span_id"]}
-                for target in timeline_targets.values()
-            ]
-            investigation_status, investigation_bytes = request(
-                base_url, "/api/investigations", method="POST",
-                body={"title": "链路比较冒烟调查", "owner": "冒烟验证", "span_ids": references},
+            assert (baseline["duration_ms"], current["duration_ms"]) == (80, 150), comparison
+            database = next(row for row in comparison["span_deltas"] if row["name"] == "SELECT orders")
+            assert (database["match_kind"], database["delta_ms"]) == ("exact", 60), database
+            database_delta = next(row for row in comparison["service_deltas"] if row["service"] == "orders-db")
+            assert (database_delta["baseline_ms"], database_delta["current_ms"], database_delta["delta_ms"]) == (
+                10, 70, 60,
+            ), database_delta
+            redis_delta = next(row for row in comparison["service_deltas"] if row["service"] == "redis")
+            assert (redis_delta["baseline_calls"], redis_delta["current_calls"]) == (1, 2), redis_delta
+            cart_rows = [row for row in comparison["span_deltas"] if row["name"] == "GET cart"]
+            assert [(row["match_kind"], row["baseline"] is not None, row["current"] is not None)
+                    for row in cart_rows] == [("exact", True, True), ("added", False, True)], cart_rows
+            stock = next(row for row in comparison["span_deltas"] if row["name"] == "GET /stock")
+            assert stock["match_kind"] == "approximate", stock
+            authorization = next(
+                row for row in comparison["span_deltas"] if row["name"] == "POST /authorize"
             )
-            investigation = json.loads(investigation_bytes)
-            assert investigation_status == 201 and investigation["span_ids"] == references, investigation
-            detail_status, detail = get_json(base_url, f"/api/investigations/{investigation['id']}")
-            assert detail_status == 200 and len(detail["spans"]) == 2, detail
-            list_status, list_bytes = request(base_url, "/api/investigations")
-            investigations = json.loads(list_bytes)
-            assert list_status == 200 and any(
-                item["id"] == investigation["id"] and item["span_count"] == 2
-                for item in investigations
-            ), investigations
-            _, linked = get_json(base_url, "/api/traces/live-tail?service=payments")
-            assert len(linked["traces"]) == 2 and all(
-                item["investigation_id"] == investigation["id"]
-                and item["investigation_url"].endswith("investigation=" + investigation["id"])
-                for item in linked["traces"]
-            ), linked
+            assert authorization["match_kind"] == "added", authorization
+
+            timeline_targets = {}
+            for row in (database, cart_rows[0], stock, authorization):
+                for side in ("baseline", "current"):
+                    target = row[side]
+                    if target is None:
+                        continue
+                    timeline_status, timeline = get_json(base_url, f"/api/traces/{target['trace_id']}")
+                    span_ids = {span["span_id"] for span in timeline["spans"]}
+                    assert timeline_status == 200 and target["span_id"] in span_ids, (row, side, target)
+                    timeline_targets[f"{row['service']} · {row['name']} · {side}"] = {
+                        "trace_id": target["trace_id"],
+                        "span_id": target["span_id"],
+                        "present_in_timeline": True,
+                    }
 
             run_ui_smoke(base_url, env)
             report = {
                 "status": "passed",
                 "verified_at_utc": datetime.now(UTC).isoformat(),
-                "fixture": "examples/error-groups/repeated-errors.json",
+                "fixture": FIXTURE_PATH,
                 "fixture_sha256": hashlib.sha256(fixture_bytes).hexdigest(),
                 "service": {
                     "health_status": health["status"],
@@ -258,19 +211,23 @@ def main() -> int:
                 "comparison": {
                     "baseline_duration_ms": baseline["duration_ms"],
                     "current_duration_ms": current["duration_ms"],
-                    "critical_path_ms": {
-                        "baseline": baseline["critical_path_ms"],
-                        "current": current["critical_path_ms"],
+                    "duration_delta_ms": current["duration_ms"] - baseline["duration_ms"],
+                    "orders_db_duration_ms": {
+                        "baseline": database_delta["baseline_ms"],
+                        "current": database_delta["current_ms"],
+                        "delta": database_delta["delta_ms"],
                     },
-                    "critical_path_names": critical_path_names,
-                    "payments_duration_ms": {
-                        side: payment_services[side]["duration_ms"] for side in ("baseline", "current")
+                    "orders_query_match": database["match_kind"],
+                    "service_call_counts": {
+                        row["service"]: {
+                            "baseline": row["baseline_calls"],
+                            "current": row["current_calls"],
+                        }
+                        for row in comparison["service_deltas"]
                     },
-                    "payments_delta_ms": payment_delta["delta_ms"],
-                    "checkout_delta_ms": root_delta["delta_ms"],
-                    "checkout_error_changed": root_delta["error_changed"],
-                    "checkout_http_status": {"baseline": 200, "current": 504},
-                    "unpaired_baseline_spans": sorted(removed),
+                    "repeated_get_cart": [row["match_kind"] for row in cart_rows],
+                    "get_stock_match": stock["match_kind"],
+                    "authorize_match": authorization["match_kind"],
                     "timeline_targets": timeline_targets,
                 },
                 "ui": {
@@ -279,24 +236,10 @@ def main() -> int:
                     "test_count": 1,
                     "result": "React 交互测试已连接运行中的真实 HTTP 服务并通过",
                     "checks": [
-                        "导航打开链路对比",
                         "通过搜索结果选择基线和当前 Trace 并提交比较",
-                        "服务、耗时变化、错误状态筛选",
-                        "差异行打开两侧时间线并聚焦目标 Span",
+                        "显示总耗时、服务耗时和调用差异",
+                        "点击基线与当前差异链接并核对目标时间线 Span",
                     ],
-                },
-                "existing_entries": {
-                    "search_status": search_status,
-                    "live_tail_status": live_status,
-                    "filtered_trace_count": len(live["traces"]),
-                    "selected_trace_preserved": True,
-                    "service_map_status": map_status,
-                    "service_map_span_count": service_map["span_count"],
-                    "investigation_create_status": investigation_status,
-                    "investigation_detail_status": detail_status,
-                    "investigation_list_status": list_status,
-                    "investigation_span_count": len(detail["spans"]),
-                    "live_tail_investigation_links": True,
                 },
             }
         finally:

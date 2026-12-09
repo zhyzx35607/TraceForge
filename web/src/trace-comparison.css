@@ -477,6 +477,34 @@
   font-size: 9px;
 }
 
+.trace-compare-delta-heading .trace-compare-match-kind {
+  padding: 3px 6px;
+  border: 1px solid #344959;
+  border-radius: 4px;
+  color: #a7bbc9;
+  background: #15212b;
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.trace-compare-delta-heading .trace-compare-match-kind.approximate {
+  border-color: #755c34;
+  color: #e8c486;
+  background: #302717;
+}
+
+.trace-compare-delta-heading .trace-compare-match-kind.added {
+  border-color: #326b68;
+  color: #91d0c7;
+  background: #15302e;
+}
+
+.trace-compare-delta-heading .trace-compare-match-kind.missing {
+  border-color: #5a5367;
+  color: #c3b4d4;
+  background: #27212f;
+}
+
 .trace-compare-delta-heading h3 {
   overflow: hidden;
   color: #d9e5ed;

@@ -1,0 +1,139 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "checkout-api"}}]},
+      "scopeSpans": [{"spans": [
+        {
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spanId": "1111111111111111",
+          "name": "POST /orders",
+          "kind": 2,
+          "startTimeUnixNano": "1700000000000000000",
+          "endTimeUnixNano": "1700000000080000000",
+          "status": {"code": 1}
+        },
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spanId": "2111111111111111",
+          "name": "POST /orders",
+          "kind": 2,
+          "startTimeUnixNano": "1700000001000000000",
+          "endTimeUnixNano": "1700000001150000000",
+          "status": {"code": 1}
+        },
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spanId": "2517171717171717",
+          "parentSpanId": "2111111111111111",
+          "name": "prepare inventory request",
+          "kind": 1,
+          "startTimeUnixNano": "1700000001110000000",
+          "endTimeUnixNano": "1700000001130000000",
+          "status": {"code": 1}
+        }
+      ]}]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "orders-db"}}]},
+      "scopeSpans": [{"spans": [
+        {
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spanId": "1212121212121212",
+          "parentSpanId": "1111111111111111",
+          "name": "SELECT orders",
+          "kind": 3,
+          "startTimeUnixNano": "1700000000010000000",
+          "endTimeUnixNano": "1700000000020000000",
+          "status": {"code": 1},
+          "attributes": [{"key": "db.system", "value": {"stringValue": "postgresql"}}]
+        },
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spanId": "2121212121212121",
+          "parentSpanId": "2111111111111111",
+          "name": "SELECT orders",
+          "kind": 3,
+          "startTimeUnixNano": "1700000001010000000",
+          "endTimeUnixNano": "1700000001080000000",
+          "status": {"code": 1},
+          "attributes": [{"key": "db.system", "value": {"stringValue": "postgresql"}}]
+        }
+      ]}]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "redis"}}]},
+      "scopeSpans": [{"spans": [
+        {
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spanId": "1313131313131313",
+          "parentSpanId": "1111111111111111",
+          "name": "GET cart",
+          "kind": 3,
+          "startTimeUnixNano": "1700000000025000000",
+          "endTimeUnixNano": "1700000000030000000",
+          "status": {"code": 1}
+        },
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spanId": "2313131313131313",
+          "parentSpanId": "2111111111111111",
+          "name": "GET cart",
+          "kind": 3,
+          "startTimeUnixNano": "1700000001090000000",
+          "endTimeUnixNano": "1700000001095000000",
+          "status": {"code": 1}
+        },
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spanId": "2414141414141414",
+          "parentSpanId": "2111111111111111",
+          "name": "GET cart",
+          "kind": 3,
+          "startTimeUnixNano": "1700000001100000000",
+          "endTimeUnixNano": "1700000001106000000",
+          "status": {"code": 1}
+        }
+      ]}]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "inventory-api"}}]},
+      "scopeSpans": [{"spans": [
+        {
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spanId": "1414141414141414",
+          "parentSpanId": "1111111111111111",
+          "name": "GET /stock",
+          "kind": 2,
+          "startTimeUnixNano": "1700000000035000000",
+          "endTimeUnixNano": "1700000000050000000",
+          "status": {"code": 1}
+        },
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spanId": "2415151515151515",
+          "parentSpanId": "2517171717171717",
+          "name": "GET /stock",
+          "kind": 2,
+          "startTimeUnixNano": "1700000001110000000",
+          "endTimeUnixNano": "1700000001125000000",
+          "status": {"code": 1}
+        }
+      ]}]
+    },
+    {
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "payments-api"}}]},
+      "scopeSpans": [{"spans": [
+        {
+          "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "spanId": "2516161616161616",
+          "parentSpanId": "2111111111111111",
+          "name": "POST /authorize",
+          "kind": 2,
+          "startTimeUnixNano": "1700000001130000000",
+          "endTimeUnixNano": "1700000001140000000",
+          "status": {"code": 1}
+        }
+      ]}]
+    }
+  ]
+}

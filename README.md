@@ -123,7 +123,25 @@ python3 examples/service_calls/run.py | curl -sS -X POST http://127.0.0.1:8710/a
 
 固定 OTLP 示例 `examples/traces/repro-case-demo.json` 也适合快速浏览。链路 `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` 包含 `traceforge-demo-client` 和 `traceforge` 两个服务，示例 span 耗时分别为 12 ms 和 7 ms。导入后打开该链路，可在服务汇总中查看两个服务，再点击服务项下钻到对应请求。
 
-选择“链路对比”可比较已导入的两条链路。`examples/error-groups/repeated-errors.json` 中包含 ID 为 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 和 `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 的两条示例链路。差值按当前减基线计算；服务耗时是其所有 span 耗时之和，嵌套 span 可能重叠。
+### 并排比较快慢链路
+
+启动 TraceForge 后，在“服务地图”使用导入入口加载 `examples/traces/slow-fast-db-comparison.json`，再从侧栏打开“链路对比”。搜索 `orders-db`，将 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 选为基线、`bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 选为当前链路并开始比较。样例中基线总耗时为 80 ms，当前为 150 ms；`orders-db` 的 `SELECT orders` 从 10 ms 增至 70 ms，增加 60 ms。当前链路还多一次 `GET cart` 和 `POST /authorize`；重复的 `GET cart` 按同一路径下的出现顺序对应，`GET /stock` 因父调用路径变化标为“近似对应”。点击差异卡片的两侧链接可分别定位到原始时间线和调用详情。差值按当前减基线计算；服务耗时是该服务所有 span 耗时之和，嵌套 span 可能重叠。
+
+也可通过现有导入 API 加载同一份样例：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/slow-fast-db-comparison.json
+```
+
+运行本地服务、导入样例并检查比较结果和 React 交互的冒烟脚本：
+
+```sh
+python scripts/smoke_trace_compare.py
+```
+
+浏览器实跑记录见[链路对比浏览器验证](docs/trace-compare-validation.md)。
 
 若已有 Chrome Trace Event JSON，可生成可独立打开的 HTML 时间线：
 

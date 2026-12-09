@@ -76,8 +76,8 @@ describe('链路并排比较', () => {
       baseline: { trace_id: baselineId, duration_ms: 100, critical_path_ms: 100, critical_path: [], services: [{ service: 'payments', duration_ms: 120, span_count: 2, error_count: 0 }, { service: 'shipping', duration_ms: 40, span_count: 1, error_count: 0 }] },
       current: { trace_id: currentId, duration_ms: 120, critical_path_ms: 120, critical_path: [], services: [{ service: 'payments', duration_ms: 142, span_count: 2, error_count: 1 }, { service: 'shipping', duration_ms: 30, span_count: 1, error_count: 0 }] },
       service_deltas: [
-        { service: 'payments', baseline_ms: 120, current_ms: 142, delta_ms: 22, delta_pct: 18.3, baseline_errors: 0, current_errors: 1 },
-        { service: 'shipping', baseline_ms: 40, current_ms: 30, delta_ms: -10, delta_pct: -25, baseline_errors: 0, current_errors: 0 },
+        { service: 'payments', baseline_ms: 120, current_ms: 142, delta_ms: 22, delta_pct: 18.3, baseline_calls: 2, current_calls: 2, baseline_errors: 0, current_errors: 1 },
+        { service: 'shipping', baseline_ms: 40, current_ms: 30, delta_ms: -10, delta_pct: -25, baseline_calls: 1, current_calls: 1, baseline_errors: 0, current_errors: 0 },
       ],
       span_deltas: spans,
     }
@@ -103,6 +103,7 @@ describe('链路并排比较', () => {
     await user.click(screen.getByRole('button', { name: '开始比较' }))
 
     expect(await screen.findByRole('heading', { name: '跨度配对与属性差异' })).toBeTruthy()
+    expect(within(screen.getByRole('row', { name: /payments/ })).getByText('2 → 2')).toBeTruthy()
     expect(screen.getByText('http.response.status_code')).toBeTruthy()
     expect(screen.getByText('200')).toBeTruthy()
     expect(screen.getByText('504')).toBeTruthy()
@@ -143,4 +144,59 @@ describe('链路并排比较', () => {
     expect(screen.getAllByRole('link', { name: '查看当前时间线' }).map(link => link.getAttribute('href')))
       .toContain(`/?view=live_tail&trace_id=${currentId}&span_id=${currentSpanId}#live-tail-span-${currentSpanId}`)
   }, 20_000)
+
+  it('明确标识近似配对、新增调用和缺失调用', async () => {
+    const baselineId = 'c'.repeat(32)
+    const currentId = 'd'.repeat(32)
+    const makeSpan = (trace_id: string, span_id: string, duration_ms: number) => ({
+      trace_id, span_id, name: 'SELECT orders', service: 'database',
+      start_time_unix_nano: 1_000_000_000,
+      end_time_unix_nano: 1_000_000_000 + duration_ms * 1_000_000,
+      duration_ms, parent_span_id: null, attributes: {}, status_code: 1, error: false,
+    })
+    const makeDelta = (
+      match_key: string,
+      match_kind: 'approximate' | 'added' | 'missing',
+      baseline: ReturnType<typeof makeSpan> | null,
+      current: ReturnType<typeof makeSpan> | null,
+      delta_ms: number | null,
+    ) => ({
+      match_key, match_kind, name: 'SELECT orders', service: 'database', baseline, current,
+      baseline_attributes: {}, current_attributes: {}, attribute_deltas: [], delta_ms,
+      delta_pct: delta_ms === null ? null : 40, error_changed: false, regressed: false, on_critical_path: false,
+    })
+    const traces = [
+      { trace_id: baselineId, span_count: 2, services: ['database'], started_at: '2026-01-01T00:00:00Z' },
+      { trace_id: currentId, span_count: 2, services: ['database'], started_at: '2026-01-02T00:00:00Z' },
+    ]
+    const comparison = {
+      baseline: { trace_id: baselineId, duration_ms: 30, critical_path_ms: 30, critical_path: [], services: [] },
+      current: { trace_id: currentId, duration_ms: 50, critical_path_ms: 50, critical_path: [], services: [] },
+      service_deltas: [],
+      span_deltas: [
+        makeDelta('similar-query', 'approximate', makeSpan(baselineId, 'base-similar', 20), makeSpan(currentId, 'current-similar', 28), 8),
+        makeDelta('extra-query', 'added', null, makeSpan(currentId, 'current-extra', 5), null),
+        makeDelta('removed-query', 'missing', makeSpan(baselineId, 'base-removed', 7), null, null),
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), window.location.origin).pathname
+      if (path === '/api/traces/search') return Response.json({ traces, total: traces.length })
+      if (path === '/api/traces/compare') return Response.json(comparison)
+      throw new Error(`Unexpected API path ${path}`)
+    }))
+    window.history.replaceState({}, '', `/?baseline_trace_id=${baselineId}`)
+    const user = userEvent.setup()
+    render(<TraceComparison/>)
+
+    await screen.findByRole('combobox', { name: '基线链路' })
+    await user.selectOptions(screen.getByRole('combobox', { name: '当前链路' }), currentId)
+    await user.click(screen.getByRole('button', { name: '开始比较' }))
+
+    expect(await screen.findByText('近似对应')).toBeTruthy()
+    expect(screen.getByText('新增调用')).toBeTruthy()
+    expect(screen.getByText('缺失调用')).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: '查看当前时间线' }).map(link => link.getAttribute('href')))
+      .toContain(`/?view=live_tail&trace_id=${currentId}&span_id=current-similar#live-tail-span-current-similar`)
+  })
 })

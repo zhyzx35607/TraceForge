@@ -173,16 +173,19 @@ def test_imported_pairing_uses_parent_paths_and_sibling_order_with_unmatched_spa
 
     report = compare_imported_traces(list(reversed(baseline)), current[2:] + current[:2])
 
+    paired_rows = [row for row in report["span_deltas"] if row["baseline"] and row["current"]]
     paired = {
         (row["baseline"]["span_id"], row["current"]["span_id"]): row["delta_ms"]
-        for row in report["span_deltas"] if row["baseline"] and row["current"]
+        for row in paired_rows
     }
     assert paired == {
         ("broot", "croot"): 0, ("bleft", "cleft"): 0, ("bright", "cright"): 0,
         ("bfirst", "cfirst"): 3, ("bsecond", "csecond"): 5, ("bother", "cother"): -2,
     }
+    assert {row["match_kind"] for row in paired_rows} == {"exact"}
     unmatched = [row for row in report["span_deltas"] if row["delta_ms"] is None]
-    assert {(row["name"], row["baseline"] is None, row["current"] is None) for row in unmatched} == {
-        ("old", False, True), ("new", True, False),
+    assert {(row["name"], row["match_kind"], row["baseline"] is None, row["current"] is None)
+            for row in unmatched} == {
+        ("old", "missing", False, True), ("new", "added", True, False),
     }
     assert report["baseline"]["duration_ms"] == report["current"]["duration_ms"] == 100

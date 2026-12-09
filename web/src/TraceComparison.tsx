@@ -25,8 +25,10 @@ type TraceSummary = {
   critical_path: CompareSpan[]
   services: { service: string; duration_ms: number; span_count: number; error_count: number }[]
 }
+type MatchKind = 'exact' | 'approximate' | 'added' | 'missing'
 type SpanDelta = {
   match_key: string
+  match_kind?: MatchKind
   name: string
   service: string
   baseline: CompareSpan | null
@@ -56,6 +58,8 @@ type TraceComparisonResult = {
     current_ms: number
     delta_ms: number
     delta_pct: number | null
+    baseline_calls: number
+    current_calls: number
     baseline_errors: number
     current_errors: number
   }[]
@@ -66,6 +70,17 @@ const formatMs = (value: number | null | undefined) => value === null || value =
 const formatPercent = (value: number | null) => value === null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 const formatAttribute = (value: unknown, present = value !== undefined) => present ? JSON.stringify(value) : '（不存在）'
+
+function matchKind(span: SpanDelta): MatchKind {
+  return span.match_kind ?? (!span.baseline ? 'added' : !span.current ? 'missing' : 'exact')
+}
+
+const matchKindLabels: Record<MatchKind, string> = {
+  exact: '精确匹配',
+  approximate: '近似对应',
+  added: '新增调用',
+  missing: '缺失调用',
+}
 
 function timelineHref(traceId: string, spanId: string) {
   const query = new URLSearchParams({ view: 'live_tail', trace_id: traceId, span_id: spanId })
@@ -198,8 +213,8 @@ export default function TraceComparison() {
 
       <section className="trace-compare-service-panel">
         <header><div><h2>服务耗时变化</h2><p>按服务汇总跨度耗时之和与错误数</p></div><span>{result.service_deltas.length} 个服务</span></header>
-        <div className="trace-compare-table-scroll"><table><thead><tr><th>服务</th><th>基线耗时</th><th>当前耗时</th><th>变化</th><th>变化率</th><th>错误数（基线 → 当前）</th></tr></thead><tbody>
-          {result.service_deltas.map(service => <tr key={service.service}><td>{service.service}</td><td>{formatMs(service.baseline_ms)}</td><td>{formatMs(service.current_ms)}</td><td className={service.delta_ms > 0 ? 'delta-up' : service.delta_ms < 0 ? 'delta-down' : ''}>{service.delta_ms > 0 ? <ArrowUpRight size={13}/> : service.delta_ms < 0 ? <ArrowDownRight size={13}/> : null}{formatMs(service.delta_ms)}</td><td>{formatPercent(service.delta_pct)}</td><td>{service.baseline_errors} → {service.current_errors}</td></tr>)}
+        <div className="trace-compare-table-scroll"><table><thead><tr><th>服务</th><th>基线耗时</th><th>当前耗时</th><th>变化</th><th>变化率</th><th>调用次数（基线 → 当前）</th><th>错误数（基线 → 当前）</th></tr></thead><tbody>
+          {result.service_deltas.map(service => <tr key={service.service}><td>{service.service}</td><td>{formatMs(service.baseline_ms)}</td><td>{formatMs(service.current_ms)}</td><td className={service.delta_ms > 0 ? 'delta-up' : service.delta_ms < 0 ? 'delta-down' : ''}>{service.delta_ms > 0 ? <ArrowUpRight size={13}/> : service.delta_ms < 0 ? <ArrowDownRight size={13}/> : null}{formatMs(service.delta_ms)}</td><td>{formatPercent(service.delta_pct)}</td><td>{service.baseline_calls} → {service.current_calls}</td><td>{service.baseline_errors} → {service.current_errors}</td></tr>)}
         </tbody></table></div>
       </section>
 
@@ -212,7 +227,7 @@ export default function TraceComparison() {
           <label>错误状态<select aria-label="按错误状态筛选" value={errorFilter} onChange={event => setErrorFilter(event.target.value as typeof errorFilter)}><option value="all">全部</option><option value="has_error">包含错误</option><option value="changed">错误状态变化</option></select></label>
         </div>
         {visibleDeltas.length ? <div className="trace-compare-delta-list">{visibleDeltas.map(span => <article className={`trace-compare-delta ${span.error_changed ? 'has-error-change' : ''}`} key={span.match_key}>
-          <div className="trace-compare-delta-heading"><div><span>{span.service}</span><h3>{span.name}</h3>{span.on_critical_path && <i>关键路径</i>}</div><strong className={span.delta_ms === null ? '' : span.delta_ms > 0 ? 'delta-up' : span.delta_ms < 0 ? 'delta-down' : ''}>{span.delta_ms === null ? span.baseline ? '已移除' : '新增' : `${span.delta_ms > 0 ? '+' : ''}${formatMs(span.delta_ms)}`}<small>{formatPercent(span.delta_pct)}</small></strong></div>
+          <div className="trace-compare-delta-heading"><div><span>{span.service}</span><h3>{span.name}</h3><span className={`trace-compare-match-kind ${matchKind(span)}`}>{matchKindLabels[matchKind(span)]}</span>{span.on_critical_path && <i>关键路径</i>}</div><strong className={span.delta_ms === null ? '' : span.delta_ms > 0 ? 'delta-up' : span.delta_ms < 0 ? 'delta-down' : ''}>{span.delta_ms === null ? matchKind(span) === 'missing' ? '已移除' : '新增' : `${span.delta_ms > 0 ? '+' : ''}${formatMs(span.delta_ms)}`}<small>{formatPercent(span.delta_pct)}</small></strong></div>
           <div className="trace-compare-delta-sides">
             <div><span>基线 · {formatMs(span.baseline?.duration_ms)}{span.baseline?.error ? ' · 错误' : ''}</span>{span.baseline ? <a href={timelineHref(span.baseline.trace_id, span.baseline.span_id)}>查看基线时间线 <ArrowRight size={12}/></a> : <small>未找到配对跨度</small>}</div>
             <div><span>当前 · {formatMs(span.current?.duration_ms)}{span.current?.error ? ' · 错误' : ''}</span>{span.current ? <a href={timelineHref(span.current.trace_id, span.current.span_id)}>查看当前时间线 <ArrowRight size={12}/></a> : <small>未找到配对跨度</small>}</div>

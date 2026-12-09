@@ -8,6 +8,7 @@ from traceforge.api import create_app
 from traceforge.config import Settings
 
 FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "investigation-sample.json"
+COMPARISON_FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "slow-fast-db-comparison.json"
 BASELINE_ID = "a" * 32
 CURRENT_ID = "b" * 32
 
@@ -91,3 +92,40 @@ def test_imported_fixture_pair_compares_spans_and_keeps_timeline_targets(tmp_pat
         assert {(span["trace_id"], span["span_id"]) for span in restored["spans"]} == {
             (ref["trace_id"], ref["span_id"]) for ref in references
         }
+
+
+def test_slow_fast_fixture_reports_exact_approximate_and_added_calls(tmp_path):
+    payload = json.loads(COMPARISON_FIXTURE.read_text(encoding="utf-8"))
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    with TestClient(app) as client:
+        imported = client.post("/api/traces/import", json=payload)
+        assert imported.status_code == 201 and imported.json()["accepted"] == 11
+
+        candidates = client.get("/api/traces/search", params={"search": "orders-db"}).json()
+        assert {row["trace_id"] for row in candidates["traces"]} == {BASELINE_ID, CURRENT_ID}
+        response = client.post("/api/traces/compare", json={
+            "baseline_trace_id": BASELINE_ID,
+            "current_trace_id": CURRENT_ID,
+        })
+        assert response.status_code == 200, response.text
+        report = response.json()
+
+        assert (report["baseline"]["duration_ms"], report["current"]["duration_ms"]) == (80, 150)
+        service_calls = {row["service"]: (row["baseline_calls"], row["current_calls"])
+                         for row in report["service_deltas"]}
+        assert service_calls["orders-db"] == (1, 1)
+        assert service_calls["redis"] == (1, 2)
+        database = next(row for row in report["span_deltas"] if row["name"] == "SELECT orders")
+        assert (database["match_kind"], database["delta_ms"]) == ("exact", 60)
+        redis_rows = [row for row in report["span_deltas"] if row["name"] == "GET cart"]
+        assert [(row["match_kind"], row["baseline"] is not None, row["current"] is not None)
+                for row in redis_rows] == [("exact", True, True), ("added", False, True)]
+        inventory = next(row for row in report["span_deltas"] if row["name"] == "GET /stock")
+        assert inventory["match_kind"] == "approximate"
+        assert next(row for row in report["span_deltas"] if row["name"] == "POST /authorize")["match_kind"] == "added"
+
+        for row in (database, redis_rows[0], inventory):
+            for side in ("baseline", "current"):
+                target = row[side]
+                timeline = client.get(f"/api/traces/{target['trace_id']}").json()
+                assert target["span_id"] in {span["span_id"] for span in timeline["spans"]}

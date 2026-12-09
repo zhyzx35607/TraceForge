@@ -348,36 +348,80 @@ def _attribute_deltas(before: dict[str, Any] | None, after: dict[str, Any] | Non
     return changes
 
 
+def _imported_span_delta(
+    match_key: str,
+    baseline: dict[str, Any] | None,
+    current: dict[str, Any] | None,
+    match_kind: str,
+    critical_keys: set[str],
+) -> dict[str, Any]:
+    baseline_duration = baseline["duration_ms"] if baseline else None
+    current_duration = current["duration_ms"] if current else None
+    delta = (round(current_duration - baseline_duration, 6)
+             if baseline_duration is not None and current_duration is not None else None)
+    chosen = current or baseline
+    assert chosen is not None
+    baseline_key = baseline["match_key"] if baseline else None
+    current_key = current["match_key"] if current else None
+    return {
+        "match_key": match_key,
+        "name": chosen["name"],
+        "service": chosen["service"],
+        "baseline": _imported_span_payload(baseline) if baseline else None,
+        "current": _imported_span_payload(current) if current else None,
+        "match_kind": match_kind,
+        "baseline_attributes": baseline["attributes"] if baseline else {},
+        "current_attributes": current["attributes"] if current else {},
+        "attribute_deltas": _attribute_deltas(baseline, current),
+        "delta_ms": delta,
+        "delta_pct": _percent_change(baseline_duration, current_duration),
+        "error_changed": bool(baseline and baseline["error"]) != bool(current and current["error"]),
+        "regressed": delta is not None and delta > 0,
+        "on_critical_path": baseline_key in critical_keys or current_key in critical_keys,
+    }
+
+
 def _imported_span_deltas(
     baseline: dict[str, Any], current: dict[str, Any], critical_keys: set[str],
 ) -> list[dict[str, Any]]:
     before = {span["match_key"]: span for span in baseline["spans"]}
     after = {span["match_key"]: span for span in current["spans"]}
-    result = []
-    for match_key in before.keys() | after.keys():
-        base_span, current_span = before.get(match_key), after.get(match_key)
-        base_duration = base_span["duration_ms"] if base_span else None
-        current_duration = current_span["duration_ms"] if current_span else None
-        delta = (round(current_duration - base_duration, 6)
-                 if base_duration is not None and current_duration is not None else None)
-        chosen = current_span or base_span
-        baseline_attributes = base_span["attributes"] if base_span else {}
-        current_attributes = current_span["attributes"] if current_span else {}
-        result.append({
-            "match_key": match_key,
-            "name": chosen["name"],
-            "service": chosen["service"],
-            "baseline": _imported_span_payload(base_span) if base_span else None,
-            "current": _imported_span_payload(current_span) if current_span else None,
-            "baseline_attributes": baseline_attributes,
-            "current_attributes": current_attributes,
-            "attribute_deltas": _attribute_deltas(base_span, current_span),
-            "delta_ms": delta,
-            "delta_pct": _percent_change(base_duration, current_duration),
-            "error_changed": bool(base_span and base_span["error"]) != bool(current_span and current_span["error"]),
-            "regressed": delta is not None and delta > 0,
-            "on_critical_path": match_key in critical_keys,
-        })
+    exact_keys = before.keys() & after.keys()
+    pairs = [(key, before[key], after[key], "exact") for key in exact_keys]
+    unmatched_before = {key: span for key, span in before.items() if key not in exact_keys}
+    unmatched_after = {key: span for key, span in after.items() if key not in exact_keys}
+
+    # A call moved to a different parent path can still be a useful comparison when
+    # its service and operation identify exactly one remaining candidate per trace.
+    before_by_operation: dict[tuple[str, str], list[tuple[str, dict[str, Any]]]] = defaultdict(list)
+    after_by_operation: dict[tuple[str, str], list[tuple[str, dict[str, Any]]]] = defaultdict(list)
+    for key, span in unmatched_before.items():
+        before_by_operation[(span["service"], span["name"])].append((key, span))
+    for key, span in unmatched_after.items():
+        after_by_operation[(span["service"], span["name"])].append((key, span))
+
+    approximate_keys: set[str] = set()
+    for operation in before_by_operation.keys() & after_by_operation.keys():
+        old, new = before_by_operation[operation], after_by_operation[operation]
+        if len(old) == len(new) == 1:
+            old_key, old_span = old[0]
+            new_key, new_span = new[0]
+            pair_key = f"approximate:{old_key}→{new_key}"
+            pairs.append((pair_key, old_span, new_span, "approximate"))
+            approximate_keys.update((old_key, new_key))
+
+    result = [
+        _imported_span_delta(match_key, base_span, current_span, match_kind, critical_keys)
+        for match_key, base_span, current_span, match_kind in pairs
+    ]
+    for key, base_span in unmatched_before.items():
+        if key in approximate_keys:
+            continue
+        result.append(_imported_span_delta(key, base_span, None, "missing", critical_keys))
+    for key, current_span in unmatched_after.items():
+        if key in approximate_keys:
+            continue
+        result.append(_imported_span_delta(key, None, current_span, "added", critical_keys))
     return sorted(result, key=lambda item: (
         -item["delta_ms"] if item["delta_ms"] is not None else float("inf"), item["match_key"]
     ))
@@ -412,6 +456,8 @@ def _imported_service_deltas(baseline: dict[str, Any], current: dict[str, Any]) 
             "current_ms": current_ms,
             "delta_ms": round(current_ms - baseline_ms, 6),
             "delta_pct": _percent_change(baseline_ms, current_ms),
+            "baseline_calls": base["span_count"] if base else 0,
+            "current_calls": after_row["span_count"] if after_row else 0,
             "baseline_errors": base["error_count"] if base else 0,
             "current_errors": after_row["error_count"] if after_row else 0,
         })
