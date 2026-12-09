@@ -1,10 +1,16 @@
 import json
+import os
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 
 from fastapi.testclient import TestClient
 
 from traceforge.api import create_app
 from traceforge.config import Settings
+from traceforge.request_replay import render_formats
 
 FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "repro-case-demo.json"
 
@@ -40,6 +46,48 @@ def test_imported_http_trace_creates_runnable_case_formats(tmp_path):
         assert server_case["request_duration_ms"] == 12
 
 
+def test_generated_python_replays_placeholder_header_and_expected_http_error():
+    received_authorization = []
+
+    class ProtectedHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            received_authorization.append(self.headers.get("Authorization"))
+            body = b"access denied"
+            status = 403 if received_authorization[-1] == "Bearer local-replay-test-token" else 401
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), ProtectedHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        generated = render_formats({
+            "method": "GET",
+            "url": f"http://127.0.0.1:{server.server_port}/protected",
+            "headers": {"authorization": "Bearer ${API_TOKEN}"},
+            "expected_status": 403,
+        })["python"]
+        assert "local-replay-test-token" not in generated
+        env = os.environ.copy()
+        env["API_TOKEN"] = "local-replay-test-token"
+        replay = subprocess.run(
+            [sys.executable, "-c", generated], check=False, capture_output=True, text=True, env=env, timeout=10
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert replay.returncode == 0, replay.stderr
+    assert "HTTP 403" in replay.stdout
+    assert received_authorization == ["Bearer local-replay-test-token"]
+
+
 def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
     span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
@@ -49,6 +97,7 @@ def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
     )
     span["attributes"].extend([
         {"key": "http.request.header.authorization", "value": {"stringValue": "Bearer local-test-value"}},
+        {"key": "http.request.header.x-authentication", "value": {"stringValue": "local-authentication-value"}},
         {"key": "http.request.header.x-session-id", "value": {"stringValue": "local-session-value"}},
         {"key": "http.response.header.x-jwt", "value": {"stringValue": "local-jwt-value"}},
         {"key": "http.request.body", "value": {"stringValue": (
@@ -69,10 +118,11 @@ def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
         stored = db.execute("SELECT data FROM trace_spans WHERE trace_id=?", ("e" * 32,)).fetchall()
     raw_spans = json.dumps([row[0] for row in stored], sort_keys=True)
     secrets = (
-        "local-test-value", "local-session-value", "local-jwt-value", "local-credential-value",
+        "local-test-value", "local-authentication-value", "local-session-value", "local-jwt-value", "local-credential-value",
     )
     assert all(secret not in persisted and secret not in raw_spans for secret in secrets)
     assert case["headers"]["authorization"] == "Bearer ${API_TOKEN}"
+    assert case["headers"]["x-authentication"] == "${X_AUTHENTICATION}"
     assert case["headers"]["x-session-id"] == "${X_SESSION_ID}"
     assert case["response_headers"]["x-jwt"] == "${X_JWT}"
     assert case["query"][-3:] == [

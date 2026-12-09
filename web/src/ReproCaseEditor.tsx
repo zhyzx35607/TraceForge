@@ -58,7 +58,7 @@ function isSensitiveHeaderName(key: string) {
   return normalized.includes('authorization')
     || normalized === 'auth'
     || /(^|[-_\s])auth($|[-_\s])/i.test(key.trim())
-    || ['token', 'secret', 'credential', 'cookie', 'password', 'passwd', 'passphrase', 'apikey', 'privatekey', 'session', 'jwt'].some(value => normalized.includes(value))
+    || ['token', 'secret', 'credential', 'cookie', 'password', 'passwd', 'passphrase', 'apikey', 'privatekey', 'session', 'jwt', 'authentication'].some(value => normalized.includes(value))
 }
 
 function isSensitiveHeaderValue(value: string) {

@@ -113,4 +113,19 @@ describe('trace repro cases', () => {
     expect(output.value).toContain("X-Session: '\"${X_SESSION}\"")
     expect(output.value).not.toContain('opaque-session-credential-91')
   }, 20000)
+
+  it('hides X-Authentication credentials from generated commands by default', async () => {
+    const user = userEvent.setup()
+    const rawCredential = 'local-x-authentication-canary'
+    vi.mocked(api).mockResolvedValue({
+      ...requestCase,
+      headers: { 'X-Authentication': rawCredential },
+    })
+    render(<ReproCaseEditor traceId={requestCase.trace_id} spanId={requestCase.span_id}/>)
+
+    await user.click(screen.getByRole('button', { name: '生成重放命令' }))
+
+    expect((screen.getByRole('checkbox', { name: '隐藏请求头 1' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('textbox', { name: '重放命令' }) as HTMLTextAreaElement).value).not.toContain(rawCredential)
+  }, 20000)
 })

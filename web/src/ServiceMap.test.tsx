@@ -15,8 +15,9 @@ describe('service map navigation', () => {
     const span = { trace_id: traceId, span_id: 'client-span', parent_span_id: null, service: 'checkout',
       name: 'POST /checkout', kind_name: 'CLIENT', start_time_unix_nano: 1_000_000, end_time_unix_nano: 6_000_000,
       status_code: 2, http_status_code: 503, grpc_status_code: null, error: true, http_repro_available: true }
+    const unapprovedCanary = 'LOCAL_UNAPPROVED_CANARY_DO_NOT_COPY'
     const repro = { trace_id: traceId, span_id: span.span_id, trace_url: `/?view=service_map&trace_id=${traceId}#trace-${traceId}`,
-      method: 'POST', url: 'http://127.0.0.1:8787/checkout', headers: { Authorization: '[REDACTED]', 'Content-Type': 'application/json' },
+      method: 'POST', url: 'http://127.0.0.1:8787/checkout', headers: { Authorization: `Bearer ${unapprovedCanary}`, 'Content-Type': 'application/json' },
       query: [{ name: 'attempt', value: '1' }], body: '{"sku":"SKU-1"}', expected_status: 503, response_headers: { 'content-type': 'application/json' },
       request_duration_ms: 5, service: 'checkout', name: span.name }
     const request = vi.fn(async (path: string, options: RequestInit = {}) => {
@@ -40,6 +41,11 @@ describe('service map navigation', () => {
     expect(screen.getByText('503', { selector: 'strong' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /打开源 trace/ }).getAttribute('href')).toContain(traceId)
     expect((screen.getByLabelText('重放命令') as HTMLTextAreaElement).value).toContain('curl --silent')
+    await user.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const copiedCurl = writeText.mock.calls[0]?.[0] as string
+    expect(copiedCurl).toContain('curl --silent')
+    expect(copiedCurl).not.toContain(unapprovedCanary)
     await user.click(screen.getByRole('button', { name: '请求头 字段环境变量 1' }))
     await user.click(screen.getByRole('button', { name: 'JSON' }))
     const jsonArtifact = (screen.getByLabelText('重放命令') as HTMLTextAreaElement).value

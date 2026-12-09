@@ -8,7 +8,7 @@ import shlex
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 _SECRET = re.compile(
-    r"(?:authorization|(?:^|[._-])auth(?:$|[._-])|cookie|credential|session(?:[_-]?id)?|jwt|password|passwd|secret|token|api.?key|private.?key)",
+    r"(?:authorization|authentication|(?:^|[._-])auth(?:$|[._-])|cookie|credential|session(?:[_-]?id)?|jwt|password|passwd|secret|token|api.?key|private.?key)",
     re.IGNORECASE,
 )
 _PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
@@ -17,7 +17,7 @@ _METHOD = re.compile(r"^([A-Z]+)\s+(.+)$")
 _BEARER = re.compile(r"(?i)\bBearer\s+[^\s,;]+")
 _BODY_FIELD = re.compile(
     r"(?i)(?P<prefix>^|[&;,?\s{])(?P<name>[A-Za-z0-9_.-]+)"
-    r"(?P<separator>\s*[=:]\s*)(?P<value>[^&,;\r\n}]+)"
+    r"(?P<separator>\s*[=:]\s*)(?P<value>(?:\$\{[A-Z][A-Z0-9_]*\}|[^&,;\r\n}])+)"
 )
 _OBSERVABILITY_HEADERS = {"traceparent", "tracestate", "baggage"}
 _MAX_BODY_BYTES = 16_384
@@ -387,13 +387,18 @@ body = {data_expression}
 request = Request(url, data=body.encode("utf-8") if body else None, headers=headers, method={method!r})
 try:
     response = urlopen(request, timeout=10)
-except HTTPError as response:
-    pass
-print("HTTP", response.status)
-print(response.read().decode("utf-8", errors="replace"))
+except HTTPError as http_error:
+    response = http_error
+try:
+    status = response.status
+    response_body = response.read().decode("utf-8", errors="replace")
+finally:
+    response.close()
+print("HTTP", status)
+print(response_body)
 expected_status = {expected_status!r}
-if expected_status is not None and response.status != expected_status:
-    raise SystemExit(f"expected HTTP {{expected_status}}, got {{response.status}}")
+if expected_status is not None and status != expected_status:
+    raise SystemExit(f"expected HTTP {{expected_status}}, got {{status}}")
 '''
     return {"curl": curl, "python": python, "json": json.dumps(case, ensure_ascii=False, indent=2)}
 
