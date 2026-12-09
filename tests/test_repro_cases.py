@@ -43,6 +43,7 @@ def test_imported_http_trace_creates_runnable_case_formats(tmp_path):
 def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
     span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    span["name"] += "&token=local-name-token&session=local-name-session"
     span["attributes"][1]["value"]["stringValue"] += (
         "&token=local-test-value&session=local-session-value&jwt=local-jwt-value"
     )
@@ -64,7 +65,13 @@ def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
         ).json()
 
     persisted = json.dumps(app.state.store.trace_details("e" * 32), sort_keys=True)
-    assert "local-test-value" not in persisted
+    with app.state.store.connect() as db:
+        stored = db.execute("SELECT data FROM trace_spans WHERE trace_id=?", ("e" * 32,)).fetchall()
+    raw_spans = json.dumps([row[0] for row in stored], sort_keys=True)
+    secrets = (
+        "local-test-value", "local-session-value", "local-jwt-value", "local-credential-value",
+    )
+    assert all(secret not in persisted and secret not in raw_spans for secret in secrets)
     assert case["headers"]["authorization"] == "Bearer ${API_TOKEN}"
     assert case["headers"]["x-session-id"] == "${X_SESSION_ID}"
     assert case["response_headers"]["x-jwt"] == "${X_JWT}"
@@ -79,9 +86,7 @@ def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
     )
     assert "--url-query" in case["formats"]["curl"]
     assert "--data-raw" in case["formats"]["curl"]
-    assert all(secret not in json.dumps(case) for secret in (
-        "local-test-value", "local-session-value", "local-jwt-value", "local-credential-value"
-    ))
+    assert all(secret not in json.dumps(case) for secret in secrets)
 
 
 def test_import_redacts_session_jwt_and_credential_in_form_body(tmp_path):

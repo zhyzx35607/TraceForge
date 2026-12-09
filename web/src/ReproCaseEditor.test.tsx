@@ -24,13 +24,13 @@ describe('trace repro cases', () => {
     vi.mocked(api).mockResolvedValue(requestCase)
     render(<ReproCaseEditor traceId={requestCase.trace_id} spanId={requestCase.span_id}/>)
 
-    await user.click(screen.getByRole('button', { name: '创建复现用例' }))
+    await user.click(screen.getByRole('button', { name: '生成重放命令' }))
     await waitFor(() => expect(api).toHaveBeenCalledWith(`/traces/${requestCase.trace_id}/spans/${requestCase.span_id}/repro-case`, undefined, 'POST'))
     expect(await screen.findByText('503', { selector: 'strong' })).toBeTruthy()
     expect(screen.getByText('content-type', { selector: 'span' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /打开源 trace/ }).getAttribute('href')).toContain(`trace_id=${requestCase.trace_id}`)
 
-    const output = screen.getByRole('textbox', { name: '生成的复现请求' }) as HTMLTextAreaElement
+    const output = screen.getByRole('textbox', { name: '重放命令' }) as HTMLTextAreaElement
     const hideAuthorization = screen.getByRole('checkbox', { name: '隐藏请求头 1' }) as HTMLInputElement
     expect(hideAuthorization.checked).toBe(true)
     expect(screen.getByText('隐藏（命令中排除）')).toBeTruthy()
@@ -66,14 +66,14 @@ describe('trace repro cases', () => {
     vi.mocked(api).mockResolvedValue(requestCase)
     render(<ReproCaseEditor traceId={requestCase.trace_id} spanId={requestCase.span_id}/>)
 
-    await user.click(screen.getByRole('button', { name: '创建复现用例' }))
+    await user.click(screen.getByRole('button', { name: '生成重放命令' }))
     const headerName = screen.getByRole('textbox', { name: '请求头 名称 1' })
     const headerValue = screen.getByRole('textbox', { name: '请求头 值 1' })
     fireEvent.change(headerValue, { target: { value: 'Bearer private-secret-42' } })
     fireEvent.change(headerName, { target: { value: 'X-Request-Metadata' } })
 
     const hideHeader = screen.getByRole('checkbox', { name: '隐藏请求头 1' }) as HTMLInputElement
-    const output = screen.getByRole('textbox', { name: '生成的复现请求' }) as HTMLTextAreaElement
+    const output = screen.getByRole('textbox', { name: '重放命令' }) as HTMLTextAreaElement
     expect(hideHeader.checked).toBe(true)
     expect(output.value).not.toContain('private-secret-42')
 
@@ -97,8 +97,8 @@ describe('trace repro cases', () => {
     })
     render(<ReproCaseEditor traceId={requestCase.trace_id} spanId={requestCase.span_id}/>)
 
-    await user.click(screen.getByRole('button', { name: '创建复现用例' }))
-    const output = screen.getByRole('textbox', { name: '生成的复现请求' }) as HTMLTextAreaElement
+    await user.click(screen.getByRole('button', { name: '生成重放命令' }))
+    const output = screen.getByRole('textbox', { name: '重放命令' }) as HTMLTextAreaElement
     const basicHeader = screen.getByRole('checkbox', { name: '隐藏请求头 1' }) as HTMLInputElement
     const privateKeyHeader = screen.getByRole('checkbox', { name: '隐藏请求头 2' }) as HTMLInputElement
     const sessionHeader = screen.getByRole('checkbox', { name: '隐藏请求头 3' }) as HTMLInputElement

@@ -426,11 +426,13 @@ class Store:
 
     def import_trace_spans(self, spans: list[dict], summary: dict) -> dict:
         """Persist imported spans and their audit summary in one SQLite transaction."""
+        from .request_replay import sanitize_trace_span
+
         import_id = uuid.uuid4().hex
         created_at = utcnow()
         accepted = int(summary.get("accepted", len(spans)))
         rejected = int(summary.get("rejected", 0))
-        safe_spans = sanitized(spans)
+        safe_spans = [sanitized(sanitize_trace_span(span)) for span in spans]
         safe_summary = sanitized(summary)
         with self.transaction() as db:
             db.execute("INSERT INTO trace_imports VALUES(?,?,?,?,?,?)",

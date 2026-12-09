@@ -211,7 +211,7 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
   }
 
   if (!item) return <div className="repro-case-start">
-    <button type="button" className="button secondary small" disabled={busy} onClick={() => void createCase()}>{busy ? <LoaderCircle size={12} className="spin"/> : <Clipboard size={13}/>}创建复现用例</button>
+    <button type="button" className="button secondary small" disabled={busy} onClick={() => void createCase()}>{busy ? <LoaderCircle size={12} className="spin"/> : <Clipboard size={13}/>}生成重放命令</button>
     {error && <p className="repro-case-error" role="alert">{error}</p>}
   </div>
 
@@ -229,8 +229,8 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
     }
   }
 
-  return <section className="repro-case-editor" aria-label="复现用例">
-    <div className="repro-case-heading"><div><span className="eyebrow">复现用例</span><h3><strong>{method} {url}</strong></h3></div><a href={traceHref} target="_blank" rel="noreferrer">打开源 trace <ArrowUpRight size={12}/></a></div>
+  return <section className="repro-case-editor" aria-label="HTTP 请求重放">
+    <div className="repro-case-heading"><div><span className="eyebrow">HTTP 请求重放</span><h3><strong>{method} {url}</strong></h3></div><a href={traceHref} target="_blank" rel="noreferrer">打开源 trace <ArrowUpRight size={12}/></a></div>
     <div className="repro-case-summary"><span>预期状态 <strong>{item.expected_status ?? '未记录'}</strong></span><span>请求耗时 <strong>{Number.isFinite(item.request_duration_ms) ? `${item.request_duration_ms.toFixed(2)} ms` : '—'}</strong></span><span>来源 span <code>{item.span_id}</code></span></div>
     <div className="repro-case-form">
       <div className="repro-request-line"><label>方法<input aria-label="HTTP 方法" value={method} onChange={event => setMethod(event.target.value.toUpperCase())}/></label><label>URL<input aria-label="请求 URL" value={url} onChange={event => setUrl(event.target.value)}/><div className="repro-body-actions"><button type="button" className="link-button" onClick={() => setUrl('<REDACTED>')}><Shield size={12}/>脱敏 URL</button><button type="button" className="link-button" onClick={() => setUrl('${BASE_URL}')}><code>$</code>改用环境变量</button></div></label></div>
@@ -239,9 +239,10 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
       <section className="repro-fields"><h4>请求正文</h4><textarea aria-label="请求正文" rows={4} value={body} onChange={event => setBody(event.target.value)} placeholder="请求正文或 ${REQUEST_BODY}"/><div className="repro-body-actions"><button type="button" className="link-button" onClick={() => setBody('<REDACTED>')}><Shield size={12}/>脱敏正文</button><button type="button" className="link-button" onClick={() => setBody('${REQUEST_BODY}')}><code>$</code>改用环境变量</button></div></section>
       <div className="repro-relevant-headers"><h4>相关响应头</h4>{Object.keys(item.response_headers || {}).length ? Object.entries(item.response_headers).map(([key, value]) => <div key={key}><span>{key}</span><code>{value}</code></div>) : <p>trace 中未记录响应头。</p>}</div>
     </div>
-    <div className="repro-output-heading"><h4>生成的请求</h4><div role="group" aria-label="输出格式" className="repro-format-select">{(['curl', 'python', 'json'] as const).map(value => <button key={value} type="button" aria-pressed={format === value} className={format === value ? 'active' : ''} onClick={() => setFormat(value)}>{value === 'curl' ? 'cURL' : value === 'python' ? 'Python' : 'JSON'}</button>)}</div></div>
-    <textarea className="repro-output" aria-label="生成的复现请求" readOnly value={output}/>
+    <div className="repro-output-heading"><h4>重放命令</h4><div role="group" aria-label="输出格式" className="repro-format-select">{(['curl', 'python', 'json'] as const).map(value => <button key={value} type="button" aria-pressed={format === value} className={format === value ? 'active' : ''} onClick={() => setFormat(value)}>{value === 'curl' ? 'cURL' : value === 'python' ? 'Python' : 'JSON'}</button>)}</div></div>
+    <textarea className="repro-output" aria-label="重放命令" readOnly value={output}/>
     <div className="repro-output-actions"><span>{error && <span className="repro-case-error" role="alert">{error}</span>}</span><button type="button" className="button secondary small" onClick={() => void copyOutput()}>{copied ? <Check size={13}/> : <Clipboard size={13}/>} {copied ? '已复制' : '复制'}</button><button type="button" className="button secondary small" onClick={() => downloadText(`traceforge-repro.${extension}`, output)}><Download size={13}/>下载</button></div>
+    <p className="repro-sensitive-note">敏感请求头默认从命令中排除。取消隐藏后会使用环境变量占位符，请在本地设置对应环境变量；编辑请求字段后，复制内容会同步更新。</p>
   </section>
 }
 

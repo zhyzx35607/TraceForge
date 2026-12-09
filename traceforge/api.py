@@ -29,7 +29,7 @@ from .config import DEMO_ROOT, Settings
 from .models import Approval, ProjectCreate, RunCreate
 from .paths import WEB_ROOT
 from .reports import build_report, render_markdown
-from .repro_cases import build_repro_case, capture_http_fields
+from .request_replay import build_repro_case, capture_http_fields
 from .saved_queries import SavedQueryConflict, SavedQueryNotFound, SavedQueryStore, filter_spans
 from .service_map import build_service_map, edge_trace_details, normalize_span
 from .service_timing import summarize_services
