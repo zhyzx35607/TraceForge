@@ -174,13 +174,13 @@ def main() -> int:
             table = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='saved_query_events'"
             ).fetchone()
-            if table:
-                audit_events = [row[0] for row in db.execute(
-                    "SELECT kind FROM saved_query_events WHERE owner_id=? ORDER BY id", (OWNER,),
-                )]
-                assert audit_events == [
-                    "saved_query.created", "saved_query.renamed", "saved_query.deleted",
-                ], audit_events
+            assert table, "saved query audit table was not created"
+            audit_events = [row[0] for row in db.execute(
+                "SELECT kind FROM saved_query_events WHERE owner_id=? ORDER BY id", (OWNER,),
+            )]
+            assert audit_events == [
+                "saved_query.created", "saved_query.renamed", "saved_query.deleted",
+            ], audit_events
 
         print(json.dumps({
             "status": "passed",

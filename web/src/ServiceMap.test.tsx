@@ -107,7 +107,7 @@ describe('service map navigation', () => {
     expect(await screen.findByText('选择一条连接')).toBeTruthy()
   }, 20_000)
 
-  it('restores a saved query and opens a matching trace', async () => {
+  it('applies a saved query and opens a matching trace', async () => {
     const traceId = 'b'.repeat(32)
     const saved = { id: 'saved-1', name: 'Billing errors', filters: { search: 'billing', status: 'error', from: '', until: '' }, result_count: 1, updated_at: '2026-01-01T00:00:00Z' }
     const trace = { trace_id: traceId, spans: [] }
@@ -122,7 +122,7 @@ describe('service map navigation', () => {
     const user = userEvent.setup()
     render(<ServiceMap/>)
 
-    await user.click(await screen.findByRole('button', { name: /1 条匹配 trace/ }))
+    await user.click(await screen.findByRole('button', { name: '应用查询 Billing errors' }))
     expect((screen.getByRole('textbox', { name: '搜索服务' }) as HTMLInputElement).value).toBe('billing')
     expect((screen.getByRole('combobox', { name: 'Trace 状态' }) as HTMLSelectElement).value).toBe('error')
     await waitFor(() => expect(request).toHaveBeenCalledWith('/api/traces/search?search=billing&status=error', expect.any(Object)))

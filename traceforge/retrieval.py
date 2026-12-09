@@ -52,7 +52,7 @@ _SECRET_VALUE = re.compile(
     r"token|secret|password|passwd|authorization|private[_-]?key)"
     r"(?P=key_quote)(?P<separator>\s*[:=]\s*))"
     r"(?P<value>\"(?:\\.|[^\"\\\r\n])*\"|'(?:\\.|[^'\\\r\n])*'|"
-    r"[^\s,;\]\}\[\{\"'\r\n]+)"
+    r"\$\{[A-Z][A-Z0-9_]*\}|[^\s,;\]\}\[\{\"'\r\n]+)"
 )
 
 
