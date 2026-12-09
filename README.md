@@ -12,7 +12,7 @@
 ## 功能亮点
 
 - **复用链路筛选。** 在“服务地图”按服务、关键词、状态和时间范围筛选，保存为命名查询，之后一键恢复并查询最新数据。可以重命名、删除查询，复制分享链接，或导出匹配链路的 JSON/CSV 摘要。
-- **排查 Trace。** 导入 OTLP JSON，查看服务地图、链路详情、重复错误分组和接口延迟排行；从匹配结果跳转到对应链路时间线。
+- **排查 Trace。** 导入 OTLP JSON，查看服务地图、链路详情、服务耗时汇总、重复错误分组和接口延迟排行，从匹配结果跳转到对应链路时间线。
 - **分享排查报告。** 在链路详情预览并导出独立 HTML 报告，保留时间线、请求信息和错误摘要，可在预览中选择隐藏敏感字段。下载内容与预览一致，接收者无需登录 TraceForge 即可打开。
 - **比较性能。** 并排比较两条链路的耗时、关键路径、服务和 span 属性，也可将两份 JSONL trace 生成为独立 HTML 对比报告。
 - **检查代码并验证修复。** 搜索源码、读取准确行号、参考 Git 和可选的 GitHub 信息，提出带引用的补丁。审批绑定补丁摘要，修复前后的测试在独立副本中运行。
@@ -94,6 +94,10 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 ```
 
 在“服务地图”打开 trace `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`，选择 span `aaaaaaaaaaaaaaaa` 并在请求详情创建复现用例。生成的 cURL 会访问本地 `/api/health?source=trace_fixture`；复制后在终端执行即可验证本地重放。
+
+链路详情还会按服务汇总调用次数、累计耗时和平均耗时，并按累计耗时从高到低排列。调用次数按该服务的 span 数计，累计耗时为这些 span 耗时之和，嵌套和并行 span 可能重叠。点击服务汇总项可筛出该服务的相关请求，再打开请求详情并定位到对应 span。
+
+同一份 `examples/traces/repro-case-demo.json` 也可查看服务耗时分布。链路 `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` 包含 `traceforge-demo-client` 和 `traceforge` 两个服务，示例 span 耗时分别为 12 ms 和 7 ms。导入后打开该链路，可在服务汇总中查看两个服务，再点击服务项下钻到对应请求。
 
 选择“链路对比”可比较已导入的两条链路。`examples/error-groups/repeated-errors.json` 中包含 ID 为 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 和 `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 的两条示例链路。差值按当前减基线计算；服务耗时是其所有 span 耗时之和，嵌套 span 可能重叠。
 

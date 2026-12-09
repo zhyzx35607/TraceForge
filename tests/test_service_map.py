@@ -67,6 +67,18 @@ def test_imported_client_server_pairs_are_counted_once_and_details_are_exact(tmp
         assert {call["error"] for call in details["calls"]} == {False, True}
         assert len(details["calls"]) == 2
 
+        timing = client.get(f"/api/traces/{'a' * 32}/service-timing").json()
+        assert timing["services"] == [
+            {"service": "gateway", "calls": 2, "total_duration_ns": 6_000_000,
+             "average_duration_ns": 3_000_000},
+            {"service": "billing", "calls": 1, "total_duration_ns": 3_000_000,
+             "average_duration_ns": 3_000_000},
+        ]
+        billing = client.get(f"/api/traces/{'a' * 32}/service-timing?service=billing").json()
+        assert billing["selected_service"] == "billing"
+        assert {span["service"] for span in billing["requests"]} == {"billing"}
+        assert {span["span_id"] for span in billing["requests"]} == {"0000000000000011"}
+
         missing = next(item for item in graph["edges"] if item["relation"] == "missing_parent")
         missing_details = client.get(f"/api/service-map/edges/{missing['id']}").json()
         assert missing_details["trace_ids"] == ["d" * 32]

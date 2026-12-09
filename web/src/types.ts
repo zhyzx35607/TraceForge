@@ -66,6 +66,13 @@ export type ServiceTraceSpan = {
   http_repro_available?: boolean
   bookmarked?: boolean; labels?: string[]; note?: string; severity?: InvestigationSeverity
 }
+export type ServiceTimingSummary = { service: string; calls: number; total_duration_ns: number; average_duration_ns: number }
+export type TraceServiceTiming = {
+  trace_id: string
+  services: ServiceTimingSummary[]
+  selected_service: string | null
+  requests: ServiceTraceSpan[]
+}
 export type InvestigationSeverity = 'low' | 'medium' | 'high' | 'critical'
 export type InvestigationSpanRef = { trace_id: string; span_id: string }
 export type InvestigationSpan = ServiceTraceSpan & { source_url?: string | null }

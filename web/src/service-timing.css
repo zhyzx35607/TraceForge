@@ -1,0 +1,10 @@
+.service-timing { display: grid; gap: 7px; margin: 10px 0; padding: 10px; border: 1px solid #293d48; border-radius: 5px; background: #0c151c; }
+.service-timing-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #a9c2ca; font-size: 8px; }
+.service-timing-heading>span { color: #8299a4; }
+.service-timing-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 6px; }
+.service-timing-item { display: grid; gap: 5px; min-width: 0; padding: 8px; border: 1px solid #263b46; border-radius: 4px; color: #8fa8b2; background: #111d26; text-align: left; cursor: pointer; }
+.service-timing-item:hover, .service-timing-item.is-selected { border-color: #568c88; background: #14282c; }
+.service-timing-item strong { color: #a9d0c9; font-size: 9px; font-weight: 550; overflow-wrap: anywhere; }
+.service-timing-item span { color: #8b9eaa; font: 8px/1.5 var(--mono); }
+.service-timing-all strong { color: #bccbd1; }
+.service-timing-empty { margin: 0; color: #8499a3; font-size: 8px; }

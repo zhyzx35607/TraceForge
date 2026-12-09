@@ -2,7 +2,8 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, Search, Share2, Trash2, X } from 'lucide-react'
 import { api, importTraceFile, TOKEN_KEY } from './api'
 import ReproCaseEditor from './ReproCaseEditor'
-import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan } from './types'
+import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming } from './types'
+import ServiceTimingSummary from './ServiceTimingSummary'
 import './service-map.css'
 
 type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: string[] }
@@ -123,6 +124,9 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
+  const [serviceTiming, setServiceTiming] = useState<TraceServiceTiming | null>(null)
+  const [selectedTimingService, setSelectedTimingService] = useState<string | null>(null)
+  const [serviceTimingLoading, setServiceTimingLoading] = useState(false)
   const [shareReportOpen, setShareReportOpen] = useState(false)
   const [hiddenReportFields, setHiddenReportFields] = useState<string[]>(DEFAULT_HIDDEN_REPORT_FIELDS)
   const [shareReportHtml, setShareReportHtml] = useState('')
@@ -145,6 +149,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [actionMessage, setActionMessage] = useState('')
 
   const filters: TraceSearchFilters = { service, search, from, until, status }
+  const selectedTiming = serviceTiming?.trace_id === selectedTrace?.trace_id ? serviceTiming : null
 
   useEffect(() => {
     let disposed = false
@@ -228,6 +233,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     setError('')
     try {
       const detail = await api<TraceDetails>(`/traces/${encodeURIComponent(traceId)}`)
+      setSelectedTimingService(null)
       setSelectedTrace(detail)
     }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
@@ -244,6 +250,25 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     if (!spanId) return
     window.requestAnimationFrame(() => document.getElementById(`trace-span-${spanId}`)?.scrollIntoView({ block: 'center' }))
   }, [selectedTrace])
+
+  useEffect(() => {
+    if (!selectedTrace) {
+      setServiceTiming(null)
+      setServiceTimingLoading(false)
+      return
+    }
+    let disposed = false
+    const query = new URLSearchParams()
+    if (selectedTimingService) query.set('service', selectedTimingService)
+    const queryString = query.toString()
+    const suffix = queryString ? `?${queryString}` : ''
+    setServiceTimingLoading(true)
+    api<TraceServiceTiming>(`/traces/${encodeURIComponent(selectedTrace.trace_id)}/service-timing${suffix}`)
+      .then(result => { if (!disposed) setServiceTiming(result) })
+      .catch(reason => { if (!disposed) setError(reason instanceof Error ? reason.message : String(reason)) })
+      .finally(() => { if (!disposed) setServiceTimingLoading(false) })
+    return () => { disposed = true }
+  }, [selectedTrace?.trace_id, selectedTimingService])
 
   useEffect(() => {
     if (!selectedTrace || !shareReportOpen) return
@@ -273,6 +298,10 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
 
   function updateSpan(spanId: string, changes: Partial<ServiceTraceSpan>) {
     setSelectedTrace(current => current && ({ ...current, spans: current.spans.map(span => span.span_id === spanId ? { ...span, ...changes } : span) }))
+    setServiceTiming(current => current && ({
+      ...current,
+      requests: current.requests.map(span => span.span_id === spanId ? { ...span, ...changes } : span),
+    }))
   }
 
   async function toggleBookmark(span: ServiceTraceSpan) {
@@ -515,7 +544,13 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
           {shareReportError && <p className="share-report-error" role="alert">{shareReportError}</p>}
           {shareReportLoading ? <p className="share-report-status">正在生成报告预览…</p> : shareReportHtml ? <iframe className="share-report-preview" title="HTML 排查报告预览" sandbox="" srcDoc={shareReportHtml}/> : null}
         </section>}
-        <div className="service-map-span-list">{selectedTrace.spans.map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
+        {selectedTiming && <ServiceTimingSummary
+          services={selectedTiming.services}
+          selectedService={selectedTimingService}
+          onSelectService={setSelectedTimingService}
+          loading={serviceTimingLoading}
+        />}
+        <div className="service-map-span-list">{(selectedTiming?.requests ?? selectedTrace.spans).map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
           <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
           <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
           <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>
