@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "verified_at_utc": "2026-12-09T11:26:16.297955+00:00",
+  "example": "examples/service_calls/run.py",
+  "application": {
+    "health_status": 200,
+    "import_status": 201,
+    "accepted_spans": 6,
+    "rejected_spans": 0
+  },
+  "trace_id": "20274e5aaa9445fcb3145a43e6a7fd6f",
+  "services": [
+    {
+      "service": "gateway",
+      "calls": 2,
+      "total_duration_ns": 147147992,
+      "average_duration_ns": 73573996.0
+    },
+    {
+      "service": "billing",
+      "calls": 1,
+      "total_duration_ns": 23800,
+      "average_duration_ns": 23800.0
+    }
+  ],
+  "selected_service": "gateway",
+  "selected_requests": [
+    {
+      "span_id": "b5a7ba21f25f4a32",
+      "service": "gateway",
+      "name": "/checkout"
+    },
+    {
+      "span_id": "02cdddf823664fb1",
+      "service": "gateway",
+      "name": "GET billing/charge"
+    }
+  ],
+  "trace_detail_span_count": 3
+}
