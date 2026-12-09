@@ -8,14 +8,17 @@ import shlex
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 _SECRET = re.compile(
-    r"(?:authorization|(?:^|[._-])auth(?:$|[._-])|cookie|credential|password|passwd|secret|token|api.?key|private.?key)",
+    r"(?:authorization|(?:^|[._-])auth(?:$|[._-])|cookie|credential|session(?:[_-]?id)?|jwt|password|passwd|secret|token|api.?key|private.?key)",
     re.IGNORECASE,
 )
 _PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
 _HEADER = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _METHOD = re.compile(r"^([A-Z]+)\s+(.+)$")
 _BEARER = re.compile(r"(?i)\bBearer\s+[^\s,;]+")
-_BODY_SECRET = re.compile(r"(?i)(\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)([^\s&,;]+)")
+_BODY_FIELD = re.compile(
+    r"(?i)(?P<prefix>^|[&;,\s{])(?P<name>[A-Za-z0-9_.-]+)"
+    r"(?P<separator>\s*[=:]\s*)(?P<value>[^&,;\r\n}]+)"
+)
 _OBSERVABILITY_HEADERS = {"traceparent", "tracestate", "baggage"}
 _MAX_BODY_BYTES = 16_384
 
@@ -48,7 +51,17 @@ def _redact_value(name: str, value: object) -> str:
                 return f"{scheme.group(1)} ${{{variable}}}"
         return _placeholder(name)
     text = _BEARER.sub("Bearer ${API_TOKEN}", text)
-    return _BODY_SECRET.sub(lambda match: match.group(1) + "${" + _environment_name(match.group(0).split("=")[0].split(":")[0]) + "}", text)
+    return _redact_body_fields(text)
+
+
+def _redact_body_fields(text: str) -> str:
+    def redact(match: re.Match[str]) -> str:
+        name = match.group("name")
+        if not _SECRET.search(name):
+            return match.group(0)
+        return match.group("prefix") + name + match.group("separator") + _placeholder(name)
+
+    return _BODY_FIELD.sub(redact, text)
 
 
 def _attributes(span: dict) -> dict[str, object]:
@@ -116,10 +129,7 @@ def _body(attributes: dict[str, object]) -> str:
     try:
         parsed = json.loads(text)
     except (json.JSONDecodeError, RecursionError):
-        return _BODY_SECRET.sub(
-            lambda match: match.group(1) + _placeholder(match.group(0).split("=")[0].split(":")[0]),
-            _BEARER.sub("Bearer ${API_TOKEN}", text),
-        )
+        return _redact_body_fields(_BEARER.sub("Bearer ${API_TOKEN}", text))
 
     def redact_json(item: object, depth: int = 0) -> object:
         if depth > 20:
