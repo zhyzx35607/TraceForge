@@ -25,6 +25,7 @@ describe('service map navigation', () => {
       if (path.startsWith('/api/traces/search')) return Response.json({ traces: [{ trace_id: traceId, span_count: 1, services: ['checkout'], started_at: '2026-01-01T00:00:00Z' }], total: 1 })
       if (path === '/api/service-map') return Response.json({ nodes: [], edges: [], span_count: 1 })
       if (path === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans: [span] })
+      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: [span] })
       if (path === `/api/traces/${traceId}/spans/client-span/repro-case` && options.method === 'POST') return Response.json(repro)
       throw new Error(`Unexpected API path ${path}`)
     })
@@ -84,6 +85,7 @@ describe('service map navigation', () => {
       '/api/saved-queries': [],
       '/api/traces/search': { traces: [], total: 0 },
       [`/api/traces/${trace.trace_id}`]: trace,
+      [`/api/traces/${trace.trace_id}/service-timing`]: { trace_id: trace.trace_id, services: [], selected_service: null, requests: trace.spans },
     }
     const request = vi.fn(async (path: string) => {
       if (!(path in responses)) throw new Error(`Unexpected API path ${path}`)
@@ -128,6 +130,7 @@ describe('service map navigation', () => {
       if (path === '/api/service-map') return Response.json({ nodes: [], edges: [edge], span_count: 1 })
       if (path === '/api/service-map/edges/edge-report') return Response.json({ edge, calls: [call], trace_ids: [traceId] })
       if (path === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans: [span] })
+      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: [span] })
       if (path.startsWith(`/api/traces/${traceId}/share-report?`)) {
         reportRequests.push(path)
         const hidden = new URL(path, 'http://localhost').searchParams.get('hidden_fields') || ''
@@ -159,9 +162,9 @@ describe('service map navigation', () => {
     expect(reportRequests[0]).toContain('hidden_fields=authorization%2Ccookies%2Cclient_address')
 
     await user.click(screen.getByLabelText('授权头'))
-    await waitFor(() => expect(preview.getAttribute('srcdoc')).toContain('Authorization: Bearer demo-token'))
+    await waitFor(() => expect(screen.getByTitle('HTML 排查报告预览').getAttribute('srcdoc')).toContain('Authorization: Bearer demo-token'))
     expect(reportRequests.at(-1)).toContain('hidden_fields=cookies%2Cclient_address')
-    const currentPreview = preview.getAttribute('srcdoc') || ''
+    const currentPreview = screen.getByTitle('HTML 排查报告预览').getAttribute('srcdoc') || ''
     await user.click(screen.getByRole('button', { name: '导出 HTML' }))
     expect(exportedParts[0]).toEqual([currentPreview])
   }, 20_000)
@@ -175,6 +178,7 @@ describe('service map navigation', () => {
       if (path.startsWith('/api/traces/search')) return Response.json({ traces: [{ trace_id: traceId, span_count: 2, services: ['billing'], started_at: '2026-01-01T00:00:00Z' }], total: 1 })
       if (path === '/api/service-map') return Response.json({ nodes: [], edges: [], span_count: 0 })
       if (path === `/api/traces/${traceId}`) return Response.json(trace)
+      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: [] })
       throw new Error(`Unexpected API path ${path}`)
     })
     vi.stubGlobal('fetch', request)

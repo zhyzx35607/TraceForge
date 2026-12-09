@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowUpRight, Check, Clipboard, Download, LoaderCircle, Plus, Shield, Trash2 } from 'lucide-react'
 import { api } from './api'
 import './repro-case.css'
@@ -164,6 +164,8 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const output = item ? generateOutput(item, method, url, headers, query, body, format) : ''
+  useEffect(() => setCopied(false), [output])
 
   async function createCase() {
     setBusy(true)
@@ -215,7 +217,6 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
     {error && <p className="repro-case-error" role="alert">{error}</p>}
   </div>
 
-  const output = generateOutput(item, method, url, headers, query, body, format)
   const traceHref = `/?view=service_map&trace_id=${encodeURIComponent(item.trace_id)}&span_id=${encodeURIComponent(item.span_id)}#trace-detail`
   const extension = format === 'python' ? 'py' : format === 'json' ? 'json' : 'sh'
 
