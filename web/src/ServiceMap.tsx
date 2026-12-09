@@ -157,7 +157,11 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         setTraceCount(result.total)
       }
     }).catch(reason => {
-      if (!disposed) setQueryError(reason instanceof Error ? reason.message : String(reason))
+      if (!disposed) {
+        setMatchingTraces([])
+        setTraceCount(0)
+        setQueryError(reason instanceof Error ? reason.message : String(reason))
+      }
     }).finally(() => { if (!disposed) setTraceLoading(false) })
     return () => { disposed = true }
   }, [service, search, from, until, status, imported, refreshKey, manualRefresh])

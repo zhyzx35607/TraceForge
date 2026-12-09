@@ -59,6 +59,14 @@ python -m traceforge serve
 
 可用 `examples/error-groups/repeated-errors.json` 试用：导入后选择 `payments` 服务和“错误”状态，保存为“支付错误链路”；样例应匹配两条链路。刷新页面后点击已保存查询可重新应用，也可复制链接或导出结果。
 
+运行本地端到端验收脚本，可自动导入该 trace 夹具，保存查询，重启服务后重新加载并应用查询，检查 CSV 导出内容以及审计事件：
+
+```sh
+python scripts/smoke_saved_queries.py
+```
+
+脚本使用临时数据目录和本地随机端口，完成后会清理数据。通过时会输出匹配的 trace ID、导出数量和审计事件。
+
 ## 链路分析
 
 “服务地图”支持导入 OTLP JSON，示例文件包括：

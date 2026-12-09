@@ -202,6 +202,33 @@ describe('service map navigation', () => {
     expect(saved).toHaveLength(0)
   }, 20_000)
 
+  it('clears previous matches after a trace search fails', async () => {
+    const traceId = 'd'.repeat(32)
+    let failSearch = false
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/saved-queries') return Response.json([])
+      if (path.startsWith('/api/traces/search')) {
+        if (failSearch) return Response.json({ detail: 'trace search unavailable' }, { status: 503 })
+        return Response.json({ traces: [{ trace_id: traceId, span_count: 1, services: ['billing'], started_at: '2026-01-01T00:00:00Z' }], total: 1 })
+      }
+      if (path === '/api/service-map') return Response.json({ nodes: [], edges: [], span_count: 0 })
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    render(<ServiceMap/>)
+
+    expect(await screen.findByText(traceId)).toBeTruthy()
+    failSearch = true
+    await user.type(screen.getByRole('textbox', { name: '搜索服务' }), 'missing')
+
+    expect((await screen.findByRole('alert')).textContent).toContain('trace search unavailable')
+    expect(screen.queryByText(traceId)).toBeNull()
+    expect(screen.getByText('0 条结果')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '导出 CSV' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '导出 JSON' }) as HTMLButtonElement).disabled).toBe(true)
+  }, 20_000)
+
   it('saves and reapplies filters after reload, restores a share link, and exports matching traces', async () => {
     const traceId = 'e'.repeat(32)
     const trace = { trace_id: traceId, span_count: 2, services: ['billing', 'gateway'], started_at: '2026-01-01T00:30:00Z' }
