@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from traceforge.api import create_app
 from traceforge.config import Settings
+from traceforge.trace_sharing import render_trace_report
 
 FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "investigation-sample.json"
 TRACE_ID = "a" * 32
@@ -13,10 +14,11 @@ TRACE_ID = "a" * 32
 
 def _fixture_with_request_data():
     payload = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8")))
-    attributes = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    attributes = spans[0]["attributes"]
     attributes.extend([
         {"key": "http.request.method", "value": {"stringValue": "POST"}},
-        {"key": "url.full", "value": {"stringValue": "https://shop.example/orders?token=share-test-query"}},
+        {"key": "url.full", "value": {"stringValue": "https://share-test-user:share-test-password@shop.example/orders?token=share-test-query"}},
         {"key": "http.request.header.authorization", "value": {"stringValue": "Bearer share-test-token"}},
         {"key": "http.request.header.cookie", "value": {"stringValue": "session=share-test-cookie"}},
         {"key": "http.request.body", "value": {"stringValue": "share-test-body"}},
@@ -49,19 +51,23 @@ def test_trace_report_preview_hides_selected_fields_and_preserves_trace_context(
         assert "POST /checkout" in preview.text
         assert "SELECT orders" in preview.text
         assert "database timeout" in preview.text
-        assert "Bearer share-test-token" in preview.text
+        assert "Bearer [REDACTED]" in preview.text
+        assert "share-test-token" not in preview.text
         assert "share-test-cookie" in preview.text
-        assert "share-test-query" in preview.text
+        assert "${TOKEN}" in preview.text
         assert "192.0.2.45" in preview.text
         assert "share-test-body" in preview.text
         assert "share-test-agent" in preview.text
+        assert "shop.example/orders" in preview.text
+        assert "share-test-user" not in preview.text
+        assert "share-test-password" not in preview.text
 
         hidden = client.get(
             f"/api/traces/{TRACE_ID}/share-report",
             params={"hidden_fields": "authorization"},
         )
         assert hidden.status_code == 200
-        assert "Bearer share-test-token" not in hidden.text
+        assert "授权头已隐藏" in hidden.text
         assert "share-test-cookie" in hidden.text
         assert "share-test-body" in hidden.text
 
@@ -81,4 +87,55 @@ def test_trace_report_preview_hides_selected_fields_and_preserves_trace_context(
             params={"hidden_fields": "unknown_field"},
         )
         assert invalid.status_code == 422
+
+
+def test_report_redacts_credentials_and_hidden_queries_in_span_names_and_errors():
+    span = {
+        "name": "GET https://span-user:span-password@shop.example/orders?token=span-query-secret",
+        "span_id": "span-1",
+        "start_time_unix_nano": 1_000_000_000,
+        "end_time_unix_nano": 1_001_000_000,
+        "error": True,
+        "error_message": (
+            "upstream failed: https://error-user:error-password@shop.example/orders?token=error-secret."
+        ),
+        "attributes": {},
+    }
+
+    report = render_trace_report("a" * 32, [span], hidden_fields=("query",))
+
+    for secret in (
+        "span-user", "span-password", "span-query-secret",
+        "error-user", "error-password", "error-secret",
+    ):
+        assert secret not in report
+    assert "GET https://shop.example/orders" in report
+    assert "upstream failed: https://shop.example/orders." in report
+
+
+def test_report_applies_hidden_field_options_to_error_summaries():
+    span = {
+        "name": "GET /checkout",
+        "span_id": "span-1",
+        "start_time_unix_nano": 1_000_000_000,
+        "end_time_unix_nano": 1_001_000_000,
+        "error": True,
+        "error_message": (
+            "Authorization: Bearer error-auth-secret; "
+            "Cookie: session=error-cookie-secret; "
+            "client.address=203.0.113.9"
+        ),
+        "attributes": {},
+    }
+
+    report = render_trace_report(
+        "a" * 32,
+        [span],
+        hidden_fields=("authorization", "cookies", "client_address"),
+    )
+
+    for secret in ("error-auth-secret", "error-cookie-secret", "203.0.113.9"):
+        assert secret not in report
+    # The timeline and aggregate error summary both render the same message.
+    assert report.count("[已隐藏]") == 6
 

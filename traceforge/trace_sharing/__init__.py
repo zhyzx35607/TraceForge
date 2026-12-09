@@ -5,10 +5,10 @@ from __future__ import annotations
 import html
 import json
 import re
+from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
-
 
 SHARE_FIELD_OPTIONS = (
     {"key": "authorization", "label": "授权头"},
@@ -20,16 +20,28 @@ SHARE_FIELD_OPTIONS = (
 )
 DEFAULT_HIDDEN_FIELDS = ("authorization", "cookies", "client_address")
 _FIELD_LABELS = {item["key"]: item["label"] for item in SHARE_FIELD_OPTIONS}
-_AUTH_HEADERS = {"authorization", "proxy-authorization", "www-authenticate"}
+_AUTH_HEADERS = {
+    "authorization", "proxy-authorization", "www-authenticate", "api-key",
+    "x-api-key", "x-auth-token", "x-access-token",
+}
 _COOKIE_HEADERS = {"cookie", "cookie2", "set-cookie", "set-cookie2"}
 _USER_AGENT_HEADERS = {"user-agent"}
 _CLIENT_ADDRESS_KEYS = (
     "client.address", "client.ip", "client.socket.address", "http.client_ip",
-    "net.peer.ip", "net.sock.peer.addr", "peer.address",
+    "net.peer.ip", "net.peer.address", "net.sock.peer.addr", "peer.address", "network.peer.address",
+    "network.peer.ip",
 )
 _USER_AGENT_KEYS = ("user_agent.original", "http.user_agent", "user-agent")
 _METHOD_PREFIX = re.compile(r"^([A-Z]{1,16})\s+(.+)$")
+_URL_IN_TEXT = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"']+", re.IGNORECASE)
 _MAX_VALUE_CHARS = 16_384
+_ERROR_FIELD_KEYS = tuple(dict.fromkeys((
+    *_AUTH_HEADERS,
+    *_COOKIE_HEADERS,
+    *_USER_AGENT_HEADERS,
+    *_CLIENT_ADDRESS_KEYS,
+    "client_address",
+)))
 
 
 def normalize_hidden_fields(hidden_fields: str | Iterable[str] | None) -> tuple[str, ...]:
@@ -107,7 +119,7 @@ def _response_headers(attributes: dict[str, Any], response: dict[str, Any]) -> d
 
 def _mask_header(name: str, hidden: set[str]) -> str | None:
     normalized = name.strip().casefold()
-    if "authorization" in hidden and normalized in _AUTH_HEADERS:
+    if "authorization" in hidden and (normalized in _AUTH_HEADERS or "api-key" in normalized):
         return "授权头已隐藏"
     if "cookies" in hidden and normalized in _COOKIE_HEADERS:
         return "Cookie 已隐藏"
@@ -165,7 +177,11 @@ def _http_data(span: dict[str, Any], attributes: dict[str, Any]) -> tuple[dict[s
         if isinstance(raw_url, str):
             try:
                 parts = urlsplit(raw_url)
-                request = {"method": method, "url": urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")),
+                # URL userinfo is credential material even when query strings
+                # are omitted from the report. Keep the destination authority
+                # while dropping any ``user:password@`` prefix.
+                netloc = parts.netloc.rsplit("@", 1)[-1]
+                request = {"method": method, "url": urlunsplit((parts.scheme, netloc, parts.path, "", "")),
                            "query": [{"name": key, "value": value}
                                      for key, value in parse_qsl(parts.query, keep_blank_values=True)]}
             except ValueError:
@@ -184,18 +200,110 @@ def _http_data(span: dict[str, Any], attributes: dict[str, Any]) -> tuple[dict[s
 def _route(span: dict[str, Any], method: str, request: dict[str, Any]) -> str:
     route = span.get("http_route")
     if isinstance(route, str) and route.strip():
-        return route.strip()
-    name = span.get("name")
-    match = _METHOD_PREFIX.match(name) if isinstance(name, str) else None
-    if match:
-        return match.group(2)
-    url = request.get("url")
-    if isinstance(url, str) and url:
-        try:
-            return urlsplit(url).path or "/"
-        except ValueError:
-            pass
-    return str(name or "")
+        candidate = route.strip()
+    else:
+        name = span.get("name")
+        match = _METHOD_PREFIX.match(name) if isinstance(name, str) else None
+        if match:
+            candidate = match.group(2)
+        else:
+            url = request.get("url")
+            if isinstance(url, str) and url:
+                candidate = url
+            else:
+                candidate = str(name or "")
+
+    # Span names often contain a whole request target such as
+    # ``GET /orders?token=...``. The query is rendered separately where the
+    # selected redaction option applies, so keep only the path in the summary.
+    try:
+        parts = urlsplit(candidate)
+        if parts.scheme or parts.netloc:
+            return parts.path or "/"
+        return parts.path or candidate.split("?", 1)[0].split("#", 1)[0]
+    except ValueError:
+        return candidate.split("?", 1)[0].split("#", 1)[0]
+
+
+def _redact_url(value: str, hidden: set[str]) -> str:
+    try:
+        parts = urlsplit(value)
+        if parts.scheme or parts.netloc:
+            netloc = parts.netloc.rsplit("@", 1)[-1]
+            query = "" if "query" in hidden else parts.query
+            return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+    except ValueError:
+        value = value.split("#", 1)[0]
+        if "query" in hidden:
+            value = value.split("?", 1)[0]
+        return re.sub(r"(?<=://)[^/?#@]*@", "", value, count=1)
+
+    value = value.split("#", 1)[0]
+    if "query" in hidden:
+        value = value.split("?", 1)[0]
+    return value
+
+
+def _redact_embedded_urls(value: str, hidden: set[str]) -> str:
+    def redact(match: re.Match[str]) -> str:
+        token = match.group()
+        trailing = token[len(token.rstrip(".,;:!?")):]
+        token = token.rstrip(".,;:!?")
+        for opening, closing in (("(", ")"), ("[", "]"), ("{", "}")):
+            while token.endswith(closing) and token.count(closing) > token.count(opening):
+                token = token[:-1]
+                trailing = closing + trailing
+        return _redact_url(token, hidden) + trailing
+
+    return _URL_IN_TEXT.sub(redact, value)
+
+
+def _redact_error_fields(value: str, hidden: set[str]) -> str:
+    selected_keys = []
+    if "authorization" in hidden:
+        selected_keys.extend(_AUTH_HEADERS)
+    if "cookies" in hidden:
+        selected_keys.extend(_COOKIE_HEADERS)
+    if "user_agent" in hidden:
+        selected_keys.extend(_USER_AGENT_HEADERS)
+    if "client_address" in hidden:
+        selected_keys.extend(_CLIENT_ADDRESS_KEYS)
+        selected_keys.append("client_address")
+    if not selected_keys:
+        return value
+
+    all_keys = "|".join(re.escape(key) for key in sorted(_ERROR_FIELD_KEYS, key=len, reverse=True))
+    delimiters = rf"(?=(?:[,;]\s*(?:{all_keys})\b\s*[:=])|[\r\n}}\]]|$)"
+    for key in selected_keys:
+        pattern = re.compile(
+            rf"(?i)(\b{re.escape(key)}\b\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|.*?){delimiters}"
+        )
+
+        def replace(match: re.Match[str]) -> str:
+            original = match.group(2)
+            if original.startswith('"') and original.endswith('"'):
+                replacement = '"[已隐藏]"'
+            elif original.startswith("'") and original.endswith("'"):
+                replacement = "'[已隐藏]'"
+            else:
+                replacement = "[已隐藏]"
+            return match.group(1) + replacement
+
+        value = pattern.sub(replace, value)
+    return value
+
+
+def _redact_error_message(message: str, hidden: set[str]) -> str:
+    return _redact_embedded_urls(_redact_error_fields(message, hidden), hidden)
+
+
+def _display_span_name(name: Any, hidden: set[str]) -> str:
+    """Remove URL credentials and optionally query data from visible span names."""
+    if not isinstance(name, str):
+        return str(name or "未命名 Span")
+    match = _METHOD_PREFIX.match(name)
+    method_prefix, target = (match.group(1) + " ", match.group(2)) if match else ("", name)
+    return method_prefix + _redact_url(target, hidden)
 
 
 def _query_rows(query: Any, hidden: set[str]) -> str:
@@ -249,7 +357,8 @@ def _request_section(span: dict[str, Any], attributes: dict[str, Any], hidden: s
     if isinstance(url, str) and url:
         try:
             parts = urlsplit(url)
-            clean_url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+            netloc = parts.netloc.rsplit("@", 1)[-1]
+            clean_url = urlunsplit((parts.scheme, netloc, parts.path, "", ""))
         except ValueError:
             clean_url = url.split("?", 1)[0]
 
@@ -287,17 +396,17 @@ def _request_section(span: dict[str, Any], attributes: dict[str, Any], hidden: s
         '<section class="request-info"><h4>请求信息</h4>'
         f'<p class="request-summary">{_escape(summary)}</p>{url_content}'
         f'<p class="response-status">{_escape(status_text)}</p>'
-        '<h5>请求头</h5>' + _header_rows(request_headers, hidden)
-        '<h5>查询参数</h5>' + _query_rows(request.get("query", []), hidden)
-        '<h5>请求体</h5>' + body_content
-        '<h5>客户端地址</h5>' + address_content
-        '<h5>User-Agent</h5>' + user_agent_content
-        '<h5>响应头</h5>' + _header_rows(response_headers, hidden)
-        '</section>'
+        + '<h5>请求头</h5>' + _header_rows(request_headers, hidden)
+        + '<h5>查询参数</h5>' + _query_rows(request.get("query", []), hidden)
+        + '<h5>请求体</h5>' + body_content
+        + '<h5>客户端地址</h5>' + address_content
+        + '<h5>User-Agent</h5>' + user_agent_content
+        + '<h5>响应头</h5>' + _header_rows(response_headers, hidden)
+        + '</section>'
     )
 
 
-def _span_error(span: dict[str, Any], attributes: dict[str, Any]) -> str | None:
+def _span_error(span: dict[str, Any], attributes: dict[str, Any], hidden: set[str]) -> str | None:
     message = span.get("error_message")
     status = span.get("status")
     if not isinstance(status, dict):
@@ -317,7 +426,7 @@ def _span_error(span: dict[str, Any], attributes: dict[str, Any]) -> str | None:
     if not span.get("error") and not is_http_error and not is_status_error and not message:
         return None
     if message:
-        return str(message)
+        return _redact_error_message(str(message), hidden)
     error_type = span.get("exception_type", span.get("error_type", attributes.get("exception.type", attributes.get("error.type"))))
     if error_type:
         return str(error_type)
@@ -345,11 +454,11 @@ def _timeline_item(span: dict[str, Any], by_id: dict[str, dict[str, Any]], origi
     duration = _duration_ms(start, end)
     relative = f"+{(start - origin) / 1_000_000:.2f} ms" if start is not None and origin is not None else "时间未知"
     duration_text = f"{duration:.2f} ms" if duration is not None else "耗时未知"
-    name = span.get("name") or "未命名 Span"
+    name = _display_span_name(span.get("name"), hidden)
     span_id = str(span.get("span_id", ""))
     parent_id = span.get("parent_span_id")
     level = _span_level(span, by_id)
-    error = _span_error(span, attributes)
+    error = _span_error(span, attributes, hidden)
     error_class = " has-error" if error else ""
     parent_text = f'父 Span <code>{_escape(parent_id)}</code>' if parent_id else "根 Span"
     request = _request_section(span, attributes, hidden)
@@ -380,7 +489,7 @@ def render_trace_report(trace_id: str, spans: list[dict[str, Any]], hidden_field
     valid_starts = [value for value in starts if value is not None]
     origin = min(valid_starts) if valid_starts else None
     by_id = {str(span.get("span_id", "")): span for span in ordered if span.get("span_id")}
-    errors = [(span, _span_error(span, _attributes(span))) for span in ordered]
+    errors = [(span, _span_error(span, _attributes(span), hidden)) for span in ordered]
     errors = [(span, message) for span, message in errors if message]
     first = _utc_time(min(valid_starts)) if valid_starts else "时间未知"
     last_end_values = [_timestamp(span.get("end_time_unix_nano")) for span in ordered]
@@ -392,7 +501,7 @@ def render_trace_report(trace_id: str, spans: list[dict[str, Any]], hidden_field
     if not timeline:
         timeline = '<p class="empty">此链路没有可展示的 Span。</p>'
     error_rows = "".join(
-        f'<li><strong>{_escape(span.get("name") or span.get("span_id", "未知 Span"))}</strong>'
+        f'<li><strong>{_escape(_display_span_name(span.get("name") or span.get("span_id", "未知 Span"), hidden))}</strong>'
         f'<span>{_escape(message)}</span></li>' for span, message in errors
     ) or '<li class="empty">未发现已标记的错误 Span。</li>'
     trace_identifier = _escape(trace_id)
