@@ -1,6 +1,7 @@
 .venv/
 .venv311/
 .wheel-smoke/
+.tmp/trace-share-smoke/
 /benchmark-60.md
 release-report.json
 __pycache__/
