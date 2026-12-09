@@ -107,6 +107,59 @@ describe('service map navigation', () => {
     expect(await screen.findByText('选择一条连接')).toBeTruthy()
   }, 20_000)
 
+  it('previews the selected redactions and downloads the same trace report HTML', async () => {
+    const traceId = 'f'.repeat(32)
+    const edge = { id: 'edge-report', source: 'gateway', target: 'checkout', relation: 'observed', calls: 1, errors: 1,
+      trace_count: 1, client_duration_ms: { count: 1, min: 10, average: 10, max: 10 } }
+    const call = { trace_id: traceId, span_id: 'client-span', client_span_id: 'client-span', server_span_ids: [], span_ids: ['client-span'],
+      started_at_unix_nano: 1, started_at: '2026-01-01T00:00:00Z', name: 'GET /check', error: true, duration_ms: 10, duration_source: 'client span' }
+    const span = { trace_id: traceId, span_id: 'client-span', parent_span_id: null, service: 'checkout', name: 'GET /check', kind_name: 'CLIENT',
+      start_time_unix_nano: 1, end_time_unix_nano: 2, status_code: 2, http_status_code: 500, grpc_status_code: null, error: true }
+    const reportRequests: string[] = []
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/saved-queries') return Response.json([])
+      if (path.startsWith('/api/traces/search')) return Response.json({ traces: [], total: 0 })
+      if (path === '/api/service-map') return Response.json({ nodes: [], edges: [edge], span_count: 1 })
+      if (path === '/api/service-map/edges/edge-report') return Response.json({ edge, calls: [call], trace_ids: [traceId] })
+      if (path === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans: [span] })
+      if (path.startsWith(`/api/traces/${traceId}/share-report?`)) {
+        reportRequests.push(path)
+        const hidden = new URL(path, 'http://localhost').searchParams.get('hidden_fields') || ''
+        const content = hidden.includes('authorization') ? '认证信息已隐藏' : 'Authorization: Bearer demo-token'
+        return new Response(`<html><body><main>${content}</main><p>GET /check · 500</p></body></html>`, { headers: { 'Content-Type': 'text/html' } })
+      }
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    const exportedParts: BlobPart[][] = []
+    const NativeBlob = globalThis.Blob
+    vi.stubGlobal('Blob', class extends NativeBlob {
+      constructor(parts: BlobPart[], options?: BlobPropertyBag) {
+        exportedParts.push(parts)
+        super(parts, options)
+      }
+    })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:trace-report')
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    render(<ServiceMap/>)
+
+    await user.click(await screen.findByRole('button', { name: /gateway 到 checkout/ }))
+    await user.click(screen.getByRole('button', { name: '查看实际 spans' }))
+    await user.click(screen.getByRole('button', { name: '生成分享报告' }))
+    const preview = await screen.findByTitle('HTML 排查报告预览')
+    await waitFor(() => expect(preview.getAttribute('srcdoc')).toContain('认证信息已隐藏'))
+    expect(preview.getAttribute('srcdoc')).toContain('GET /check · 500')
+    expect(reportRequests[0]).toContain('hidden_fields=authorization%2Ccookies%2Cclient_address')
+
+    await user.click(screen.getByLabelText('授权头'))
+    await waitFor(() => expect(preview.getAttribute('srcdoc')).toContain('Authorization: Bearer demo-token'))
+    expect(reportRequests.at(-1)).toContain('hidden_fields=cookies%2Cclient_address')
+    const currentPreview = preview.getAttribute('srcdoc') || ''
+    await user.click(screen.getByRole('button', { name: '导出 HTML' }))
+    expect(exportedParts[0]).toEqual([currentPreview])
+  }, 20_000)
+
   it('applies a saved query and opens a matching trace', async () => {
     const traceId = 'b'.repeat(32)
     const saved = { id: 'saved-1', name: 'Billing errors', filters: { search: 'billing', status: 'error', from: '', until: '' }, result_count: 1, updated_at: '2026-01-01T00:00:00Z' }

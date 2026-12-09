@@ -92,6 +92,14 @@
 .service-map-trace-detail>div { display: flex; justify-content: space-between; align-items: center; }
 .service-map-trace-detail .eyebrow { color: #69aaa7; font-size: 7px; letter-spacing: 1px; }
 .service-map-trace-detail h3 { margin: 9px 0; color: #91a9b6; font: 8px var(--mono); overflow-wrap: anywhere; }
+.share-report-panel { display: grid; gap: 8px; margin: 10px 0; padding: 9px; border: 1px solid #30434f; border-radius: 4px; background: #0c151c; }
+.share-report-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #b5c7ce; font-size: 8px; }
+.share-report-fields { display: flex; flex-wrap: wrap; gap: 7px 12px; }
+.share-report-fields label { display: inline-flex; align-items: center; gap: 4px; color: #91a9b2; font-size: 8px; cursor: pointer; }
+.share-report-fields input { accent-color: #65c8b7; }
+.share-report-preview { width: 100%; height: 320px; border: 1px solid #283a45; border-radius: 3px; background: #fff; }
+.share-report-status, .share-report-error { margin: 0; color: #8aa0aa; font-size: 8px; }
+.share-report-error { color: #f19a91; }
 .service-map-span-list { display: grid; gap: 7px; max-height: 290px; overflow: auto; }
 .service-map-span-list article { display: grid; gap: 5px; padding: 9px; border: 1px solid #283640; border-radius: 4px; font-size: 8px; }
 .service-map-span-list article>div { display: flex; justify-content: space-between; align-items: center; }

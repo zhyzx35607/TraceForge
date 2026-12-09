@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, Search, Share2, Trash2, X } from 'lucide-react'
-import { api, importTraceFile } from './api'
+import { api, importTraceFile, TOKEN_KEY } from './api'
 import ReproCaseEditor from './ReproCaseEditor'
 import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan } from './types'
 import './service-map.css'
@@ -12,6 +12,15 @@ type TraceSearchFilters = { service: string; search: string; from: string; until
 type MatchingTrace = { trace_id: string; span_count: number; services: string[]; started_at: string }
 type TraceSearchResult = { traces: MatchingTrace[]; total: number }
 type SavedQuery = { id: string; name: string; filters: Partial<TraceSearchFilters>; result_count: number; updated_at: string }
+const SHARE_REPORT_FIELDS = [
+  { key: 'authorization', label: '授权头' },
+  { key: 'cookies', label: 'Cookie' },
+  { key: 'query', label: '查询参数' },
+  { key: 'client_address', label: '客户端地址' },
+  { key: 'request_body', label: '请求体' },
+  { key: 'user_agent', label: 'User-Agent' },
+] as const
+const DEFAULT_HIDDEN_REPORT_FIELDS = ['authorization', 'cookies', 'client_address']
 
 function formatDuration(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
@@ -114,6 +123,11 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
+  const [shareReportOpen, setShareReportOpen] = useState(false)
+  const [hiddenReportFields, setHiddenReportFields] = useState<string[]>(DEFAULT_HIDDEN_REPORT_FIELDS)
+  const [shareReportHtml, setShareReportHtml] = useState('')
+  const [shareReportLoading, setShareReportLoading] = useState(false)
+  const [shareReportError, setShareReportError] = useState('')
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState('')
   const [manualRefresh, setManualRefresh] = useState(0)
@@ -230,6 +244,32 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     if (!spanId) return
     window.requestAnimationFrame(() => document.getElementById(`trace-span-${spanId}`)?.scrollIntoView({ block: 'center' }))
   }, [selectedTrace])
+
+  useEffect(() => {
+    if (!selectedTrace || !shareReportOpen) return
+    const controller = new AbortController()
+    const query = new URLSearchParams({ hidden_fields: hiddenReportFields.join(',') })
+    const token = sessionStorage.getItem(TOKEN_KEY)
+    setShareReportHtml('')
+    setShareReportError('')
+    setShareReportLoading(true)
+    fetch(`/api/traces/${encodeURIComponent(selectedTrace.trace_id)}/share-report?${query}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      signal: controller.signal,
+      cache: 'no-store',
+    }).then(async response => {
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null)
+        throw new Error(typeof detail?.detail === 'string' ? detail.detail : `报告生成失败（HTTP ${response.status}）`)
+      }
+      return response.text()
+    }).then(html => setShareReportHtml(html)).catch(reason => {
+      if (!controller.signal.aborted) setShareReportError(reason instanceof Error ? reason.message : String(reason))
+    }).finally(() => {
+      if (!controller.signal.aborted) setShareReportLoading(false)
+    })
+    return () => controller.abort()
+  }, [selectedTrace?.trace_id, shareReportOpen, hiddenReportFields])
 
   function updateSpan(spanId: string, changes: Partial<ServiceTraceSpan>) {
     setSelectedTrace(current => current && ({ ...current, spans: current.spans.map(span => span.span_id === spanId ? { ...span, ...changes } : span) }))
@@ -353,6 +393,24 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     setActionMessage(`已导出 ${matchingTraces.length.toLocaleString('zh-CN')} 条 trace（${format.toUpperCase()}）。`)
   }
 
+  function exportShareReport() {
+    if (!shareReportHtml || !selectedTrace) return
+    const url = URL.createObjectURL(new Blob([shareReportHtml], { type: 'text/html;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `traceforge-report-${selectedTrace.trace_id}.html`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function toggleHiddenReportField(field: string) {
+    setHiddenReportFields(current => current.includes(field)
+      ? current.filter(item => item !== field)
+      : [...current, field])
+  }
+
   const query = search.trim().toLowerCase()
   const exactService = service.trim().toLowerCase()
   const edges = (data?.edges || []).filter(edge => (!query || `${edge.source} ${edge.target}`.toLowerCase().includes(query)) && (!exactService || edge.source.toLowerCase() === exactService || edge.target.toLowerCase() === exactService))
@@ -450,7 +508,14 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
             <div><a className="link-button" href={traceCompareUrl('baseline_trace_id', call.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', call.trace_id)}>设为当前</a></div>
           </article>)}</div>
         </> : null}
-        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a></div><div className="service-map-span-list">{selectedTrace.spans.map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
+        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
+        {shareReportOpen && <section className="share-report-panel" aria-label="分享报告">
+          <div className="share-report-heading"><strong>隐藏敏感字段</strong><button className="button primary small" disabled={!shareReportHtml || shareReportLoading} onClick={exportShareReport}>导出 HTML</button></div>
+          <div className="share-report-fields">{SHARE_REPORT_FIELDS.map(field => <label key={field.key}><input type="checkbox" checked={hiddenReportFields.includes(field.key)} onChange={() => toggleHiddenReportField(field.key)}/>{field.label}</label>)}</div>
+          {shareReportError && <p className="share-report-error" role="alert">{shareReportError}</p>}
+          {shareReportLoading ? <p className="share-report-status">正在生成报告预览…</p> : shareReportHtml ? <iframe className="share-report-preview" title="HTML 排查报告预览" sandbox="" srcDoc={shareReportHtml}/> : null}
+        </section>}
+        <div className="service-map-span-list">{selectedTrace.spans.map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
           <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
           <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
           <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>

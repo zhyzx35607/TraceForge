@@ -606,6 +606,30 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         return {"trace_id": trace_id.lower(),
                 "spans": [{key: value for key, value in span.items() if key != "http_attributes"} for span in spans]}
 
+    @app.get("/api/traces/{trace_id}/share-report")
+    def share_trace_report(trace_id: str, hidden_fields: str | None = Query(None, max_length=512)):
+        if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
+            raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
+        spans = store.trace_details(trace_id.lower())
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+
+        from .trace_sharing import normalize_hidden_fields, render_trace_report
+
+        try:
+            selected_fields = normalize_hidden_fields(hidden_fields)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        html = render_trace_report(trace_id.lower(), spans, list(selected_fields))
+        return Response(
+            content=html,
+            media_type="text/html",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            },
+        )
+
     @app.post("/api/traces/{trace_id}/spans/{span_id}/repro-case")
     def create_repro_case(trace_id: str, span_id: str):
         if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
