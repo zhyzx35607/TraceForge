@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import hmac
+import io
 import json
 import logging
 import math
@@ -312,6 +314,40 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         traces.sort(key=lambda trace: (trace["started_at"], trace["trace_id"]), reverse=True)
         return {"traces": traces, "total": len(traces)}
 
+    def trace_export_response(result: dict, filename: str) -> Response:
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["trace_id", "started_at", "span_count", "services"])
+        for trace in result["traces"]:
+            services = "; ".join(trace["services"])
+            if services.startswith(("=", "+", "-", "@", "\t", "\r")):
+                services = "'" + services
+            writer.writerow([trace["trace_id"], trace["started_at"], trace["span_count"], services])
+        return Response(
+            content=output.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+        )
+
+    def search_filters(search: str, service: str | None, after: float | None,
+                       before: float | None, status: str | None) -> dict:
+        if len(search) > 256:
+            raise HTTPException(422, "搜索内容最长 256 字符")
+        service_map_window(after, before)
+        filters: dict = {"search": search}
+        try:
+            if service and service.strip():
+                filters["service"] = service.strip()
+            if after is not None:
+                filters["from"] = datetime.fromtimestamp(after, UTC).isoformat()
+            if before is not None:
+                filters["until"] = datetime.fromtimestamp(before, UTC).isoformat()
+            if status is not None:
+                filters["status"] = status
+        except (OverflowError, OSError, ValueError) as exc:
+            raise HTTPException(422, "Trace 搜索过滤条件无效") from exc
+        return filters
+
     def saved_query_response(row: dict, spans: list[dict] | None = None) -> dict:
         count = len({span["trace_id"] for span in filter_spans(spans if spans is not None else store.trace_spans(), row["filters"])})
         return {key: value for key, value in row.items() if key != "owner_id"} | {"result_count": count}
@@ -366,22 +402,14 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
     def search_traces(search: str = "", service: str | None = Query(None, max_length=256),
                       after: float | None = None, before: float | None = None,
                       status: Literal["error", "ok"] | None = None):
-        if len(search) > 256:
-            raise HTTPException(422, "搜索内容最长 256 字符")
-        service_map_window(after, before)
-        filters: dict = {"search": search}
-        try:
-            if service and service.strip():
-                filters["service"] = service.strip()
-            if after is not None:
-                filters["from"] = datetime.fromtimestamp(after, UTC).isoformat()
-            if before is not None:
-                filters["until"] = datetime.fromtimestamp(before, UTC).isoformat()
-            if status is not None:
-                filters["status"] = status
-            return trace_search(filters)
-        except (OverflowError, OSError, ValueError) as exc:
-            raise HTTPException(422, "Trace 搜索过滤条件无效") from exc
+        return trace_search(search_filters(search, service, after, before, status))
+
+    @app.get("/api/traces/export")
+    def export_traces(search: str = "", service: str | None = Query(None, max_length=256),
+                      after: float | None = None, before: float | None = None,
+                      status: Literal["error", "ok"] | None = None):
+        filters = search_filters(search, service, after, before, status)
+        return trace_export_response(trace_search(filters), "traceforge-traces.csv")
 
     @app.get("/api/traces/live-tail")
     def live_tail(cursor: str | None = Query(None, max_length=256), service: str | None = Query(None, max_length=256),
@@ -482,6 +510,26 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             return [saved_query_response(row, spans) for row in saved_queries.list(owner)]
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    def owned_saved_query(owner: str, query_id: str) -> dict:
+        row = next((item for item in saved_queries.list(owner) if item["id"] == query_id), None)
+        if row is None:
+            raise HTTPException(404, "已保存的查询不存在")
+        return row
+
+    @app.get("/api/saved-queries/{query_id}/apply")
+    def apply_saved_query(query_id: str,
+                          x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):
+        owner = query_owner(x_traceforge_user)
+        row = owned_saved_query(owner, query_id)
+        return {"query": saved_query_response(row), **trace_search(row["filters"])}
+
+    @app.get("/api/saved-queries/{query_id}/export")
+    def export_saved_query(query_id: str,
+                           x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):
+        owner = query_owner(x_traceforge_user)
+        row = owned_saved_query(owner, query_id)
+        return trace_export_response(trace_search(row["filters"]), f"traceforge-query-{row['id']}.csv")
 
     @app.post("/api/saved-queries", status_code=201)
     async def create_saved_query(request: Request, x_traceforge_user: str | None = Header(None, alias="X-TraceForge-User")):

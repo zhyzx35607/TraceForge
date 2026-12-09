@@ -1,3 +1,6 @@
+import csv
+from io import StringIO
+
 from fastapi.testclient import TestClient
 
 from traceforge.api import create_app
@@ -49,8 +52,19 @@ def test_saved_trace_query_reopens_imported_results(tmp_path, monkeypatch):
         assert imported.status_code == 201
         assert imported.json()["accepted"] == 3
 
-        filters = {"search": "checkout", "service": "checkout", "status": "error"}
-        initial = client.get("/api/traces/search", params=filters).json()
+        filters = {
+            "search": "checkout",
+            "service": "checkout",
+            "status": "error",
+            "from": "2023-11-14T22:13:21Z",
+            "until": "2023-11-14T22:13:21Z",
+        }
+        initial_response = client.get(
+            "/api/traces/search",
+            params={"search": "checkout", "service": "checkout", "status": "error", "after": 1_700_000_001, "before": 1_700_000_001},
+        )
+        assert initial_response.status_code == 200
+        initial = initial_response.json()
         expected_ids = {"b" * 32}
         assert initial["total"] == 1
         assert {trace["trace_id"] for trace in initial["traces"]} == expected_ids
@@ -80,13 +94,16 @@ def test_saved_trace_query_reopens_imported_results(tmp_path, monkeypatch):
             "/api/saved-queries", headers={"X-TraceForge-User": other_owner}
         ).json() == []
 
-        restored_filters = saved_queries[0]["filters"]
-        reopened = client.get(
-            "/api/traces/search",
-            params={key: value for key, value in restored_filters.items() if value},
-        ).json()
-        assert reopened["total"] == saved["result_count"] == 1
-        assert {trace["trace_id"] for trace in reopened["traces"]} == expected_ids
+        reapplied = client.get(f"/api/saved-queries/{saved['id']}/apply", headers=headers)
+        assert reapplied.status_code == 200
+        assert reapplied.json()["total"] == saved["result_count"] == 1
+        assert {trace["trace_id"] for trace in reapplied.json()["traces"]} == expected_ids
+
+        exported = client.get(f"/api/saved-queries/{saved['id']}/export", headers=headers)
+        assert exported.status_code == 200
+        rows = list(csv.DictReader(StringIO(exported.text)))
+        assert [row["trace_id"] for row in rows] == ["b" * 32]
+        assert "text/csv" in exported.headers["content-type"]
 
         renamed = client.patch(
             f"/api/saved-queries/{saved['id']}",

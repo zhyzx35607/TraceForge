@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import socket
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from io import StringIO
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlencode
@@ -93,8 +95,18 @@ def main() -> int:
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     port = choose_port()
     base_url = f"http://127.0.0.1:{port}"
-    filters = {"service": "payments", "status": "error"}
-    search_path = "/api/traces/search?" + urlencode(filters)
+    filters = {
+        "service": "payments",
+        "status": "error",
+        "from": "2026-12-01T00:00:00Z",
+        "until": "2026-12-05T00:00:00Z",
+    }
+    search_path = "/api/traces/search?" + urlencode({
+        "service": filters["service"],
+        "status": filters["status"],
+        "after": 1796083200,
+        "before": 1796428800,
+    })
     processes: list[subprocess.Popen] = []
 
     with tempfile.TemporaryDirectory(prefix=".traceforge-saved-queries-", dir=ROOT) as data_dir:
@@ -111,11 +123,11 @@ def main() -> int:
             initial_ids = {trace["trace_id"] for trace in initial_results["traces"]}
             assert search_status == 200 and initial_ids == EXPECTED_TRACE_IDS, initial_results
 
-            save_status, saved = request(
+            save_status, saved_body = request(
                 base_url, "/api/saved-queries", method="POST",
                 body={"name": "支付服务错误链路", "filters": filters},
             )
-            saved = json.loads(saved)
+            saved = json.loads(saved_body)
             assert save_status == 201 and saved["result_count"] == 2, saved
             query_id = saved["id"]
 
@@ -130,22 +142,18 @@ def main() -> int:
             reloaded = saved_queries[0]
             assert reloaded["id"] == query_id and reloaded["filters"] == filters, reloaded
 
-            reloaded_search_path = "/api/traces/search?" + urlencode(reloaded["filters"])
-            reload_status, reloaded_results = get_json(base_url, reloaded_search_path)
-            reloaded_ids = {trace["trace_id"] for trace in reloaded_results["traces"]}
-            assert reload_status == 200 and reloaded_ids == EXPECTED_TRACE_IDS, reloaded_results
+            apply_status, applied = get_json(base_url, f"/api/saved-queries/{query_id}/apply")
+            applied_ids = {trace["trace_id"] for trace in applied["traces"]}
+            assert apply_status == 200 and applied["total"] == 2 and applied_ids == EXPECTED_TRACE_IDS, applied
 
-            # Match the JSON download produced by the query results panel and verify the written file.
-            export = {
-                "filters": {"service": "payments", "search": "", "from": "", "until": "", "status": "error"},
-                "total": reloaded_results["total"],
-                "traces": reloaded_results["traces"],
-            }
-            export_path = Path(data_dir) / "exported-traces.json"
-            export_path.write_text(json.dumps(export, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            exported = json.loads(export_path.read_text(encoding="utf-8"))
-            exported_ids = {trace["trace_id"] for trace in exported["traces"]}
-            assert exported["total"] == 2 and exported_ids == EXPECTED_TRACE_IDS, exported
+            export_status, export_body = request(base_url, f"/api/saved-queries/{query_id}/export")
+            assert export_status == 200, export_body
+            exported_rows = list(csv.DictReader(StringIO(export_body.decode("utf-8"))))
+            exported_ids = {row["trace_id"] for row in exported_rows}
+            assert exported_ids == EXPECTED_TRACE_IDS and len(exported_rows) == 2, exported_rows
+            export_path = Path(data_dir) / "exported-traces.csv"
+            export_path.write_bytes(export_body)
+            assert export_path.read_bytes() == export_body
 
             rename_status, renamed_body = request(
                 base_url, f"/api/saved-queries/{query_id}", method="PATCH", body={"name": "支付错误复查"},
@@ -180,8 +188,8 @@ def main() -> int:
             "accepted_spans": imported["accepted"],
             "matched_trace_ids": sorted(exported_ids),
             "saved_query_reloaded_after_restart": True,
-            "export_format": "json",
-            "exported_trace_count": exported["total"],
+            "export_format": "csv",
+            "exported_trace_count": len(exported_rows),
             "audit_events": audit_events,
         }, ensure_ascii=False, indent=2))
     return 0

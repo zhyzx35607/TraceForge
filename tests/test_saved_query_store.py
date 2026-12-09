@@ -41,6 +41,18 @@ def test_filter_spans_matches_service_status_and_inclusive_utc_window():
         filter_spans(spans, {"from": "later", "until": "earlier"})
 
 
+def test_filter_spans_preserves_fractional_timestamp_boundaries():
+    base = int(datetime(2026, 1, 1, tzinfo=UTC).timestamp()) * 1_000_000_000
+    spans = [
+        {"trace_id": "before", "service": "checkout", "start_time_unix_nano": base + 123_455_000},
+        {"trace_id": "at", "service": "checkout", "start_time_unix_nano": base + 123_456_000},
+        {"trace_id": "after", "service": "checkout", "start_time_unix_nano": base + 123_457_000},
+    ]
+
+    assert filter_spans(spans, {"from": "2026-01-01T00:00:00.123456Z"}) == [spans[1], spans[2]]
+    assert filter_spans(spans, {"until": "2026-01-01T00:00:00.123456Z"}) == [spans[0], spans[1]]
+
+
 def test_filter_spans_supports_exact_service_and_trace_search():
     spans = [
         {"trace_id": "checkout-123", "service": "checkout", "name": "GET /orders"},
