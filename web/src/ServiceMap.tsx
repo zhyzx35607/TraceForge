@@ -11,8 +11,10 @@ type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: stri
 type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[] }
 type ImportResult = { import_id: string; accepted: number; rejected: number; summary: Record<string, number> }
 type TraceSearchFilters = { service: string; search: string; from: string; until: string; status: '' | 'error' | 'ok' }
+type RequestSearchFilters = { path: string; statusCode: string; minDuration: string; maxDuration: string }
 type MatchingTrace = { trace_id: string; span_count: number; services: string[]; started_at: string }
-type TraceSearchResult = { traces: MatchingTrace[]; total: number }
+type MatchingRequest = { trace_id: string; started_at: string; path: string | null; http_status_code: number | null; duration_ms: number; entry_service: string }
+type TraceSearchResult = { traces: MatchingTrace[]; total: number; results?: MatchingRequest[]; results_total?: number }
 type SavedQuery = { id: string; name: string; filters: Partial<TraceSearchFilters>; result_count: number; updated_at: string }
 type HeatMetric = 'calls' | 'total_duration' | 'average_duration'
 const SHARE_REPORT_FIELDS = [
@@ -47,7 +49,7 @@ function rangeQuery(from: string, until: string) {
   return query.toString() ? `?${query}` : ''
 }
 
-function traceSearchQuery(filters: TraceSearchFilters) {
+function traceSearchQuery(filters: TraceSearchFilters, requestFilters: RequestSearchFilters) {
   const query = new URLSearchParams()
   if (filters.service.trim()) query.set('service', filters.service.trim())
   if (filters.search.trim()) query.set('search', filters.search.trim())
@@ -56,6 +58,10 @@ function traceSearchQuery(filters: TraceSearchFilters) {
   if (after) query.set('after', after)
   if (before) query.set('before', before)
   if (filters.status) query.set('status', filters.status)
+  if (requestFilters.path.trim()) query.set('path', requestFilters.path.trim())
+  if (requestFilters.statusCode.trim()) query.set('status_code', requestFilters.statusCode.trim())
+  if (requestFilters.minDuration.trim()) query.set('min_duration_ms', requestFilters.minDuration.trim())
+  if (requestFilters.maxDuration.trim()) query.set('max_duration_ms', requestFilters.maxDuration.trim())
   return query.toString() ? `?${query}` : ''
 }
 
@@ -84,7 +90,17 @@ function sharedQueryFilters(): TraceSearchFilters {
   }
 }
 
-function shareUrl(filters: TraceSearchFilters) {
+function sharedRequestFilters(): RequestSearchFilters {
+  const params = new URLSearchParams(window.location.search)
+  return {
+    path: params.get('path') || '',
+    statusCode: params.get('status_code') || '',
+    minDuration: params.get('min_duration_ms') || '',
+    maxDuration: params.get('max_duration_ms') || '',
+  }
+}
+
+function shareUrl(filters: TraceSearchFilters, requestFilters: RequestSearchFilters) {
   const params = new URLSearchParams({ view: 'service_map' })
   if (filters.service.trim()) params.set('service', filters.service.trim())
   if (filters.search.trim()) params.set('search', filters.search.trim())
@@ -93,6 +109,10 @@ function shareUrl(filters: TraceSearchFilters) {
   if (after) params.set('after', after)
   if (before) params.set('before', before)
   if (filters.status) params.set('status', filters.status)
+  if (requestFilters.path.trim()) params.set('path', requestFilters.path.trim())
+  if (requestFilters.statusCode.trim()) params.set('status_code', requestFilters.statusCode.trim())
+  if (requestFilters.minDuration.trim()) params.set('min_duration_ms', requestFilters.minDuration.trim())
+  if (requestFilters.maxDuration.trim()) params.set('max_duration_ms', requestFilters.maxDuration.trim())
   return `${window.location.origin}/?${params}`
 }
 
@@ -131,11 +151,16 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [initialFilters] = useState(sharedQueryFilters)
+  const [initialRequestFilters] = useState(sharedRequestFilters)
   const [service, setService] = useState(initialFilters.service)
   const [search, setSearch] = useState(initialFilters.search)
   const [from, setFrom] = useState(initialFilters.from)
   const [until, setUntil] = useState(initialFilters.until)
   const [status, setStatus] = useState<TraceSearchFilters['status']>(initialFilters.status)
+  const [requestPath, setRequestPath] = useState(initialRequestFilters.path)
+  const [requestStatusCode, setRequestStatusCode] = useState(initialRequestFilters.statusCode)
+  const [requestMinDuration, setRequestMinDuration] = useState(initialRequestFilters.minDuration)
+  const [requestMaxDuration, setRequestMaxDuration] = useState(initialRequestFilters.maxDuration)
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
   const [edgeLoading, setEdgeLoading] = useState(false)
@@ -155,6 +180,8 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [savingSpan, setSavingSpan] = useState('')
   const [matchingTraces, setMatchingTraces] = useState<MatchingTrace[]>([])
   const [traceCount, setTraceCount] = useState(0)
+  const [matchingRequests, setMatchingRequests] = useState<MatchingRequest[]>([])
+  const [requestCount, setRequestCount] = useState(0)
   const [traceLoading, setTraceLoading] = useState(true)
   const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([])
   const [queryError, setQueryError] = useState('')
@@ -166,6 +193,12 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [actionMessage, setActionMessage] = useState('')
 
   const filters: TraceSearchFilters = { service, search, from, until, status }
+  const requestFilters: RequestSearchFilters = {
+    path: requestPath,
+    statusCode: requestStatusCode,
+    minDuration: requestMinDuration,
+    maxDuration: requestMaxDuration,
+  }
   const selectedTiming = serviceTiming?.trace_id === selectedTrace?.trace_id ? serviceTiming : null
   const matchingTiming = selectedTiming?.selected_service === selectedTimingService ? selectedTiming : null
 
@@ -184,24 +217,30 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     if (from && until && Date.parse(from) > Date.parse(until)) {
       setMatchingTraces([])
       setTraceCount(0)
+      setMatchingRequests([])
+      setRequestCount(0)
       setTraceLoading(false)
       return
     }
     setTraceLoading(true)
-    api<TraceSearchResult>(`/traces/search${traceSearchQuery(filters)}`).then(result => {
+    api<TraceSearchResult>(`/traces/search${traceSearchQuery(filters, requestFilters)}`).then(result => {
       if (!disposed) {
         setMatchingTraces(result.traces)
         setTraceCount(result.total)
+        setMatchingRequests(result.results || [])
+        setRequestCount(result.results_total ?? result.results?.length ?? 0)
       }
     }).catch(reason => {
       if (!disposed) {
         setMatchingTraces([])
         setTraceCount(0)
+        setMatchingRequests([])
+        setRequestCount(0)
         setQueryError(reason instanceof Error ? reason.message : String(reason))
       }
     }).finally(() => { if (!disposed) setTraceLoading(false) })
     return () => { disposed = true }
-  }, [service, search, from, until, status, imported, refreshKey, manualRefresh])
+  }, [service, search, from, until, status, requestPath, requestStatusCode, requestMinDuration, requestMaxDuration, imported, refreshKey, manualRefresh])
 
   useEffect(() => {
     let disposed = false
@@ -444,7 +483,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
 
   async function copyShareUrl() {
     try {
-      await navigator.clipboard.writeText(shareUrl(filters))
+      await navigator.clipboard.writeText(shareUrl(filters, requestFilters))
       setActionMessage('分享链接已复制。')
     } catch {
       setActionMessage('无法访问剪贴板，请检查浏览器权限后重试。')
@@ -510,7 +549,6 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   return <section className="service-map-page">
     <div className="service-map-toolbar">
       <label className="search-field"><Search size={15}/><input aria-label="搜索服务" placeholder="搜索服务名称…" value={search} onChange={event => setSearch(event.target.value)}/></label>
-      <label className="service-map-date"><span>服务（精确匹配）</span><input aria-label="服务（精确匹配）" value={service} onChange={event => setService(event.target.value)} placeholder="例如：billing"/></label>
       <label className="service-map-date"><span>开始时间</span><input aria-label="开始时间" type="datetime-local" value={from} onChange={event => setFrom(event.target.value)}/></label>
       <label className="service-map-date"><span>结束时间</span><input aria-label="结束时间" type="datetime-local" value={until} onChange={event => setUntil(event.target.value)}/></label>
       <label className="service-map-date"><span>Trace 状态</span><select aria-label="Trace 状态" value={status} onChange={event => setStatus(event.target.value as TraceSearchFilters['status'])}><option value="">全部状态</option><option value="error">错误</option><option value="ok">正常</option></select></label>
@@ -522,6 +560,49 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     {error && <div className="service-map-error" role="alert"><AlertCircle size={15}/>{error}</div>}
     {queryError && <div className="service-map-error" role="alert"><AlertCircle size={15}/>{queryError}<button className="link-button" onClick={() => setQueryError('')}>关闭</button></div>}
     {imported && <div className="service-map-success">{imported}</div>}
+    <section className="request-search-panel" aria-label="请求搜索">
+      <div className="request-search-heading"><div><h2>请求搜索</h2><span>{traceLoading ? '正在筛选请求…' : `${requestCount.toLocaleString('zh-CN')} 条请求`}</span></div></div>
+      <div className="request-search-form">
+        <label><span>接口路径关键词</span><input aria-label="接口路径关键词" value={requestPath} onChange={event => setRequestPath(event.target.value)} placeholder="例如：/api/orders"/></label>
+        <label><span>入口服务</span><input aria-label="入口服务" value={service} onChange={event => setService(event.target.value)} placeholder="例如：checkout"/></label>
+        <label><span>HTTP 状态码</span><input aria-label="HTTP 状态码" value={requestStatusCode} onChange={event => setRequestStatusCode(event.target.value)} placeholder="例如：500 或 5xx"/></label>
+        <label><span>最短耗时（ms）</span><input aria-label="最短耗时（ms）" type="number" min="0" step="any" value={requestMinDuration} onChange={event => setRequestMinDuration(event.target.value)} placeholder="不限"/></label>
+        <label><span>最长耗时（ms）</span><input aria-label="最长耗时（ms）" type="number" min="0" step="any" value={requestMaxDuration} onChange={event => setRequestMaxDuration(event.target.value)} placeholder="不限"/></label>
+      </div>
+      <div className="request-search-shortcuts" aria-label="常用请求筛选">
+        <button type="button" className={requestStatusCode.trim() === '5xx' ? 'active' : ''} aria-pressed={requestStatusCode.trim() === '5xx'} onClick={() => setRequestStatusCode(current => current.trim() === '5xx' ? '' : '5xx')}>5xx 请求</button>
+        <button type="button" className={requestMinDuration === '1000' && !requestMaxDuration ? 'active' : ''} aria-pressed={requestMinDuration === '1000' && !requestMaxDuration} onClick={() => {
+          if (requestMinDuration === '1000' && !requestMaxDuration) setRequestMinDuration('')
+          else { setRequestMinDuration('1000'); setRequestMaxDuration('') }
+        }}>超过 1 秒</button>
+        <button type="button" className="request-search-reset" onClick={() => {
+          setRequestPath('')
+          setRequestStatusCode('')
+          setRequestMinDuration('')
+          setRequestMaxDuration('')
+          setService('')
+        }}>清除条件</button>
+      </div>
+      <div className="request-search-results">
+        {traceLoading ? <div className="request-search-empty"><LoaderCircle size={15} className="spin"/>正在搜索请求…</div>
+          : matchingRequests.length ? matchingRequests.map(request => {
+            const statusClass = request.http_status_code === null ? 'unknown' : request.http_status_code >= 500 ? 'error' : request.http_status_code >= 400 ? 'warning' : 'ok'
+            return <article className="request-search-result" key={request.trace_id}>
+              <div className="request-search-result-main">
+                <time dateTime={request.started_at}>{new Date(request.started_at).toLocaleString('zh-CN')}</time>
+                <strong title={request.path || ''}>{request.path || '未记录接口路径'}</strong>
+                <div className="request-search-result-meta">
+                  <span className={`request-status-code ${statusClass}`}>{request.http_status_code ?? '—'}</span>
+                  <span>{formatDuration(request.duration_ms)}</span>
+                  <span>入口服务：{request.entry_service}</span>
+                </div>
+                <code>Trace ID：{request.trace_id}</code>
+              </div>
+              <button className="link-button" onClick={() => void openTrace(request.trace_id)}>查看时间线 <ArrowRight size={12}/></button>
+            </article>
+          }) : <p className="request-search-empty">{requestCount ? '没有可显示的请求。' : '当前条件没有匹配请求。'}</p>}
+      </div>
+    </section>
     <section className="saved-query-panel" aria-label="已保存的查询">
       <div className="saved-query-heading"><div><h2>已保存的查询</h2><span>保存当前服务与时间筛选，随时恢复结果。</span></div><button className="button secondary small" onClick={() => setShowSave(value => !value)}><Plus size={13}/>{showSave ? '取消' : '保存当前查询'}</button></div>
       {showSave && <form className="saved-query-save" onSubmit={event => void saveQuery(event)}><label><span>查询名称</span><input autoFocus aria-label="查询名称" maxLength={80} value={saveName} onChange={event => setSaveName(event.target.value)} placeholder="例如：结算服务近一小时错误"/></label><button className="button primary small" type="submit" disabled={queryBusy || !saveName.trim()}>{queryBusy ? <LoaderCircle size={13} className="spin"/> : <Check size={13}/>}保存</button></form>}

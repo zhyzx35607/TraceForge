@@ -30,6 +30,7 @@ from .models import Approval, ProjectCreate, RunCreate
 from .paths import WEB_ROOT
 from .reports import build_report, render_markdown
 from .request_replay import build_repro_case, capture_http_fields
+from .request_search import search_requests
 from .saved_queries import SavedQueryConflict, SavedQueryNotFound, SavedQueryStore, filter_spans
 from .service_map import build_service_map, edge_trace_details, normalize_span
 from .service_timing import summarize_services
@@ -295,8 +296,8 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             raise HTTPException(400, "X-TraceForge-User must be a 32-character lowercase hex ID")
         return value
 
-    def trace_search(filters: dict) -> dict:
-        spans = store.trace_spans()
+    def trace_search(filters: dict, spans: list[dict] | None = None) -> dict:
+        spans = store.trace_spans() if spans is None else spans
         matches = filter_spans(spans, {**filters, "search": ""})
         search = filters.get("search", "").strip().casefold()
         match_ids = {
@@ -406,8 +407,32 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
     @app.get("/api/traces/search")
     def search_traces(search: str = "", service: str | None = Query(None, max_length=256),
                       after: float | None = None, before: float | None = None,
-                      status: Literal["error", "ok"] | None = None):
-        return trace_search(search_filters(search, service, after, before, status))
+                      status: Literal["error", "ok"] | None = None,
+                      path: str | None = Query(None, max_length=256),
+                      status_code: str | None = Query(None, max_length=3),
+                      min_duration_ms: float | None = Query(None, ge=0),
+                      max_duration_ms: float | None = Query(None, ge=0)):
+        filters = search_filters(search, service, after, before, status)
+        spans = store.trace_spans()
+        traces = trace_search(filters, spans)
+        trace_ids = {trace["trace_id"] for trace in traces["traces"]}
+        try:
+            requests = search_requests(
+                spans,
+                path=path,
+                service=service,
+                status_code=status_code,
+                min_duration_ms=min_duration_ms,
+                max_duration_ms=max_duration_ms,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        results = [result for result in requests["results"] if result["trace_id"] in trace_ids]
+        return {
+            **traces,
+            "results": results,
+            "results_total": len(results),
+        }
 
     @app.get("/api/traces/export")
     def export_traces(search: str = "", service: str | None = Query(None, max_length=256),
