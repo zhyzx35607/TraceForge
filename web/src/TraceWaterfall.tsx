@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Download, LoaderCircle } from 'lucide-react'
+import { Bookmark, ChevronDown, ChevronRight, Download, LoaderCircle } from 'lucide-react'
 import { TOKEN_KEY } from './api'
 import type { ServiceTraceSpan } from './types'
 import './trace-waterfall.css'
@@ -8,6 +8,11 @@ type TraceWaterfallProps = {
   traceId: string
   spans: ServiceTraceSpan[]
   title?: string
+  selectedSpanId?: string | null
+  savingSpan?: string
+  onToggleBookmark?: (span: ServiceTraceSpan) => void
+  onNoteChange?: (spanId: string, note: string) => void
+  onSaveAnnotation?: (span: ServiceTraceSpan) => void
 }
 
 type WaterfallRow = ServiceTraceSpan & { depth: number; hasChildren: boolean }
@@ -162,9 +167,10 @@ async function fallbackWaterfall(traceId: string, collapsed: Set<string>) {
   downloadBlob(await response.blob(), traceId)
 }
 
-export default function TraceWaterfall({ traceId, spans, title }: TraceWaterfallProps) {
+export default function TraceWaterfall({ traceId, spans, title, selectedSpanId, savingSpan = '', onToggleBookmark, onNoteChange, onSaveAnnotation }: TraceWaterfallProps) {
   const spanIds = useMemo(() => spans.map(span => span.span_id), [spans])
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [noteOpen, setNoteOpen] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const rows = useMemo(() => visibleRows(spans, collapsed), [spans, collapsed])
@@ -172,7 +178,26 @@ export default function TraceWaterfall({ traceId, spans, title }: TraceWaterfall
 
   useEffect(() => {
     setCollapsed(current => new Set([...current].filter(id => spanIds.includes(id))))
+    setNoteOpen(current => new Set([...current].filter(id => spanIds.includes(id))))
   }, [spanIds])
+
+  useEffect(() => {
+    if (!selectedSpanId) return
+    const byId = new Map(spans.map(span => [span.span_id, span]))
+    const ancestors = new Set<string>()
+    let current = byId.get(selectedSpanId)
+    while (current?.parent_span_id && byId.has(current.parent_span_id) && !ancestors.has(current.parent_span_id)) {
+      ancestors.add(current.parent_span_id)
+      current = byId.get(current.parent_span_id)
+    }
+    if (ancestors.size) setCollapsed(previous => new Set([...previous].filter(id => !ancestors.has(id))))
+  }, [selectedSpanId, spans])
+
+  useEffect(() => {
+    if (!selectedSpanId) return
+    const row = document.getElementById(`trace-waterfall-span-${selectedSpanId}`)
+    if (row) window.requestAnimationFrame?.(() => row.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  }, [selectedSpanId, rows])
 
   function toggle(spanId: string) {
     setCollapsed(current => {
@@ -216,10 +241,22 @@ export default function TraceWaterfall({ traceId, spans, title }: TraceWaterfall
       </button>
     </header>
     <div className="trace-waterfall-rows">
-      {rows.length ? rows.map(span => <div className="trace-waterfall-row" key={span.span_id} style={{ paddingLeft: `${span.depth * 17 + 8}px` }}>
+      {rows.length ? rows.map(span => <div id={`trace-waterfall-span-${span.span_id}`} className={`trace-waterfall-row${selectedSpanId === span.span_id ? ' selected' : ''}`} key={span.span_id} style={{ paddingLeft: `${span.depth * 17 + 8}px` }}>
         {span.hasChildren && children.has(span.span_id) ? <button type="button" className="trace-waterfall-toggle" aria-label={`${collapsed.has(span.span_id) ? '展开' : '收起'} ${span.name || span.span_id}`} aria-expanded={!collapsed.has(span.span_id)} onClick={() => toggle(span.span_id)}>{collapsed.has(span.span_id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="trace-waterfall-toggle-placeholder"/>}
         <div className="trace-waterfall-label"><strong>{span.service} · {span.name || span.span_id}</strong><span>耗时 {durationMs(span).toFixed(2)} ms · 父 {span.parent_span_id || '根'}</span></div>
         <span className={`trace-waterfall-status ${span.error ? 'error' : ''}`}>{span.error ? 'ERROR' : 'OK'}</span>
+        <button type="button" className={`trace-waterfall-bookmark${span.bookmarked ? ' bookmarked' : ''}`} aria-label={`${span.bookmarked ? '取消' : '添加'} ${span.name || span.span_id}收藏`} aria-pressed={!!span.bookmarked} onClick={() => onToggleBookmark?.(span)}><Bookmark size={12}/>{span.bookmarked ? '已收藏' : '收藏'}</button>
+        <button type="button" className="trace-waterfall-note-toggle" aria-label={`${noteOpen.has(span.span_id) ? '关闭' : span.note ? '编辑' : '添加'} ${span.name || span.span_id}备注`} aria-expanded={noteOpen.has(span.span_id)} onClick={() => setNoteOpen(current => {
+          const next = new Set(current)
+          if (next.has(span.span_id)) next.delete(span.span_id)
+          else next.add(span.span_id)
+          return next
+        })}>{span.note ? '编辑备注' : '备注'}</button>
+        {noteOpen.has(span.span_id) && <div className="trace-waterfall-note-editor">
+          <label htmlFor={`trace-waterfall-note-${span.span_id}`}>排查备注</label>
+          <textarea id={`trace-waterfall-note-${span.span_id}`} aria-label={`${span.name || span.span_id}备注内容`} rows={2} maxLength={500} value={span.note || ''} onChange={event => onNoteChange?.(span.span_id, event.target.value)} placeholder="记录需要继续排查的线索…"/>
+          <button type="button" className="trace-waterfall-save-note" disabled={!onSaveAnnotation || savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => onSaveAnnotation?.(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? '正在保存…' : '保存备注'}</button>
+        </div>}
       </div>) : <p className="trace-waterfall-empty">当前链路没有可展示的 span。</p>}
     </div>
     {error && <p className="trace-waterfall-error" role="alert">{error}</p>}
