@@ -37,6 +37,21 @@ export async function api<T>(path: string, body?: unknown, method?: 'POST' | 'PU
   } finally { window.clearTimeout(timeout) }
 }
 
+export async function apiBlob(path: string, body: unknown): Promise<Blob> {
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  const response = await fetch(`/api${path}`, {
+    method: 'POST',
+    headers: { 'X-TraceForge-User': userId(), 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    const detail = typeof data?.detail === 'string' ? data.detail : `请求失败（HTTP ${response.status}）`
+    throw new Error(response.status === 401 ? `访问凭证无效或缺失。请在连接设置中填写 API Token。${detail}` : detail)
+  }
+  return response.blob()
+}
+
 export async function importTraceFile<T>(file: File): Promise<T> {
   if (file.size > 16_000_000) throw new Error('OTLP JSON 超过 16 MB 限制。')
   const controller = new AbortController()

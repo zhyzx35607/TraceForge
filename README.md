@@ -95,6 +95,20 @@ export API_TOKEN='在本机填写令牌'
 
 请求头、查询参数和可识别的正文密钥会在导入时脱敏；也可在编辑器中将字段替换为脱敏标记或环境变量占位符。执行前请核对目标地址、变量名和正文内容，并确认这些数据适合发送到目标服务。TraceForge 只生成并复制请求，不会自动发送重放请求。
 
+### 导出链路瀑布图 PNG
+
+打开“服务地图”中的目标 Trace 后，在“链路详情”标题栏点击“导出瀑布图 PNG”。导出内容跟随当前时间线的展开状态，包含 Trace ID、服务名称、调用名称、每个 span 的耗时、父子调用关系和关键时间刻度。图片会按 span 数量自动增加纵向高度，长链路也能完整阅读，适合直接粘贴到工单或聊天中。
+
+可以用固定的多层示例验证完整流程。先启动服务并导入包含父子 span 的样例：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/slow-fast-db-comparison.json
+```
+
+在“服务地图”打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，展开需要查看的调用后点击“导出瀑布图 PNG”。下载的 PNG 可直接用图片查看器打开；纵向时间线会显示 `checkout-api`、`orders-db`、`redis` 等服务和它们的父子关系。
+
 分享 HTML 排查报告的步骤如下：
 
 1. 在“服务地图”打开目标 trace 的链路详情，点击“生成分享报告”。
