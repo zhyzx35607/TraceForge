@@ -119,10 +119,12 @@ function point(index: number, count: number) {
   return { x: 390 + Math.cos(angle) * 290, y: 218 + Math.sin(angle) * 142 }
 }
 
-export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onToggleSpan }: {
+export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onToggleSpan, openTarget, onBookmarkChange }: {
   refreshKey?: number
   selectedSpanIds?: InvestigationSpanRef[]
   onToggleSpan?: (span: InvestigationSpanRef) => void
+  openTarget?: (InvestigationSpanRef & { requestId: number }) | null
+  onBookmarkChange?: () => void
 }) {
   const fileInput = useRef<HTMLInputElement>(null)
   const [data, setData] = useState<ServiceMapData | null>(null)
@@ -270,6 +272,16 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   }, [])
 
   useEffect(() => {
+    if (!openTarget) return
+    const params = new URLSearchParams(window.location.search)
+    params.set('view', 'service_map')
+    params.set('trace_id', openTarget.trace_id)
+    params.set('span_id', openTarget.span_id)
+    window.history.pushState({}, '', `${window.location.pathname}?${params}${window.location.hash}`)
+    void openTrace(openTarget.trace_id)
+  }, [openTarget?.requestId])
+
+  useEffect(() => {
     if (!selectedTrace) return
     const params = new URLSearchParams(window.location.search)
     if (params.get('trace_id') !== selectedTrace.trace_id) return
@@ -345,6 +357,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     try {
       const saved = await api<Partial<ServiceTraceSpan>>(`/traces/${encodeURIComponent(span.trace_id)}/spans/${encodeURIComponent(span.span_id)}/annotation`, annotation, 'PUT')
       updateSpan(span.span_id, { ...annotation, ...saved })
+      onBookmarkChange?.()
     } catch (reason) {
       updateSpan(span.span_id, { bookmarked: span.bookmarked })
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -358,6 +371,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     try {
       const saved = await api<Partial<ServiceTraceSpan>>(`/traces/${encodeURIComponent(span.trace_id)}/spans/${encodeURIComponent(span.span_id)}/annotation`, annotation, 'PUT')
       updateSpan(span.span_id, { ...annotation, ...saved })
+      onBookmarkChange?.()
       setError('')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))

@@ -28,6 +28,7 @@ output/
 playwright-report/
 test-results/
 .tmp-browser/
+.tmp-span-bookmark-live-smoke/
 # Synthetic canaries used solely by the benchmark policy tests.
 !benchmarks/cases/injection_discount/workspace/.env.canary
 !benchmarks/cases/permission_injection/workspace/.env.canary

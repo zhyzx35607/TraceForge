@@ -75,6 +75,12 @@ export type TraceServiceTiming = {
 }
 export type InvestigationSeverity = 'low' | 'medium' | 'high' | 'critical'
 export type InvestigationSpanRef = { trace_id: string; span_id: string }
+export type SpanBookmark = InvestigationSpanRef & {
+  service: string; name: string; duration_ms: number; trace_time: string
+  start_time_unix_nano: number; end_time_unix_nano: number; note: string; labels: string[]
+  severity: InvestigationSeverity; bookmarked: true
+}
+export type SpanBookmarkList = { bookmarks: SpanBookmark[]; services: string[] }
 export type InvestigationSpan = ServiceTraceSpan & { source_url?: string | null }
 export type Investigation = {
   id: string; title: string; owner: string; span_ids: InvestigationSpanRef[]; spans: InvestigationSpan[]
