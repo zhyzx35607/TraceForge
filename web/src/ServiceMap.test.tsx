@@ -4,12 +4,62 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ServiceMap from './ServiceMap'
 
+let originalScrollIntoView: PropertyDescriptor | undefined
+let originalAnimationFrame: PropertyDescriptor | undefined
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
+  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  if (originalAnimationFrame) Object.defineProperty(window, 'requestAnimationFrame', originalAnimationFrame)
+  else Reflect.deleteProperty(window, 'requestAnimationFrame')
+  originalScrollIntoView = undefined
+  originalAnimationFrame = undefined
+  window.history.replaceState({}, '', '/')
 })
 
 describe('service map navigation', () => {
+  it.each([
+    { label: '链路', query: '', targetId: 'trace-detail' },
+    { label: '调用', query: '&span_id=call-target', targetId: 'trace-span-call-target' },
+  ])('异步打开分享的$label链接后定位到对应详情', async ({ query, targetId }) => {
+    const traceId = 'e'.repeat(32)
+    const spans = [
+      { trace_id: traceId, span_id: 'other-span', parent_span_id: null, service: 'gateway', name: 'GET /health', kind_name: 'SERVER', start_time_unix_nano: 1, end_time_unix_nano: 2, status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
+      { trace_id: traceId, span_id: 'call-target', parent_span_id: null, service: 'billing', name: 'POST /charge', kind_name: 'SERVER', start_time_unix_nano: 2, end_time_unix_nano: 3, status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
+    ]
+    let resolveTrace: ((response: Response) => void) | undefined
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/saved-queries') return Response.json([])
+      if (path.startsWith('/api/traces/search')) return Response.json({ traces: [], total: 0 })
+      if (path === '/api/service-map') return Response.json({ nodes: [], edges: [], span_count: 0 })
+      if (path === `/api/traces/${traceId}`) return new Promise<Response>(resolve => { resolveTrace = resolve })
+      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: spans })
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const scrolledIds: string[] = []
+    originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: function (this: HTMLElement) { scrolledIds.push(this.id) },
+    })
+    originalAnimationFrame = Object.getOwnPropertyDescriptor(window, 'requestAnimationFrame')
+    Object.defineProperty(window, 'requestAnimationFrame', {
+      configurable: true,
+      value: (callback: FrameRequestCallback) => { callback(0); return 0 },
+    })
+    window.history.replaceState({}, '', `/?view=service_map&trace_id=${traceId}${query}#trace-detail`)
+    render(<ServiceMap />)
+
+    await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${traceId}`, expect.any(Object)))
+    expect(scrolledIds).toEqual([])
+    resolveTrace?.(Response.json({ trace_id: traceId, spans }))
+    expect(await screen.findByText('链路详情')).toBeTruthy()
+    await waitFor(() => expect(scrolledIds).toContain(targetId))
+  })
+
   it('creates an editable redacted request and copies a Python reproduction', async () => {
     const traceId = 'c'.repeat(32)
     const span = { trace_id: traceId, span_id: 'client-span', parent_span_id: null, service: 'checkout',

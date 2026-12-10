@@ -43,6 +43,9 @@
 .live-tail-item-links a:hover, .live-tail-detail-links a:hover { color: #b2ebe1; }
 .live-tail-empty { display: flex; min-height: 120px; align-items: center; justify-content: center; gap: 8px; color: #6e8794; font-size: 9px; }
 .live-tail-detail { min-height: 340px; }
+.live-tail-detail-actions { display: flex; align-items: center; gap: 8px; }
+.live-tail-timeline .live-tail-share-button { display: inline-flex; justify-self: start; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid #314750; border-radius: 3px; color: #82bdb5; background: #122127; font-size: 7px; cursor: pointer; }
+.live-tail-timeline .live-tail-share-button:hover { border-color: #527c7b; color: #b2ebe1; }
 .live-tail-detail>header .eyebrow { color: #6a9b9d; font-size: 7px; }
 .live-tail-detail>header h2 { max-width: 100%; margin-top: 7px; color: #87a3af; font: 8px/1.6 var(--mono); overflow-wrap: anywhere; }
 .live-tail-detail-meta { display: grid; gap: 6px; padding: 12px 14px; border-bottom: 1px solid #23323d; color: #839aa5; font-size: 8px; overflow-wrap: anywhere; }

@@ -4,10 +4,19 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LiveTail from './LiveTail'
 
+let originalClipboard: PropertyDescriptor | undefined
+let clipboardWasOverridden = false
+
 afterEach(() => {
   cleanup()
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
   window.history.replaceState({}, '', '/')
+  if (clipboardWasOverridden) {
+    if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+    originalClipboard = undefined
+    clipboardWasOverridden = false
+  }
   vi.unstubAllGlobals()
 })
 
@@ -118,4 +127,50 @@ describe('live trace tail', () => {
     await user.click(screen.getByRole('button', { name: '继续跟随' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('cursor=cursor-2'), expect.anything()))
   }, 20_000)
+
+  it('copies links for the selected trace and an individual span', async () => {
+    const traceId = 'c'.repeat(32)
+    const spanId = 'd'.repeat(16)
+    const trace = {
+      trace_id: traceId, operation: 'GET /charge', services: ['gateway'], status: 'ok', error: false,
+      span_count: 1, started_at: '2026-01-01T00:00:00Z', arrived_at: '2026-01-01T00:00:00Z', latency_ms: 12, is_new: false,
+      detail_url: '', investigation_id: null, investigation_url: null,
+    }
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), window.location.origin)
+      if (url.pathname === '/api/traces/live-tail') return Response.json({ traces: [trace], cursor: null, selected_trace_id: traceId, selected_trace: trace })
+      if (url.pathname === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans: [{
+        trace_id: traceId, span_id: spanId, parent_span_id: null, service: 'gateway', name: 'GET /charge', kind_name: 'SERVER',
+        start_time_unix_nano: 1_000_000, end_time_unix_nano: 13_000_000, status_code: 1, http_status_code: 200,
+        grpc_status_code: null, error: false, error_message: null,
+      }] })
+      if (url.pathname === `/api/traces/${traceId}/share-link`) {
+        const query = new URLSearchParams({ view: 'service_map', trace_id: traceId })
+        const targetSpan = url.searchParams.get('span_id')
+        if (targetSpan) query.set('span_id', targetSpan)
+        return Response.json({ url: `/?${query}#trace-detail` })
+      }
+      throw new Error(`Unexpected API route ${url.pathname}`)
+    })
+    vi.stubGlobal('fetch', request)
+    originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    clipboardWasOverridden = true
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    window.history.replaceState({}, '', `/?view=live_tail&trace_id=${traceId}`)
+
+    const user = userEvent.setup()
+    render(<LiveTail/>)
+    expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '复制链路链接' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/?view=service_map&trace_id=${traceId}#trace-detail`))
+
+    await user.click(screen.getByRole('button', { name: `复制调用 ${spanId} 的分享链接` }))
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/?view=service_map&trace_id=${traceId}&span_id=${spanId}#trace-detail`))
+    const shareRequests = request.mock.calls
+      .map(([input]) => new URL(String(input), window.location.origin))
+      .filter(url => url.pathname === `/api/traces/${traceId}/share-link`)
+    expect(shareRequests.map(url => url.searchParams.get('span_id'))).toEqual([null, spanId])
+  })
 })

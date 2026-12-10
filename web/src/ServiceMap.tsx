@@ -270,9 +270,11 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
 
   useEffect(() => {
     if (!selectedTrace) return
-    const spanId = new URLSearchParams(window.location.search).get('span_id')
-    if (!spanId) return
-    window.requestAnimationFrame(() => document.getElementById(`trace-span-${spanId}`)?.scrollIntoView({ block: 'center' }))
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('trace_id') !== selectedTrace.trace_id) return
+    const spanId = params.get('span_id')
+    const targetId = spanId ? `trace-span-${spanId}` : 'trace-detail'
+    window.requestAnimationFrame?.(() => document.getElementById(targetId)?.scrollIntoView({ block: 'center' }))
   }, [selectedTrace])
 
   useEffect(() => {

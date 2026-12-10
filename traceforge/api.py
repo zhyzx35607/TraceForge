@@ -610,6 +610,22 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         return {"trace_id": trace_id.lower(),
                 "spans": [{key: value for key, value in span.items() if key != "http_attributes"} for span in spans]}
 
+    @app.get("/api/traces/{trace_id}/share-link")
+    def trace_share_link(trace_id: str, span_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{16}$")):
+        if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
+            raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
+        normalized_trace_id = trace_id.lower()
+        spans = store.trace_details(normalized_trace_id)
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+        normalized_span_id = span_id.lower() if span_id else None
+        if normalized_span_id and not any(span["span_id"] == normalized_span_id for span in spans):
+            raise HTTPException(404, "Span 不存在")
+
+        from .trace_share_links import build_trace_share_url
+
+        return {"url": build_trace_share_url(normalized_trace_id, normalized_span_id)}
+
     @app.get("/api/traces/{trace_id}/service-timing")
     def trace_service_timing(trace_id: str, service: str | None = Query(None, max_length=256)):
         if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
