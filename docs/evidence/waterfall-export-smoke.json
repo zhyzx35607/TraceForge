@@ -1,0 +1,78 @@
+{
+  "kind": "trace-waterfall-export-smoke",
+  "verified_at_utc": "2026-12-10T10:45:47+00:00",
+  "command": "python3 -m pytest -q tests/test_waterfall_export.py",
+  "result": "5 passed",
+  "fixture": "examples/traces/investigation-sample.json",
+  "trace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "imported_spans": 3,
+  "expanded_png": {
+    "artifact": "waterfall-export-investigation-sample.png",
+    "sha256": "3870d65e3f5a4e8941fb552c8346f6c13d7993c25d7dd9d7aee0bdba8e0c9125",
+    "bytes": 33314,
+    "media_type": "image/png",
+    "dimensions": [
+      1440,
+      340
+    ],
+    "visible_span_count": 3,
+    "time_ticks_ms": [
+      0.0,
+      62.5,
+      125.0,
+      187.5,
+      250.0
+    ],
+    "rows": [
+      {
+        "span_id": "1111111111111111",
+        "service": "checkout-api",
+        "name": "POST /checkout",
+        "parent_span_id": null,
+        "depth": 0,
+        "duration_ms": 250.0,
+        "start_offset_ms": 0.0,
+        "visible": true
+      },
+      {
+        "span_id": "2222222222222222",
+        "service": "checkout-api",
+        "name": "SELECT orders",
+        "parent_span_id": "1111111111111111",
+        "depth": 1,
+        "duration_ms": 190.0,
+        "start_offset_ms": 50.0,
+        "visible": true
+      },
+      {
+        "span_id": "3333333333333333",
+        "service": "checkout-api",
+        "name": "orders query",
+        "parent_span_id": "2222222222222222",
+        "depth": 2,
+        "duration_ms": 170.0,
+        "start_offset_ms": 60.0,
+        "visible": true
+      }
+    ]
+  },
+  "collapsed_root_png": {
+    "media_type": "image/png",
+    "dimensions": [
+      1440,
+      268
+    ],
+    "visible_span_count": 1,
+    "visible_names": [
+      "POST /checkout"
+    ]
+  },
+  "checks": [
+    "OTLP fixture imported into a temporary TraceForge instance",
+    "expanded and collapsed API responses decoded as PNG by Pillow",
+    "trace ID, service and span names",
+    "span durations, parent IDs and tree depth",
+    "0-250 ms ruler labels fit within the visible canvas",
+    "collapsed-root export contains only its root row"
+  ]
+}

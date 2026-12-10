@@ -610,6 +610,35 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         return {"trace_id": trace_id.lower(),
                 "spans": [{key: value for key, value in span.items() if key != "http_attributes"} for span in spans]}
 
+    @app.get("/api/traces/{trace_id}/waterfall.png")
+    def trace_waterfall_png(trace_id: str, collapsed: list[str] = Query(default=[])):
+        if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
+            raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
+        if len(collapsed) > 500:
+            raise HTTPException(422, "最多可折叠 500 个 span")
+        if any(not re.fullmatch(r"[0-9a-fA-F]{16}", span_id) for span_id in collapsed):
+            raise HTTPException(422, "折叠 span ID 必须是 16 位十六进制值")
+        normalized_trace_id = trace_id.lower()
+        spans = store.trace_details(normalized_trace_id)
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+        from .waterfall_export import WaterfallTooLarge, render_trace_waterfall_png
+
+        try:
+            content = render_trace_waterfall_png(normalized_trace_id, spans, collapsed_span_ids=collapsed)
+        except WaterfallTooLarge as exc:
+            raise HTTPException(413, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return Response(
+            content=content,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="traceforge-{normalized_trace_id}-waterfall.png"',
+            },
+        )
+
     @app.get("/api/traces/{trace_id}/share-link")
     def trace_share_link(trace_id: str, span_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{16}$")):
         if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):

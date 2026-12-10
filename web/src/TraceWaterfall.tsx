@@ -22,13 +22,6 @@ function durationMs(span: ServiceTraceSpan) {
   return Math.max(0, span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000
 }
 
-function orderedSpans(spans: ServiceTraceSpan[]) {
-  return [...spans].sort((a, b) => {
-    const start = a.start_time_unix_nano - b.start_time_unix_nano
-    return start || b.end_time_unix_nano - a.end_time_unix_nano || a.span_id.localeCompare(b.span_id)
-  })
-}
-
 function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>): WaterfallRow[] {
   const byParent = new Map<string | null, ServiceTraceSpan[]>()
   const known = new Set(spans.map(span => span.span_id))
@@ -41,14 +34,30 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>): Waterfa
   for (const children of byParent.values()) children.sort((a, b) => a.start_time_unix_nano - b.start_time_unix_nano || a.span_id.localeCompare(b.span_id))
 
   const result: WaterfallRow[] = []
-  const visit = (parent: string | null, depth: number) => {
-    for (const span of byParent.get(parent) || []) {
-      const children = byParent.get(span.span_id) || []
-      result.push({ ...span, depth, hasChildren: children.length > 0 })
-      if (!collapsed.has(span.span_id)) visit(span.span_id, depth + 1)
+  const visited = new Set<ServiceTraceSpan>()
+  const visit = (roots: ServiceTraceSpan[]) => {
+    const stack = roots.slice().reverse().map(span => ({ span, depth: 0, visible: true }))
+    while (stack.length) {
+      const current = stack.pop()!
+      if (visited.has(current.span)) continue
+      visited.add(current.span)
+
+      const children = byParent.get(current.span.span_id) || []
+      if (current.visible) result.push({ ...current.span, depth: current.depth, hasChildren: children.length > 0 })
+      const showChildren = current.visible && !collapsed.has(current.span.span_id)
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        const child = children[index]!
+        if (!visited.has(child)) stack.push({ span: child, depth: current.depth + 1, visible: showChildren })
+      }
     }
   }
-  visit(null, 0)
+
+  visit(byParent.get(null) || [])
+  // A malformed trace can contain a parent cycle with no root. Start each
+  // remaining component once so its spans remain visible without recursion.
+  for (const span of spans) {
+    if (!visited.has(span)) visit([span])
+  }
   return result
 }
 
@@ -93,7 +102,9 @@ function drawWaterfall(canvas: HTMLCanvasElement, traceId: string, rows: Waterfa
     context.moveTo(x, yStart)
     context.lineTo(x, height - FOOTER_HEIGHT)
     context.stroke()
-    text(context, `+${((total * tick) / 1_000_000).toFixed(2)} ms`, x + 4, yStart - 8, '#7595a0', 11)
+    context.textAlign = tick === 1 ? 'right' : 'left'
+    text(context, `+${((total * tick) / 1_000_000).toFixed(2)} ms`, x + (tick === 1 ? -4 : 4), yStart - 8, '#7595a0', 11)
+    context.textAlign = 'left'
   }
   rows.forEach((span, index) => {
     const y = yStart + index * ROW_HEIGHT
@@ -139,9 +150,12 @@ function downloadBlob(blob: Blob, traceId: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-async function fallbackWaterfall(traceId: string) {
+async function fallbackWaterfall(traceId: string, collapsed: Set<string>) {
   const token = sessionStorage.getItem(TOKEN_KEY)
-  const response = await fetch(`/api/traces/${encodeURIComponent(traceId)}/waterfall.png`, {
+  const query = new URLSearchParams()
+  collapsed.forEach(spanId => query.append('collapsed', spanId))
+  const suffix = query.size ? `?${query}` : ''
+  const response = await fetch(`/api/traces/${encodeURIComponent(traceId)}/waterfall.png${suffix}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
   if (!response.ok) throw new Error(`图片导出失败（HTTP ${response.status}）。`)
@@ -185,7 +199,7 @@ export default function TraceWaterfall({ traceId, spans, title }: TraceWaterfall
       }, 'image/png'))
     } catch (reason) {
       try {
-        await fallbackWaterfall(traceId)
+        await fallbackWaterfall(traceId, collapsed)
       } catch (fallbackError) {
         setError(fallbackError instanceof Error ? fallbackError.message : reason instanceof Error ? reason.message : String(reason))
       }

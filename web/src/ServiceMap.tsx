@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, Search, Share2, Trash2, X } from 'lucide-react'
 import { api, importTraceFile, TOKEN_KEY } from './api'
 import ReproCaseEditor from './ReproCaseEditor'
+import TraceWaterfall from './TraceWaterfall'
 import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming } from './types'
 import ServiceTimingSummary from './ServiceTimingSummary'
 import './service-map.css'
@@ -607,6 +608,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
           </article>)}</div>
         </> : null}
         {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
+        <TraceWaterfall traceId={selectedTrace.trace_id} spans={selectedTrace.spans} title="链路时间线"/>
         {shareReportOpen && <section className="share-report-panel" aria-label="分享报告">
           <div className="share-report-heading"><strong>隐藏敏感字段</strong><button className="button primary small" disabled={!shareReportHtml || shareReportLoading} onClick={exportShareReport}>导出 HTML</button></div>
           <div className="share-report-fields">{SHARE_REPORT_FIELDS.map(field => <label key={field.key}><input type="checkbox" checked={hiddenReportFields.includes(field.key)} onChange={() => toggleHiddenReportField(field.key)}/>{field.label}</label>)}</div>

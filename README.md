@@ -104,10 +104,18 @@ export API_TOKEN='在本机填写令牌'
 ```sh
 curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
   -H 'Content-Type: application/json' \
-  --data-binary @examples/traces/slow-fast-db-comparison.json
+  --data-binary @examples/traces/investigation-sample.json
 ```
 
-在“服务地图”打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，展开需要查看的调用后点击“导出瀑布图 PNG”。下载的 PNG 可直接用图片查看器打开；纵向时间线会显示 `checkout-api`、`orders-db`、`redis` 等服务和它们的父子关系。
+在“服务地图”打开 Trace `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，展开需要查看的调用后点击“导出瀑布图 PNG”。样例包含 `checkout-api` 的 `POST /checkout`（250 ms）、`orders-db` 的 `SELECT orders`（190 ms）及其子调用 `orders query`（170 ms）。下载的 PNG 会显示三层父子关系与相对时间刻度。
+
+不启动独立服务也可复核 PNG 导出：
+
+```sh
+python3 -m pytest -q tests/test_waterfall_export.py
+```
+
+本轮记录为 5 项通过。测试把上述 OTLP 样例导入临时实例，解码展开和折叠状态的 PNG，并核对 Trace ID、调用名称、各 span 耗时、父 span 与层级、完整显示的 0–250 ms 时间刻度；展开图为 1440×340，收起根调用后为 1440×268 且只显示根行。完整记录见[瀑布图导出冒烟验证](docs/evidence/waterfall-export-smoke.json)。
 
 分享 HTML 排查报告的步骤如下：
 

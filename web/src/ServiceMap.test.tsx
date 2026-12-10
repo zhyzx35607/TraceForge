@@ -57,6 +57,8 @@ describe('service map navigation', () => {
     expect(scrolledIds).toEqual([])
     resolveTrace?.(Response.json({ trace_id: traceId, spans }))
     expect(await screen.findByText('链路详情')).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '链路瀑布图' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '导出瀑布图 PNG' })).toBeTruthy()
     await waitFor(() => expect(scrolledIds).toContain(targetId))
   })
 
