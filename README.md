@@ -98,13 +98,31 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 在“服务地图”打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，在时间线找到 `orders-db` 的 `SELECT orders`（70 ms）和 `inventory-api` 的 `GET /stock`（15 ms）。分别收藏这两个 span，在各自的备注框填写“检查订单查询计划”和“核对库存接口耗时”，然后保存标注。顶部清单应显示这两条记录及各自的服务、耗时、Trace 时间和备注。按 `orders-db` 或 `inventory-api` 筛选可单独查看对应调用。刷新浏览器后重新打开清单，逐条点击“跳转到 span”，应分别回到原 Trace 中的 `SELECT orders` 和 `GET /stock`；要移除记录时，在该行选择“取消收藏”。
 
-在链路时间线中打开带有 HTTP 请求信息的 span，可从请求详情生成并复制重放示例。生成器读取 span 中记录的请求方法、URL、查询参数、请求头和请求体，提供 cURL、Python 和 JSON 格式；trace 未记录的请求体或字段不会被补造。复制前可编辑方法、URL、请求头、查询参数和正文，生成结果会随编辑即时更新。
+### 从请求详情复制重放命令
 
-识别出的敏感请求头默认隐藏并从命令中排除。取消隐藏后，敏感值仍以环境变量占位符（例如 `${API_TOKEN}`）呈现，不会把 trace 中的凭据写入复制结果。先在本机设置对应变量，再运行命令：
+先启动 TraceForge 并导入内置请求样例：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/repro-case-demo.json
+```
+
+在“服务地图”打开 Trace `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`，展开链路时间线并选择 span `aaaaaaaaaaaaaaaa`，再打开请求详情并点击“生成重放命令”。选择 cURL 后可点击“复制”。该样例生成的 cURL 为：
+
+```sh
+curl --request GET --url http://127.0.0.1:8710/api/health --url-query source=trace_fixture \
+  --header 'accept: application/json' --header 'user-agent: TraceForge repro fixture' \
+  --write-out '\nHTTP %{http_code}\n'
+```
+
+命令使用 trace 中记录的 `GET`、地址、查询参数和请求头；样例没有请求体，因此命令不包含请求体。trace 没有记录的字段不会被补造。在请求详情点击“复制”，将命令粘贴到终端执行，响应应为 `HTTP 200`。
+
+复制前可编辑方法、URL、查询参数、请求头和正文，命令会随编辑更新。敏感请求头默认勾选“隐藏（命令中排除）”；需要保留字段时可取消隐藏，命令会使用环境变量占位符（例如 `${API_TOKEN}`），不会把 trace 中的凭据写入复制结果。先在本机设置对应变量，再运行含占位符的命令：
 
 ```sh
 export API_TOKEN='在本机填写令牌'
-# 在请求详情点击“复制”，然后在此处粘贴生成的 cURL 命令执行
+# 将含 ${API_TOKEN} 占位符的 cURL 粘贴到此处执行
 ```
 
 请求头、查询参数和可识别的正文密钥会在导入时脱敏；也可在编辑器中将字段替换为脱敏标记或环境变量占位符。执行前请核对目标地址、变量名和正文内容，并确认这些数据适合发送到目标服务。TraceForge 只生成并复制请求，不会自动发送重放请求。
@@ -137,15 +155,7 @@ python3 -m pytest -q tests/test_waterfall_export.py
 2. 在预览上方选择要隐藏的字段。授权头、Cookie 和客户端地址默认隐藏；也可按需隐藏查询参数、请求体和 User-Agent。每次更改都会刷新预览。
 3. 检查预览后点击“导出 HTML”。下载文件与当前预览一致，可独立打开并转发给无需登录 TraceForge 的接收者。分享前请检查报告中保留的链路与请求信息。
 
-本地示例可验证完整流程。服务启动后导入示例链路：
-
-```sh
-curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
-  -H 'Content-Type: application/json' \
-  --data-binary @examples/traces/repro-case-demo.json
-```
-
-在“服务地图”打开 trace `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`，选择 span `aaaaaaaaaaaaaaaa` 并在请求详情创建复现用例。生成的 cURL 会访问本地 `/api/health?source=trace_fixture`；复制后在终端执行即可验证本地重放。
+上面的 `repro-case-demo.json` 导入和执行步骤也可用于快速验证本地重放；请求详情中的生成结果应与样例记录一致。
 
 ### 查看服务调用关系与热度
 
