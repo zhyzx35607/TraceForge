@@ -58,11 +58,11 @@ function isSensitiveHeaderName(key: string) {
   return normalized.includes('authorization')
     || normalized === 'auth'
     || /(^|[-_\s])auth($|[-_\s])/i.test(key.trim())
-    || ['token', 'secret', 'credential', 'cookie', 'password', 'passwd', 'passphrase', 'apikey', 'privatekey', 'session', 'jwt', 'authentication'].some(value => normalized.includes(value))
+    || ['token', 'secret', 'credential', 'cookie', 'password', 'passwd', 'passphrase', 'apikey', 'privatekey', 'session', 'jwt', 'authentication', 'signature'].some(value => normalized.includes(value))
 }
 
 function isSensitiveHeaderValue(value: string) {
-  return /^\s*(?:Bearer|Basic)\s+\S+/i.test(value)
+  return /\b(?:Bearer|Basic)\s+\S+/i.test(value)
 }
 
 function isSensitiveHeader(field: CaseField) {
@@ -73,10 +73,15 @@ function isHeaderHidden(field: CaseField) {
   return field.hidden ?? isSensitiveHeader(field)
 }
 
+function isEnvironmentPlaceholder(value: string) {
+  return /^(?:(?:Bearer|Basic)\s+)?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/i.test(value.trim())
+}
+
 function safeHeaderValue(field: CaseField) {
   const { key, value } = field
-  if (!isSensitiveHeader(field) || value === '<REDACTED>' || !value.trim()) return value
-  if (/^(?:(?:Bearer|Basic)\s+)?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/i.test(value.trim())) return value
+  if (value === '<REDACTED>' || !value.trim()) return value
+  if (!isSensitiveHeader(field)) return sanitizeText(value)
+  if (isEnvironmentPlaceholder(value)) return value
   return `\${${fieldName(key)}}`
 }
 
@@ -86,23 +91,113 @@ function outputHeaders(fields: CaseField[]) {
     .map(field => [field.key.trim(), safeHeaderValue(field)]))
 }
 
+function decodeQueryPart(value: string) {
+  try {
+    return decodeURIComponent(value.replaceAll('+', ' '))
+  } catch {
+    return value
+  }
+}
+
+function safeCredentialValue(key: string, value: string): string {
+  if (isSensitiveHeaderName(key) || isSensitiveHeaderValue(value)) {
+    if (value === '<REDACTED>' || !value.trim() || isEnvironmentPlaceholder(value)) return value
+    return `\${${fieldName(key)}}`
+  }
+  return sanitizeText(value)
+}
+
+function sanitizeQuery(query: string): string {
+  return query.split('&').map((part: string): string => {
+    const separator = part.indexOf('=')
+    if (separator < 0) {
+      const decodedValue = decodeQueryPart(part)
+      const value = sanitizeText(decodedValue)
+      return value === decodedValue ? part : value
+    }
+    const rawKey = part.slice(0, separator)
+    const key = decodeQueryPart(rawKey)
+    const originalValue = decodeQueryPart(part.slice(separator + 1))
+    const value = safeCredentialValue(key, originalValue)
+    return value === originalValue ? part : `${rawKey}=${value}`
+  }).join('&')
+}
+
+function sanitizeUrl(value: string): string {
+  const withSafeUserInfo = value.replace(/((?:[a-z][a-z0-9+.-]*:)?\/\/)([^/?#\s@]+)@/gi, '$1${URL_USERINFO}@')
+  const fragmentIndex = withSafeUserInfo.indexOf('#')
+  const beforeFragment = fragmentIndex < 0 ? withSafeUserInfo : withSafeUserInfo.slice(0, fragmentIndex)
+  const fragment = fragmentIndex < 0 ? '' : withSafeUserInfo.slice(fragmentIndex + 1)
+  const queryIndex = beforeFragment.indexOf('?')
+  const base = queryIndex < 0 ? beforeFragment : beforeFragment.slice(0, queryIndex)
+  const query = queryIndex < 0 ? '' : `?${sanitizeQuery(beforeFragment.slice(queryIndex + 1))}`
+  const safeFragment = fragment ? `#${sanitizeQuery(fragment)}` : ''
+  return `${base}${query}${safeFragment}`
+}
+
+function sanitizeText(value: string): string {
+  return sanitizeUrl(value)
+    .replace(/\b([A-Za-z0-9_.-]+)\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^\r\n,;&}]+))/g, (match: string, key: string, doubleQuoted: string | undefined, singleQuoted: string | undefined, unquoted: string | undefined): string => {
+      if (!isSensitiveHeaderName(key)) return match
+      const item = (doubleQuoted ?? singleQuoted ?? unquoted ?? '').trim()
+      return `${key}=${safeCredentialValue(key, item)}`
+    })
+    .replace(/\b(Bearer|Basic)\s+(?:"([^"]*)"|'([^']*)'|([^\s"'&,}]+))/gi, (match: string, scheme: string, doubleQuoted: string | undefined, singleQuoted: string | undefined, unquoted: string | undefined): string => {
+      const credential = doubleQuoted ?? singleQuoted ?? unquoted ?? ''
+      return isEnvironmentPlaceholder(`${scheme} ${credential}`) ? match : '${AUTHORIZATION}'
+    })
+}
+
+function sanitizeBody(body: string): string {
+  if (!body) return body
+  try {
+    const parsed: unknown = JSON.parse(body)
+    const redactJson = (value: unknown, key = ''): unknown => {
+      if (key && isSensitiveHeaderName(key)) {
+        return safeCredentialValue(key, typeof value === 'string' ? value : JSON.stringify(value))
+      }
+      if (Array.isArray(value)) return value.map(item => redactJson(item))
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([childKey, childValue]) => [childKey, redactJson(childValue, childKey)]))
+      }
+      if (typeof value === 'string') return sanitizeText(value)
+      return value
+    }
+    return JSON.stringify(redactJson(parsed))
+  } catch {
+    const pairs = body.split('&')
+    if (pairs.length > 1 && pairs.every(pair => pair.includes('='))) return sanitizeQuery(body)
+    return sanitizeText(body)
+  }
+}
+
+function safeResponseHeaders(headers: Record<string, string>) {
+  return Object.fromEntries(rows(headers)
+    .filter(field => !isSensitiveHeader(field))
+    .map(field => [field.key, sanitizeText(field.value)]))
+}
+
 function generateOutput(item: ReproCase, method: string, url: string, headers: CaseField[], query: CaseField[], body: string, format: OutputFormat) {
   const headerValues = outputHeaders(headers)
-  const queryValues = query.filter(field => field.key.trim()).map(field => ({ name: field.key.trim(), value: field.value }))
+  const safeUrl = sanitizeUrl(url)
+  const queryValues = query.filter(field => field.key.trim()).map(field => ({
+    name: field.key.trim(), value: safeCredentialValue(field.key.trim(), field.value),
+  }))
+  const safeBody = sanitizeBody(body)
   if (format === 'json') {
     return JSON.stringify({
-      trace_id: item.trace_id, span_id: item.span_id, method, url,
-      headers: headerValues, query: queryValues, body, response_headers: item.response_headers,
+      trace_id: item.trace_id, span_id: item.span_id, method, url: safeUrl,
+      headers: headerValues, query: queryValues, body: safeBody, response_headers: safeResponseHeaders(item.response_headers),
       expected_status: item.expected_status, request_duration_ms: item.request_duration_ms,
-      trace_url: item.trace_url,
+      trace_url: sanitizeUrl(item.trace_url),
     }, null, 2)
   }
   if (format === 'curl') {
     const lines = [`# Expected HTTP ${item.expected_status ?? 'status not recorded'} · observed ${item.request_duration_ms.toFixed(2)} ms`, `curl --silent --show-error --request ${quoteShell(method)}`]
     for (const [key, value] of Object.entries(headerValues)) lines.push(`  --header ${quoteShell(`${key}: ${value}`)}`)
     for (const field of queryValues) lines.push(`  --url-query ${quoteShell(`${field.name}=${field.value}`)}`)
-    if (body) lines.push(`  --data-raw ${quoteShell(body)}`)
-    lines.push(quoteShell(url))
+    if (safeBody) lines.push(`  --data-raw ${quoteShell(safeBody)}`)
+    lines.push(quoteShell(safeUrl))
     return lines.join(' \\\n')
   }
   const queryPairs = queryValues.map(field => `    (${JSON.stringify(field.name)}, ${pythonValue(field.value)}),`).join('\n')
@@ -114,7 +209,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 method = ${JSON.stringify(method)}
-url = ${pythonValue(url)}
+url = ${pythonValue(safeUrl)}
 # Expected HTTP ${item.expected_status ?? 'status not recorded'} · observed ${item.request_duration_ms.toFixed(2)} ms
 query = [
 ${queryPairs || ''}
@@ -124,7 +219,7 @@ if query:
 headers = {
 ${headerLines || ''}
 }
-body = ${pythonValue(body)}
+body = ${pythonValue(safeBody)}
 request = Request(url, data=body.encode() if body else None, headers=headers, method=method)
 try:
     with urlopen(request) as response:

@@ -88,6 +88,43 @@ def test_generated_python_replays_placeholder_header_and_expected_http_error():
     assert received_authorization == ["Bearer local-replay-test-token"]
 
 
+def test_formatting_an_edited_case_redacts_credentials_from_every_copy_format():
+    secret_values = (
+        "url-user-secret", "url-password-secret", "url-token-secret", "header-secret",
+        "key-secret", "query-secret", "body-secret", "response-cookie-secret",
+        "two word-canary", "protocol-user-canary", "protocol-password-canary",
+    )
+    formats = render_formats({
+        "method": "GET",
+        "url": "http://url-user-secret:url-password-secret@127.0.0.1:8710/api/health?token=url-token-secret",
+        "query": [{"name": "api_key", "value": "query-secret"}],
+        "headers": {
+            "authorization": "Bearer header-secret",
+            "x-api-key": "key-secret",
+        },
+        "body": '{"password":"body-secret","note":"Bearer \\"two word-canary\\""}',
+        "expected_status": 200,
+        "response_headers": {"set-cookie": "response-cookie-secret"},
+        "formats": {"python": "must not be copied"},
+    })
+
+    copied = json.dumps(formats)
+    rendered_case = json.loads(formats["json"])
+
+    protocol_relative_formats = render_formats({
+        "method": "GET",
+        "url": "//protocol-user-canary:protocol-password-canary@127.0.0.1/api/health",
+    })
+    copied += json.dumps(protocol_relative_formats)
+
+    assert all(secret not in copied for secret in secret_values)
+    assert rendered_case["headers"]["authorization"] == "Bearer ${API_TOKEN}"
+    assert rendered_case["headers"]["x-api-key"] == "${X_API_KEY}"
+    assert rendered_case["body"] == '{"password":"${PASSWORD}","note":"Bearer ${API_TOKEN}"}'
+    assert json.loads(protocol_relative_formats["json"])["url"] == ""
+    assert "must not be copied" not in copied
+
+
 def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
     span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
@@ -99,6 +136,7 @@ def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
         {"key": "http.request.header.authorization", "value": {"stringValue": "Bearer local-test-value"}},
         {"key": "http.request.header.x-authentication", "value": {"stringValue": "local-authentication-value"}},
         {"key": "http.request.header.x-session-id", "value": {"stringValue": "local-session-value"}},
+        {"key": "http.request.header.x-signature", "value": {"stringValue": "local-signature-value"}},
         {"key": "http.response.header.x-jwt", "value": {"stringValue": "local-jwt-value"}},
         {"key": "http.request.body", "value": {"stringValue": (
             '{"password":"local-test-value","credential":"local-credential-value",'
@@ -118,12 +156,14 @@ def test_import_redacts_sensitive_fields_before_trace_is_persisted(tmp_path):
         stored = db.execute("SELECT data FROM trace_spans WHERE trace_id=?", ("e" * 32,)).fetchall()
     raw_spans = json.dumps([row[0] for row in stored], sort_keys=True)
     secrets = (
-        "local-test-value", "local-authentication-value", "local-session-value", "local-jwt-value", "local-credential-value",
+        "local-test-value", "local-authentication-value", "local-session-value",
+        "local-signature-value", "local-jwt-value", "local-credential-value",
     )
     assert all(secret not in persisted and secret not in raw_spans for secret in secrets)
     assert case["headers"]["authorization"] == "Bearer ${API_TOKEN}"
     assert case["headers"]["x-authentication"] == "${X_AUTHENTICATION}"
     assert case["headers"]["x-session-id"] == "${X_SESSION_ID}"
+    assert case["headers"]["x-signature"] == "${X_SIGNATURE}"
     assert case["response_headers"]["x-jwt"] == "${X_JWT}"
     assert case["query"][-3:] == [
         {"name": "token", "value": "${TOKEN}"},

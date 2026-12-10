@@ -8,13 +8,15 @@ import shlex
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 _SECRET = re.compile(
-    r"(?:authorization|authentication|(?:^|[._-])auth(?:$|[._-])|cookie|credential|session(?:[_-]?id)?|jwt|password|passwd|secret|token|api.?key|private.?key)",
+    r"(?:authorization|authentication|(?:^|[._-])auth(?:$|[._-])|cookie|credential|session(?:[_-]?id)?|jwt|password|passwd|secret|signature|token|api.?key|private.?key)",
     re.IGNORECASE,
 )
 _PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
 _HEADER = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _METHOD = re.compile(r"^([A-Z]+)\s+(.+)$")
-_BEARER = re.compile(r"(?i)\bBearer\s+[^\s,;]+")
+_BEARER = re.compile(
+    r'''(?i)\bBearer\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)'''
+)
 _BODY_FIELD = re.compile(
     r"(?i)(?P<prefix>^|[&;,?\s{])(?P<name>[A-Za-z0-9_.-]+)"
     r"(?P<separator>\s*[=:]\s*)(?P<value>(?:\$\{[A-Z][A-Z0-9_]*\}|[^&,;\r\n}])+)"
@@ -346,12 +348,64 @@ def _curl_expression(value: str) -> str:
     return "".join(pieces)
 
 
+def _safe_render_case(case: dict) -> dict:
+    """Redact edited case values again before they enter copyable artifacts."""
+    parsed_url = _safe_url(case.get("url"))
+    if parsed_url is None:
+        url = ""
+        url_query = []
+    else:
+        url, url_query = parsed_url
+
+    headers = case.get("headers") if isinstance(case.get("headers"), dict) else {}
+    safe_headers = {
+        str(name): _redact_value(str(name), value)
+        for name, value in headers.items()
+        if isinstance(name, str) and _HEADER.fullmatch(name)
+    }
+    query = url_query + _query_items(case.get("query"))
+    safe_query = [
+        {"name": item["name"], "value": _redact_value(item["name"], item["value"])}
+        for item in query
+    ]
+
+    body = case.get("body") if isinstance(case.get("body"), str) else ""
+    safe_body = _body({"http.request.body": body}, safe_headers)
+
+    response_headers = case.get("response_headers")
+    safe_response_headers = {}
+    if isinstance(response_headers, dict):
+        safe_response_headers = {
+            name: _redact_value(name, value)
+            for name, value in response_headers.items()
+            if isinstance(name, str) and _HEADER.fullmatch(name)
+        }
+
+    method = str(case.get("method", "GET")).upper()
+    if len(method) > 16 or not _HEADER.fullmatch(method):
+        method = "GET"
+    expected_status = case.get("expected_status")
+    if (isinstance(expected_status, bool) or not isinstance(expected_status, int)
+            or not 100 <= expected_status <= 599):
+        expected_status = None
+    return {
+        "method": method,
+        "url": url,
+        "query": safe_query,
+        "headers": safe_headers,
+        "body": safe_body,
+        "expected_status": expected_status,
+        "response_headers": safe_response_headers,
+    }
+
+
 def render_formats(case: dict) -> dict[str, str]:
     """Render the editable case shape into shell, Python, and JSON artifacts."""
+    case = _safe_render_case(case)
     query = _query_items(case.get("query"))
-    headers = case.get("headers") if isinstance(case.get("headers"), dict) else {}
-    body = case.get("body") if isinstance(case.get("body"), str) else ""
-    url = str(case.get("url", ""))
+    headers = case["headers"]
+    body = case["body"]
+    url = case["url"]
     method = str(case.get("method", "GET")).upper()
     curl_parts = ["curl", "--request", shlex.quote(method), "--url", shlex.quote(url)]
     for item in query:
@@ -400,7 +454,8 @@ expected_status = {expected_status!r}
 if expected_status is not None and status != expected_status:
     raise SystemExit(f"expected HTTP {{expected_status}}, got {{status}}")
 '''
-    return {"curl": curl, "python": python, "json": json.dumps(case, ensure_ascii=False, indent=2)}
+    return {"curl": curl, "python": python,
+            "json": json.dumps(case, ensure_ascii=False, indent=2)}
 
 
 def build_repro_case(trace_id: str, span_id: str, spans: list[dict]) -> dict:
