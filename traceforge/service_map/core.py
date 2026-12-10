@@ -121,7 +121,8 @@ def _aggregate(calls: list[dict]) -> list[dict]:
             "relation": relation, "calls": len(details), "errors": sum(call["error"] for call in details),
             "trace_count": len({call["trace_id"] for call in details}),
             "client_duration_ms": {
-                "count": len(durations), "min": min(durations) if durations else None,
+                "count": len(durations), "total": sum(durations) if durations else None,
+                "min": min(durations) if durations else None,
                 "average": sum(durations) / len(durations) if durations else None,
                 "max": max(durations) if durations else None,
             },

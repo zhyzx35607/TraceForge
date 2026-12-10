@@ -57,16 +57,17 @@ describe('service map navigation', () => {
     expect((screen.getByLabelText('重放命令') as HTMLTextAreaElement).value).toContain('os.environ["AUTHORIZATION"]')
     await user.click(screen.getByRole('button', { name: '复制' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('urllib.request')))
-    expect(screen.getByRole('button', { name: '已复制' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '已复制' })).toBeTruthy()
     expect(request).toHaveBeenCalledWith(`/api/traces/${traceId}/spans/client-span/repro-case`, expect.objectContaining({ method: 'POST' }))
   }, 20_000)
 
-  it('opens the exact edge calls and follows a call into its actual trace spans', async () => {
+  it('ranks calls and duration, applies the time range, and opens the exact trace spans', async () => {
     const edge = {
       id: 'edge-a', source: 'gateway', target: 'billing', relation: 'observed', calls: 1, errors: 0,
-      trace_count: 1, client_duration_ms: { count: 1, min: 3, average: 3, max: 3 },
+      trace_count: 1, client_duration_ms: { count: 1, total: 3, min: 3, average: 3, max: 3 },
     }
-    const catalogEdge = { ...edge, id: 'edge-b', target: 'catalog' }
+    const catalogEdge = { ...edge, id: 'edge-b', target: 'catalog', calls: 2, errors: 1,
+      client_duration_ms: { count: 2, min: 1, average: 1, max: 1 } }
     const calls = [{ trace_id: 'a'.repeat(32), span_id: 'client-span', client_span_id: 'client-span',
       server_span_ids: ['server-span'], span_ids: ['client-span', 'server-span'], started_at_unix_nano: 1,
       started_at: '2026-01-01T00:00:00+00:00', name: 'GET billing/charge', error: false, duration_ms: 3,
@@ -88,15 +89,32 @@ describe('service map navigation', () => {
       [`/api/traces/${trace.trace_id}/service-timing`]: { trace_id: trace.trace_id, services: [], selected_service: null, requests: trace.spans },
     }
     const request = vi.fn(async (path: string) => {
-      if (!(path in responses)) throw new Error(`Unexpected API path ${path}`)
-      return Response.json(responses[path])
+      const pathname = new URL(path, 'http://localhost').pathname
+      if (!(pathname in responses)) throw new Error(`Unexpected API path ${path}`)
+      return Response.json(responses[pathname])
     })
     vi.stubGlobal('fetch', request)
     const user = userEvent.setup()
     render(<ServiceMap/>)
 
-    await user.click(await screen.findByRole('button', { name: /gateway 到 billing/ }))
-    expect(await screen.findByText('Observed client-span duration')).toBeTruthy()
+    const heatTable = await screen.findByRole('table', { name: '调用关系热度' })
+    let firstRelation = within(heatTable).getAllByRole('row')[1]
+    expect(within(firstRelation).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['gateway → catalog', '2', '1', '2.00 ms', '1.00 ms'])
+    await user.selectOptions(screen.getByRole('combobox', { name: '关系热度' }), 'total_duration')
+    firstRelation = within(heatTable).getAllByRole('row')[1]
+    expect(within(firstRelation).getByRole('button').textContent).toBe('gateway → billing')
+    await user.selectOptions(screen.getByRole('combobox', { name: '关系热度' }), 'average_duration')
+    expect(within(heatTable).getAllByRole('row')[1].textContent).toContain('gateway → billing')
+
+    const from = '2026-01-01T00:00'
+    const until = '2026-01-02T00:00'
+    fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: from } })
+    fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: until } })
+    const range = `?after=${Date.parse(from) / 1000}&before=${Date.parse(until) / 1000}`
+    await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/service-map${range}`, expect.any(Object)))
+    await user.click(await screen.findByRole('button', { name: '查看 gateway → billing 的关联链路' }))
+    expect(await screen.findByText('客户端调用耗时')).toBeTruthy()
+    expect(request).toHaveBeenCalledWith(`/api/service-map/edges/edge-a${range}`, expect.any(Object))
     await user.click(screen.getByRole('button', { name: '查看实际 spans' }))
     expect(await screen.findByText(/parent gateway-root/)).toBeTruthy()
     expect(screen.getByText(/SERVER.*\/charge/)).toBeTruthy()
@@ -194,7 +212,7 @@ describe('service map navigation', () => {
     expect(screen.getByRole('link', { name: `将 Trace ${traceId} 设为当前` }).getAttribute('href')).toBe(`/?view=trace_compare&current_trace_id=${traceId}`)
     await user.click(screen.getByRole('button', { name: '打开' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${traceId}`, expect.any(Object)))
-    expect(await screen.findByText('TRACE DETAIL')).toBeTruthy()
+    expect(await screen.findByText('链路详情')).toBeTruthy()
     expect(screen.getAllByRole('link', { name: '设为基线' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&baseline_trace_id=${traceId}`)
     expect(screen.getAllByRole('link', { name: '设为当前' }).at(-1)?.getAttribute('href')).toBe(`/?view=trace_compare&current_trace_id=${traceId}`)
   })

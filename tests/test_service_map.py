@@ -59,6 +59,7 @@ def test_imported_client_server_pairs_are_counted_once_and_details_are_exact(tmp
         assert next(node for node in graph["nodes"] if node["service"] == "catalog")["spans"] == 1
         edge = next(item for item in graph["edges"] if item["source"] == "gateway" and item["target"] == "billing")
         assert (edge["calls"], edge["errors"], edge["client_duration_ms"]["count"]) == (2, 1, 2)
+        assert edge["client_duration_ms"]["total"] == 6.0
         details = client.get(f"/api/service-map/edges/{edge['id']}").json()
         assert set(details["trace_ids"]) == {"a" * 32, "b" * 32}
         assert {span_id for call in details["calls"] for span_id in call["span_ids"]} == {
@@ -86,3 +87,22 @@ def test_imported_client_server_pairs_are_counted_once_and_details_are_exact(tmp
         with app.state.store.connect() as db:
             event = db.execute("SELECT kind FROM trace_imports WHERE id=?", (imported.json()["import_id"],)).fetchone()
         assert event[0] == "trace.imported"
+
+
+def test_service_map_time_window_filters_calls_and_detail_links(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    with TestClient(app) as client:
+        client.post("/api/traces/import", json=otlp_payload())
+
+        graph = client.get("/api/service-map", params={"after": 4, "before": 4}).json()
+        edge = next(item for item in graph["edges"] if item["source"] == "gateway" and item["target"] == "billing")
+        assert (edge["calls"], edge["errors"], edge["client_duration_ms"]["average"]) == (1, 1, 3.0)
+        assert edge["client_duration_ms"]["total"] == 3.0
+
+        details = client.get(f"/api/service-map/edges/{edge['id']}", params={"after": 4, "before": 4}).json()
+        assert details["trace_ids"] == ["b" * 32]
+        assert len(details["calls"]) == 1
+        assert details["calls"][0]["error"] is True
+
+        for params in ({"after": 4, "before": 3}, {"after": 1e308}, {"before": 1e308}):
+            assert client.get("/api/service-map", params=params).status_code == 422

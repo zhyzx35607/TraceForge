@@ -13,6 +13,7 @@ type TraceSearchFilters = { service: string; search: string; from: string; until
 type MatchingTrace = { trace_id: string; span_count: number; services: string[]; started_at: string }
 type TraceSearchResult = { traces: MatchingTrace[]; total: number }
 type SavedQuery = { id: string; name: string; filters: Partial<TraceSearchFilters>; result_count: number; updated_at: string }
+type HeatMetric = 'calls' | 'total_duration' | 'average_duration'
 const SHARE_REPORT_FIELDS = [
   { key: 'authorization', label: '授权头' },
   { key: 'cookies', label: 'Cookie' },
@@ -25,6 +26,17 @@ const DEFAULT_HIDDEN_REPORT_FIELDS = ['authorization', 'cookies', 'client_addres
 
 function formatDuration(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
+}
+
+function totalDuration(edge: ServiceMapEdge) {
+  const duration = edge.client_duration_ms
+  if (!duration.count) return null
+  return duration.total ?? (duration.average === null ? null : duration.average * duration.count)
+}
+
+function heatValue(edge: ServiceMapEdge, metric: HeatMetric) {
+  if (metric === 'calls') return edge.calls
+  return (metric === 'total_duration' ? totalDuration(edge) : edge.client_duration_ms.average) ?? 0
 }
 
 function rangeQuery(from: string, until: string) {
@@ -123,6 +135,8 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [status, setStatus] = useState<TraceSearchFilters['status']>(initialFilters.status)
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
+  const [edgeLoading, setEdgeLoading] = useState(false)
+  const [heatMetric, setHeatMetric] = useState<HeatMetric>('calls')
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
   const [serviceTiming, setServiceTiming] = useState<TraceServiceTiming | null>(null)
   const [selectedTimingService, setSelectedTimingService] = useState<string | null>(null)
@@ -189,7 +203,9 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   useEffect(() => {
     let disposed = false
     if (from && until && Date.parse(from) > Date.parse(until)) {
-      setError('结束时间必须晚于开始时间。')
+      setError('结束时间不能早于开始时间。')
+      setData(null)
+      setSelectedEdge('')
       setLoading(false)
       return
     }
@@ -207,10 +223,17 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
 
   useEffect(() => {
     let disposed = false
-    if (!selectedEdge) { setEdgeDetails(null); return }
+    setEdgeDetails(null)
+    if (!selectedEdge || (from && until && Date.parse(from) > Date.parse(until))) {
+      setEdgeLoading(false)
+      return
+    }
+    setSelectedTrace(null)
+    setEdgeLoading(true)
     api<EdgeDetails>(`/service-map/edges/${encodeURIComponent(selectedEdge)}${rangeQuery(from, until)}`)
-      .then(result => { if (!disposed) { setEdgeDetails(result); setSelectedTrace(null) } })
+      .then(result => { if (!disposed) setEdgeDetails(result) })
       .catch(reason => { if (!disposed) setError(reason instanceof Error ? reason.message : String(reason)) })
+      .finally(() => { if (!disposed) setEdgeLoading(false) })
     return () => { disposed = true }
   }, [selectedEdge, from, until, imported, refreshKey, manualRefresh])
 
@@ -450,7 +473,10 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
 
   const query = search.trim().toLowerCase()
   const exactService = service.trim().toLowerCase()
-  const edges = (data?.edges || []).filter(edge => (!query || `${edge.source} ${edge.target}`.toLowerCase().includes(query)) && (!exactService || edge.source.toLowerCase() === exactService || edge.target.toLowerCase() === exactService))
+  const edges = (data?.edges || [])
+    .filter(edge => (!query || `${edge.source} ${edge.target}`.toLowerCase().includes(query)) && (!exactService || edge.source.toLowerCase() === exactService || edge.target.toLowerCase() === exactService))
+    .sort((left, right) => heatValue(right, heatMetric) - heatValue(left, heatMetric) || left.source.localeCompare(right.source) || left.target.localeCompare(right.target))
+  const maxHeat = Math.max(0, ...edges.map(edge => heatValue(edge, heatMetric)))
   const matchingServices = (data?.nodes || []).filter(node => (!query || node.service.toLowerCase().includes(query)) && (!exactService || node.service.toLowerCase() === exactService))
   const serviceNames = [...new Set([...matchingServices.map(node => node.service), ...edges.flatMap(edge => [edge.source, edge.target])])]
   const points = new Map(serviceNames.map((service, index) => [service, point(index, serviceNames.length)]))
@@ -496,11 +522,24 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     </section>
     <div className="service-map-layout">
       <section className="service-map-graph" aria-label="服务调用图">
-        <div className="service-map-graph-heading"><div><h2>服务调用</h2><span>{data?.span_count.toLocaleString('zh-CN') || 0} spans · {edges.length} 条关系</span></div><button className="icon-button" title="刷新服务图" aria-label="刷新服务图" onClick={() => setManualRefresh(value => value + 1)}><Share2 size={16}/></button></div>
+        <div className="service-map-graph-heading">
+          <div><h2>服务调用</h2><span>{data?.span_count.toLocaleString('zh-CN') || 0} spans · {edges.length} 条关系</span></div>
+          <div className="service-map-graph-actions">
+            <label className="service-map-date">
+              <span>关系热度</span>
+              <select aria-label="关系热度" value={heatMetric} onChange={event => setHeatMetric(event.target.value as HeatMetric)}>
+                <option value="calls">调用次数</option>
+                <option value="total_duration">总耗时</option>
+                <option value="average_duration">平均耗时</option>
+              </select>
+            </label>
+            <button className="icon-button" title="刷新服务图" aria-label="刷新服务图" onClick={() => setManualRefresh(value => value + 1)}><Share2 size={16}/></button>
+          </div>
+        </div>
         {loading ? <div className="service-map-empty"><LoaderCircle className="spin" size={20}/>正在读取导入的 spans…</div>
           : !edges.length && !nodes.length ? <div className="service-map-empty"><Share2 size={24}/><strong>{data?.span_count ? '没有匹配的服务或调用关系' : '导入 trace 后查看调用关系'}</strong><span>{data?.span_count ? '调整服务搜索或时间范围。' : '选择 OTLP JSON 导出文件，或将本地服务 trace 导入此视图。'}</span></div>
             : <svg className="service-map-svg" viewBox="0 0 780 440" role="img" aria-label="可点击的服务调用关系图">
-              <defs><marker id="service-map-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="context-stroke"/></marker></defs>
+              <defs><marker id="service-map-arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="context-stroke"/></marker></defs>
               {edges.map((edge, index) => {
                 const source = points.get(edge.source), target = points.get(edge.target)
                 if (!source || !target) return null
@@ -515,9 +554,10 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
                 const path = `M ${start.x} ${start.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`
                 return <g key={edge.id} className={`service-map-edge ${edge.errors ? 'has-errors' : ''} ${edge.relation === 'missing_parent' ? 'unknown-edge' : ''} ${selectedEdge === edge.id ? 'selected' : ''}`}
                   role="button" tabIndex={0} aria-label={`${edge.source} 到 ${edge.target}，${edge.calls} 次调用，${edge.errors} 次错误`}
+                  aria-pressed={selectedEdge === edge.id}
                   onClick={() => setSelectedEdge(edge.id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedEdge(edge.id) } }}>
-                  <path className="service-map-hit" d={path}/><path className="service-map-line" d={path} markerEnd="url(#service-map-arrow)"/>
-                  <text x={control.x} y={control.y - 7} textAnchor="middle" className="service-map-edge-label">{edge.calls} calls · {edge.errors} errors</text>
+                  <path className="service-map-hit" d={path}/><path className="service-map-line" d={path} markerEnd="url(#service-map-arrow)" style={{ strokeWidth: 2 + (maxHeat ? 5 * heatValue(edge, heatMetric) / maxHeat : 0) }}/>
+                  <text x={control.x} y={control.y - 7} textAnchor="middle" className="service-map-edge-label">{edge.calls} 次调用 · {edge.errors} 次错误{heatMetric !== 'calls' ? ` · ${formatDuration(heatMetric === 'total_duration' ? totalDuration(edge) : edge.client_duration_ms.average)}` : ''}</text>
                 </g>
               })}
               {nodes.map(node => {
@@ -529,23 +569,42 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
                 </g>
               })}
             </svg>}
-        <div className="service-map-legend"><span><i className="legend-observed"/>Observed cross-service call</span><span><i className="legend-unknown"/>Missing parent</span><span>Durations use the observed client span</span></div>
+        <div className="service-map-legend"><span><i className="legend-observed"/>已观测的跨服务调用</span><span><i className="legend-unknown"/>父 span 缺失</span><span>线条越粗，所选热度越高</span><span>耗时来自客户端 span</span></div>
+        {!loading && edges.length > 0 && <div className="service-map-heat-table">
+          <table aria-label="调用关系热度">
+            <thead><tr>
+              <th scope="col">调用关系</th><th scope="col">调用次数</th><th scope="col">错误数</th><th scope="col">总耗时</th><th scope="col">平均耗时</th>
+            </tr></thead>
+            <tbody>{edges.map(edge => <tr key={edge.id} className={selectedEdge === edge.id ? 'selected' : ''}>
+              <td><button
+                className="link-button"
+                aria-label={`查看 ${edge.source} → ${edge.target} 的关联链路`}
+                aria-pressed={selectedEdge === edge.id}
+                onClick={() => setSelectedEdge(edge.id)}
+              >{edge.source} → {edge.target}</button></td>
+              <td>{edge.calls.toLocaleString('zh-CN')}</td>
+              <td className={edge.errors ? 'service-map-table-errors' : ''}>{edge.errors.toLocaleString('zh-CN')}</td>
+              <td>{formatDuration(totalDuration(edge))}</td>
+              <td>{formatDuration(edge.client_duration_ms.average)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
       </section>
       <aside className="service-map-details" aria-live="polite">
-        {!edgeDetails && !selectedTrace ? <div className="service-map-empty"><ArrowRight size={19}/><strong>选择一条连接</strong><span>查看边缘计数和对应的 trace。</span></div> : edgeDetails ? <>
-          <div className="service-map-detail-heading"><span className="eyebrow">{edgeDetails.edge.relation === 'missing_parent' ? 'UNKNOWN PARENT' : 'OBSERVED RELATION'}</span><h2>{edgeDetails.edge.source}<ArrowRight size={16}/>{edgeDetails.edge.target}</h2><div className="service-map-stats"><span><strong>{edgeDetails.edge.calls}</strong> calls</span><span className="service-map-error-count"><strong>{edgeDetails.edge.errors}</strong> errors</span></div></div>
-          <div className="service-map-duration"><Clock3 size={14}/><div><strong>Observed client-span duration</strong><span>{edgeDetails.edge.client_duration_ms.count ? `${formatDuration(edgeDetails.edge.client_duration_ms.average)} avg · ${formatDuration(edgeDetails.edge.client_duration_ms.min)}–${formatDuration(edgeDetails.edge.client_duration_ms.max)}` : 'No client-span duration recorded'}</span></div></div>
+        {edgeLoading ? <div className="service-map-empty"><LoaderCircle size={20} className="spin"/>正在读取关联链路…</div> : !edgeDetails && !selectedTrace ? <div className="service-map-empty"><ArrowRight size={19}/><strong>选择一条连接</strong><span>查看调用次数、错误数和对应的 trace。</span></div> : edgeDetails ? <>
+          <div className="service-map-detail-heading"><span className="eyebrow">{edgeDetails.edge.relation === 'missing_parent' ? '父 span 缺失' : '已观测的服务关系'}</span><h2>{edgeDetails.edge.source}<ArrowRight size={16}/>{edgeDetails.edge.target}</h2><div className="service-map-stats"><span><strong>{edgeDetails.edge.calls}</strong> 次调用</span><span className="service-map-error-count"><strong>{edgeDetails.edge.errors}</strong> 次错误</span><span><strong>{edgeDetails.edge.trace_count}</strong> 条 trace</span></div></div>
+          <div className="service-map-duration"><Clock3 size={14}/><div><strong>客户端调用耗时</strong><span>{edgeDetails.edge.client_duration_ms.count ? `总计 ${formatDuration(totalDuration(edgeDetails.edge))} · 平均 ${formatDuration(edgeDetails.edge.client_duration_ms.average)} · 范围 ${formatDuration(edgeDetails.edge.client_duration_ms.min)}–${formatDuration(edgeDetails.edge.client_duration_ms.max)}` : '未记录客户端 span 耗时'}</span></div></div>
           <div className="service-map-call-list">{edgeDetails.calls.map(call => <article className={`service-map-call ${call.error ? 'call-error' : ''}`} key={`${call.trace_id}-${call.span_id}`}>
             <label className="service-map-call-select"><input type="checkbox" aria-label={`选择调用 spans ${call.name || call.span_id}`} checked={call.span_ids.length > 0 && call.span_ids.every(spanId => selectedSpanIds.some(item => item.trace_id === call.trace_id && item.span_id === spanId))} onChange={() => toggleCallSpans(call)}/><span>选择本次调用的 {call.span_ids.length} 个 spans</span></label>
-            <div><span className={call.error ? 'call-status-error' : 'call-status-ok'}>{call.error ? 'ERROR' : 'OK'}</span><time>{new Date(call.started_at).toLocaleString('zh-CN')}</time></div>
+            <div><span className={call.error ? 'call-status-error' : 'call-status-ok'}>{call.error ? '错误' : '正常'}</span><time>{new Date(call.started_at).toLocaleString('zh-CN')}</time></div>
             <strong>{call.name || 'Span'}</strong>
-            {call.duration_ms !== null && <span className="service-map-call-duration">Observed client span · {formatDuration(call.duration_ms)}</span>}
+            {call.duration_ms !== null && <span className="service-map-call-duration">客户端 span · {formatDuration(call.duration_ms)}</span>}
             <code>{call.trace_id.slice(0, 16)}…</code>
             <button className="link-button" onClick={() => void openTrace(call.trace_id)}>查看实际 spans <ArrowRight size={12}/></button>
             <div><a className="link-button" href={traceCompareUrl('baseline_trace_id', call.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', call.trace_id)}>设为当前</a></div>
           </article>)}</div>
         </> : null}
-        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">TRACE DETAIL</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
+        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
         {shareReportOpen && <section className="share-report-panel" aria-label="分享报告">
           <div className="share-report-heading"><strong>隐藏敏感字段</strong><button className="button primary small" disabled={!shareReportHtml || shareReportLoading} onClick={exportShareReport}>导出 HTML</button></div>
           <div className="share-report-fields">{SHARE_REPORT_FIELDS.map(field => <label key={field.key}><input type="checkbox" checked={hiddenReportFields.includes(field.key)} onChange={() => toggleHiddenReportField(field.key)}/>{field.label}</label>)}</div>

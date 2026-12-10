@@ -267,8 +267,11 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
                 or (before is not None and (not math.isfinite(before) or before < 0))
                 or (after is not None and before is not None and before < after)):
             raise HTTPException(422, "时间范围无效")
-        return (int(after * 1_000_000_000) if after is not None else None,
-                int(before * 1_000_000_000) if before is not None else None)
+        try:
+            return (int(after * 1_000_000_000) if after is not None else None,
+                    int(before * 1_000_000_000) if before is not None else None)
+        except OverflowError as exc:
+            raise HTTPException(422, "时间范围无效") from exc
 
     def route_latency_time(value: str | None, field: str) -> int | None:
         if value is None:

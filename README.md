@@ -12,6 +12,7 @@
 ## 功能亮点
 
 - **复用链路筛选。** 在“服务地图”按服务、关键词、状态和时间范围筛选，保存为命名查询，之后一键恢复并查询最新数据。可以重命名、删除查询，复制分享链接，或导出匹配链路的 JSON/CSV 摘要。
+- **查看服务依赖与调用热度。** 从已导入的真实链路生成服务调用关系图，按时间范围和服务筛选，按调用次数、总耗时或平均耗时查看关系热度，并从连接下钻到相关 Trace。
 - **排查 Trace。** 导入 OTLP JSON，查看服务地图、链路详情、服务耗时汇总、重复错误分组和接口延迟排行，从匹配结果跳转到对应链路时间线。
 - **分享排查报告。** 在链路详情预览并导出独立 HTML 报告，保留时间线、请求信息和错误摘要，可在预览中选择隐藏敏感字段。下载内容与预览一致，接收者无需登录 TraceForge 即可打开。
 - **比较性能。** 并排比较两条链路的耗时、关键路径、服务和 span 属性，也可将两份 JSONL trace 生成为独立 HTML 对比报告。
@@ -104,22 +105,34 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 在“服务地图”打开 trace `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`，选择 span `aaaaaaaaaaaaaaaa` 并在请求详情创建复现用例。生成的 cURL 会访问本地 `/api/health?source=trace_fixture`；复制后在终端执行即可验证本地重放。
 
+### 查看服务调用关系与热度
+
+从侧栏打开“服务地图”，导入 OTLP JSON 后即可查看服务之间的有向调用关系。设置开始时间和结束时间可限定统计范围，时间输入使用浏览器所在的本地时区。服务搜索会显示匹配服务的上下游连接。
+
+在“关系热度”中选择“调用次数”“总耗时”或“平均耗时”，图中连接的线宽与下方“调用关系热度”排行会随之更新。每条关系列出调用次数、错误数、总耗时和平均耗时。耗时来自实际记录的客户端 span，总耗时为这些调用耗时之和，平均耗时按有客户端耗时的调用计算。客户端与服务端配对的 span 合计一次调用，缺少客户端耗时时显示“—”。
+
+点击图中的连接或排行中的服务关系，即可查看当前时间范围内的实际调用记录。点击“查看实际 spans”可打开对应 Trace 的完整时间线、请求详情和服务耗时汇总。
+
+可用本地 HTTP 示例生成链路。先启动 TraceForge，再在另一个终端运行下面的命令，示例会启动临时的 `gateway`、`billing` 和 `catalog` 服务，实际发起请求后退出并导入四条 Trace、十二个 spans。
+
+```sh
+set -o pipefail
+python3 examples/service_calls/run.py --service-map | curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @-
+```
+
+导入后，`gateway → billing` 应显示三次调用、一次错误，`gateway → catalog` 显示一次调用。选择“调用次数”时，`billing` 连接排在前面。选择“平均耗时”时，等待约 1 秒的 `catalog` 连接排在前面，具体耗时以本机实测为准。调整时间范围可缩小调用记录，再点击连接并打开任一 Trace 核对实际 span。每次运行都会生成新的 Trace ID 和实测耗时，默认请求间隔为 0.2 秒，可用 `--interval` 调整。
+
+运行 `python3 scripts/smoke_service_map.py` 可启动隔离的本地实例，生成并导入同一示例，检查关系统计、时间筛选与相关链路详情。
+
 ### 按服务查看链路耗时
 
 在“服务地图”打开一条 Trace 后，详情中的“服务耗时分布”会按累计耗时从高到低列出各服务的调用次数、累计耗时和平均耗时。调用次数按该服务的 span 数计，累计耗时为这些 span 耗时之和，平均耗时为累计耗时除以调用次数。嵌套和并行 span 的区间可能重叠，因此累计值不一定等于整条 Trace 的墙钟耗时。
 
 点击服务汇总项后，页面会筛出该服务的请求详情并定位到首个相关 span。点击“全部服务”可恢复该 Trace 的完整请求列表。
 
-可用仓库中的本地 HTTP 示例生成真实运行时采集的 OTLP 链路数据。示例会启动临时的 `gateway` 和 `billing` HTTP 服务，实际发起成功及失败请求，然后退出并输出两条 Trace、六个 spans。先启动 TraceForge，再将示例数据直接导入：
-
-```sh
-set -o pipefail
-python3 examples/service_calls/run.py | curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
-  -H 'Content-Type: application/json' \
-  --data-binary @-
-```
-
-导入成功后，在“服务地图”的 Trace 列表中打开新导入的链路，即可查看服务耗时分布并下钻请求。每次运行都会产生新的 Trace ID 和实测耗时。也可以运行 `python3 scripts/smoke_service_timing.py`，由脚本启动隔离的本地 TraceForge 实例，导入同一示例并检查服务排序、服务筛选和请求详情 API；浏览器实跑记录见[链路服务耗时验证](docs/service-timing-validation.md)。
+导入上面的本地 HTTP 示例后，在“服务地图”的 Trace 列表中打开新导入的链路，即可查看服务耗时分布并下钻请求。也可以运行 `python3 scripts/smoke_service_timing.py`，由脚本启动隔离的本地 TraceForge 实例，使用该 HTTP 示例的默认模式生成两条 `gateway → billing` 链路，并检查服务排序、服务筛选和请求详情 API。浏览器实跑记录见[链路服务耗时验证](docs/service-timing-validation.md)。
 
 固定 OTLP 示例 `examples/traces/repro-case-demo.json` 也适合快速浏览。链路 `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` 包含 `traceforge-demo-client` 和 `traceforge` 两个服务，示例 span 耗时分别为 12 ms 和 7 ms。导入后打开该链路，可在服务汇总中查看两个服务，再点击服务项下钻到对应请求。
 

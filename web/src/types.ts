@@ -51,7 +51,7 @@ export type ServiceMapNode = { id: string; service: string; spans: number }
 export type ServiceMapEdge = {
   id: string; source: string; target: string; relation: 'observed' | 'observed_parent' | 'missing_parent'
   calls: number; errors: number; trace_count: number
-  client_duration_ms: { count: number; min: number | null; average: number | null; max: number | null }
+  client_duration_ms: { count: number; total?: number | null; min: number | null; average: number | null; max: number | null }
 }
 export type ServiceMapData = { nodes: ServiceMapNode[]; edges: ServiceMapEdge[]; span_count: number }
 export type ServiceCall = {
