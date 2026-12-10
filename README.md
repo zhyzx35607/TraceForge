@@ -14,6 +14,7 @@
 - **复用链路筛选。** 在“服务地图”按服务、关键词、状态和时间范围筛选，保存为命名查询，之后一键恢复并查询最新数据。可以重命名、删除查询，复制分享链接，或导出匹配链路的 JSON/CSV 摘要。
 - **查看服务依赖与调用热度。** 从已导入的真实链路生成服务调用关系图，按时间范围和服务筛选，按调用次数、总耗时或平均耗时查看关系热度，并从连接下钻到相关 Trace。
 - **排查 Trace。** 导入 OTLP JSON，查看服务地图、链路详情、服务耗时汇总、重复错误分组和接口延迟排行，从匹配结果跳转到对应链路时间线。
+- **重放链路请求。** 在请求详情中按 trace 记录生成 cURL、Python 或 JSON 示例，可编辑请求字段并复制命令；敏感请求头默认隐藏，选择保留时只输出环境变量占位符。
 - **分享排查报告。** 在链路详情预览并导出独立 HTML 报告，保留时间线、请求信息和错误摘要，可在预览中选择隐藏敏感字段。下载内容与预览一致，接收者无需登录 TraceForge 即可打开。
 - **比较性能。** 并排比较两条链路的耗时、关键路径、服务和 span 属性，也可将两份 JSONL trace 生成为独立 HTML 对比报告。
 - **检查代码并验证修复。** 搜索源码、读取准确行号、参考 Git 和可选的 GitHub 信息，提出带引用的补丁。审批绑定补丁摘要，修复前后的测试在独立副本中运行。
@@ -125,12 +126,15 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 在“服务地图”打开 Trace `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee`，展开链路时间线并选择 span `aaaaaaaaaaaaaaaa`，再打开请求详情并点击“生成重放命令”。选择 cURL 后可点击“复制”。该样例生成的 cURL 为：
 
 ```sh
-curl --request GET --url http://127.0.0.1:8710/api/health --url-query source=trace_fixture \
-  --header 'accept: application/json' --header 'user-agent: TraceForge repro fixture' \
-  --write-out '\nHTTP %{http_code}\n'
+# Expected HTTP 200 · observed 12.00 ms
+curl --silent --show-error --request 'GET' \
+  --header 'accept: application/json' \
+  --header 'user-agent: TraceForge repro fixture' \
+  --url-query 'source=trace_fixture' \
+  'http://127.0.0.1:8710/api/health'
 ```
 
-命令使用 trace 中记录的 `GET`、地址、查询参数和请求头；样例没有请求体，因此命令不包含请求体。trace 没有记录的字段不会被补造。在请求详情点击“复制”，将命令粘贴到终端执行，响应应为 `HTTP 200`。
+命令使用 trace 中记录的 `GET`、地址、查询参数和请求头；trace 有可用请求体时会附加 `--data-raw`，此样例没有请求体，所以省略。trace 没有记录的字段不会被补造。将命令粘贴到终端会向本地示例服务发出请求；健康检查应返回 HTTP 200。
 
 复制前可编辑方法、URL、查询参数、请求头和正文，命令会随编辑更新。敏感请求头默认勾选“隐藏（命令中排除）”；需要保留字段时可取消隐藏，命令会使用环境变量占位符（例如 `${API_TOKEN}`），不会把 trace 中的凭据写入复制结果。先在本机设置对应变量，再运行含占位符的命令：
 
