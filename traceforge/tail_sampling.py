@@ -1,7 +1,6 @@
 """Bounded, deterministic tail-based trace sampling for JSON-compatible spans."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import sys
@@ -10,6 +9,8 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
+
+from .cli import ChineseArgumentParser
 
 
 @dataclass
@@ -209,12 +210,12 @@ def stream(lines: Iterable[str], sampler: TailSampler) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Replay JSONL spans through a deterministic tail sampler")
-    parser.add_argument("--input", default="-", help="JSONL file, or - for stdin")
-    parser.add_argument("--latency-ms", type=float, default=float("inf"))
-    parser.add_argument("--sample-rate", type=float, default=0.0)
-    parser.add_argument("--seed", default="")
-    parser.add_argument("--stream", action="store_true", help="include streaming outcome counts")
+    parser = ChineseArgumentParser(description="将 JSONL span 输入确定性尾部采样器进行回放")
+    parser.add_argument("--input", default="-", help="JSONL 文件，使用 - 从标准输入读取")
+    parser.add_argument("--latency-ms", type=float, default=float("inf"), help="保留超出此耗时阈值的 trace（毫秒）")
+    parser.add_argument("--sample-rate", type=float, default=0.0, help="按概率采样的比例，范围为 0 到 1")
+    parser.add_argument("--seed", default="", help="概率采样使用的种子")
+    parser.add_argument("--stream", action="store_true", help="同时输出流式处理结果计数")
     args = parser.parse_args(argv)
     def run(source: Iterable[str]) -> None:
         policy = any_policy(error_policy(), latency_policy(args.latency_ms), probability_policy(args.sample_rate, args.seed))

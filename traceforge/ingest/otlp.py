@@ -7,12 +7,13 @@ decimal strings (or integers). Other span members are reported as unsupported.
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, TextIO
+
+from ..cli import ChineseArgumentParser
 
 
 @dataclass(frozen=True)
@@ -182,11 +183,11 @@ def _canonical_line(value: dict) -> str:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="traceforge ingest", description="Normalize bounded OTLP JSON spans")
-    parser.add_argument("input", help="OTLP JSON file, or - for stdin")
-    parser.add_argument("--max-payload-bytes", type=int, default=IngestLimits.max_payload_bytes)
-    parser.add_argument("--max-spans", type=int, default=IngestLimits.max_spans)
-    parser.add_argument("--max-attribute-bytes", type=int, default=IngestLimits.max_attribute_bytes)
+    parser = ChineseArgumentParser(prog="traceforge ingest", description="将有界 OTLP JSON span 转换为标准格式")
+    parser.add_argument("input", help="OTLP JSON 文件，使用 - 从标准输入读取")
+    parser.add_argument("--max-payload-bytes", type=int, default=IngestLimits.max_payload_bytes, help="载荷最大字节数")
+    parser.add_argument("--max-spans", type=int, default=IngestLimits.max_spans, help="最大 span 数")
+    parser.add_argument("--max-attribute-bytes", type=int, default=IngestLimits.max_attribute_bytes, help="属性最大字节数")
     args = parser.parse_args(argv)
     try:
         if args.input == "-":

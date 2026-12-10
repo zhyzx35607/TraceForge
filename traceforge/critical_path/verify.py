@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import random
@@ -11,6 +10,7 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import Any
 
+from ..cli import ChineseArgumentParser
 from .core import analyze, parse_trace
 
 _SCENARIOS = ("fork-join", "async-link", "cycle", "clock-skew", "missing-reference")
@@ -275,11 +275,11 @@ def verify(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify critical-path analysis against small exhaustive oracles")
-    parser.add_argument("--seed", type=int, default=731)
-    parser.add_argument("--cases", type=int, default=100)
-    parser.add_argument("--scenario", action="append", choices=_SCENARIOS, default=[])
-    parser.add_argument("--require-oracle-equality", action="store_true")
+    parser = ChineseArgumentParser(description="使用小规模穷举基准校验关键路径分析")
+    parser.add_argument("--seed", type=int, default=731, help="生成测试用例的随机种子")
+    parser.add_argument("--cases", type=int, default=100, help="生成的测试用例数量")
+    parser.add_argument("--scenario", action="append", choices=_SCENARIOS, default=[], help="仅运行指定场景，可重复指定")
+    parser.add_argument("--require-oracle-equality", action="store_true", help="要求所有测试用例均与穷举基准一致")
     args = parser.parse_args(argv)
     try:
         result = verify(

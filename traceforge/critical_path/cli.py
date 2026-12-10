@@ -1,28 +1,28 @@
-"""Command-line interface for critical-path analysis."""
+"""关键路径分析命令行工具。"""
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from collections.abc import Sequence
 
+from ..cli import ChineseArgumentParser
 from .core import TraceInputError, aggregate_reports, report
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Analyze causal critical paths in a bounded JSON trace")
-    parser.add_argument("trace", nargs="+")
-    parser.add_argument("--max-bytes", type=int, default=16 * 1024 * 1024)
-    parser.add_argument("--max-spans", type=int, default=100_000)
-    parser.add_argument("--ignore-links", action="store_true", help="use parent-child edges only")
-    parser.add_argument("--aggregate", action="store_true", help="aggregate tail attribution across trace files")
-    parser.add_argument("--tail-quantile", type=float, default=0.95)
+    parser = ChineseArgumentParser(description="分析有界 JSON trace 中的因果关键路径")
+    parser.add_argument("trace", nargs="+", help="一个或多个 trace JSON 文件")
+    parser.add_argument("--max-bytes", type=int, default=16 * 1024 * 1024, help="单个输入文件的最大字节数")
+    parser.add_argument("--max-spans", type=int, default=100_000, help="每个 trace 的最大 span 数")
+    parser.add_argument("--ignore-links", action="store_true", help="仅使用父子关系边")
+    parser.add_argument("--aggregate", action="store_true", help="汇总多个 trace 文件的尾延迟归因")
+    parser.add_argument("--tail-quantile", type=float, default=0.95, help="汇总时使用的尾延迟分位数")
     parser.add_argument(
         "--max-slack",
         type=float,
         default=0.0,
-        help="include alternative paths no slower than this measured/inferred time",
+        help="包含耗时不超过此测量值或推断值的备选路径",
     )
     args = parser.parse_args(argv)
     try:

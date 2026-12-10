@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from ..cli import ChineseArgumentParser
 from . import compare_traces, render_html
 
 
@@ -47,7 +48,7 @@ def _summary(report: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ChineseArgumentParser(
         prog="traceforge compare", description="比较两条兼容 JSONL 链路的耗时差异"
     )
     parser.add_argument("baseline", help="作为基准的 JSONL 链路")

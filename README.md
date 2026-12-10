@@ -84,6 +84,20 @@ python scripts/smoke_saved_queries.py
 
 在新页面打开链接后，TraceForge 会切换到“服务地图”，读取同一工作台中已导入的链路并打开链路详情。调用链接还会定位到指定 span。链接只包含链路和调用标识，不包含 Trace 数据；接收者需要访问同一工作台，并且目标链路已导入。链路链接的 URL 含 `view=service_map`、`trace_id` 和 `#trace-detail`，调用链接还含 `span_id`。
 
+### 收藏异常调用片段
+
+在链路时间线或 span 详情中收藏值得继续排查的调用，并填写一句简短备注。收藏清单会显示服务名、span 耗时、Trace 时间和备注，可按服务筛选；点击清单中的调用会回到原 Trace 并定位到对应 span。收藏会保存在本地 TraceForge 工作区，刷新页面后仍可从清单打开；可在清单中取消收藏。
+
+下面用内置的慢、快链路样例演示。先启动 TraceForge，再导入样例：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/slow-fast-db-comparison.json
+```
+
+在“服务地图”打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，在时间线找到 `orders-db` 的 `SELECT orders`（70 ms）和 `inventory-api` 的 `GET /stock`（15 ms）。分别使用 span 上的收藏入口添加备注，例如“检查订单查询计划”和“核对库存接口耗时”。打开收藏调用清单后，可按 `orders-db` 或 `inventory-api` 筛选，核对两条记录各自的服务、耗时、Trace 时间和备注。刷新浏览器，重新打开清单并逐条点击调用，应分别回到对应 Trace 的 `SELECT orders` 和 `GET /stock` span；要移除记录时，在该行选择“取消收藏”。
+
 在链路时间线中打开带有 HTTP 请求信息的 span，可从请求详情生成并复制重放示例。生成器读取 span 中记录的请求方法、URL、查询参数、请求头和请求体，提供 cURL、Python 和 JSON 格式；trace 未记录的请求体或字段不会被补造。复制前可编辑方法、URL、请求头、查询参数和正文，生成结果会随编辑即时更新。
 
 识别出的敏感请求头默认隐藏并从命令中排除。取消隐藏后，敏感值仍以环境变量占位符（例如 `${API_TOKEN}`）呈现，不会把 trace 中的凭据写入复制结果。先在本机设置对应变量，再运行命令：

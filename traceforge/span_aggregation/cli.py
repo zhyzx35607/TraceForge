@@ -1,8 +1,7 @@
-"""Streaming command-line reporting for bounded span aggregation."""
+"""有界 span 聚合的流式命令行报告工具。"""
 
 from __future__ import annotations
 
-import argparse
 import codecs
 import json
 import sys
@@ -10,6 +9,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+from ..cli import ChineseArgumentParser
 from .core import AggregationLimits, SpanAggregationEngine, TraceInputError
 
 
@@ -248,22 +248,22 @@ def _text_report(result: dict[str, Any]) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Analyze bounded span graphs and latency attribution",
-        epilog="--max-memory-bytes caps the retained graph estimate and an individual parser value.",
+    parser = ChineseArgumentParser(
+        description="分析有界 span 图及其耗时归因",
+        epilog="--max-memory-bytes 同时限制图保留内存估算值和单个解析值的大小。",
     )
-    parser.add_argument("trace", help="JSON trace file with a top-level spans array")
-    parser.add_argument("--max-input-bytes", type=int, default=16 * 1024 * 1024)
-    parser.add_argument("--max-spans", type=int, default=100_000)
-    parser.add_argument("--max-links", type=int, default=200_000)
+    parser.add_argument("trace", help="顶层包含 spans 数组的 JSON trace 文件")
+    parser.add_argument("--max-input-bytes", type=int, default=16 * 1024 * 1024, help="输入文件最大字节数")
+    parser.add_argument("--max-spans", type=int, default=100_000, help="最大 span 数")
+    parser.add_argument("--max-links", type=int, default=200_000, help="最大关联边数")
     parser.add_argument(
         "--max-memory-bytes",
         type=int,
         default=64 * 1024 * 1024,
-        help="maximum retained-state estimate and individual JSON value size",
+        help="保留状态估算值和单个 JSON 值的大小上限",
     )
-    parser.add_argument("--format", choices=("json", "text"), default="json")
-    parser.add_argument("--ignore-links", action="store_true", help="build parent-child edges only")
+    parser.add_argument("--format", choices=("json", "text"), default="json", help="输出格式")
+    parser.add_argument("--ignore-links", action="store_true", help="仅根据父子关系构建边")
     args = parser.parse_args(argv)
 
     try:

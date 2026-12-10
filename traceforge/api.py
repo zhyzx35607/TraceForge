@@ -33,6 +33,7 @@ from .request_replay import build_repro_case, capture_http_fields
 from .saved_queries import SavedQueryConflict, SavedQueryNotFound, SavedQueryStore, filter_spans
 from .service_map import build_service_map, edge_trace_details, normalize_span
 from .service_timing import summarize_services
+from .span_bookmarks import list_span_bookmarks
 from .store import TERMINAL, ConflictError, LeaseLostError, Store, encode
 
 log = logging.getLogger("traceforge")
@@ -730,6 +731,10 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             return store.set_span_annotation(trace_id.lower(), span_id.lower(), {**data.model_dump(), "labels": labels})
         except KeyError as exc:
             raise HTTPException(404, "Span 不存在") from exc
+
+    @app.get("/api/span-bookmarks")
+    def get_span_bookmarks(service: str | None = Query(None, max_length=256)):
+        return list_span_bookmarks(store, service)
 
     @app.get("/api/investigations")
     def list_investigations():

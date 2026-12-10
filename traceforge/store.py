@@ -459,6 +459,13 @@ class Store:
             return [{**json.loads(row["data"]), **self._annotation(json.loads(row["annotation"]) if row["annotation"] else None)}
                     for row in rows]
 
+    def bookmarked_trace_spans(self) -> list[tuple[dict, dict]]:
+        with self.connect() as db:
+            rows = db.execute("""SELECT s.data AS span, a.data AS annotation
+                FROM trace_spans s JOIN span_annotations a USING(trace_id,span_id)
+                ORDER BY s.start_time_unix_nano DESC,s.trace_id,s.span_id""")
+            return [(json.loads(row["span"]), json.loads(row["annotation"])) for row in rows]
+
     @staticmethod
     def _annotation(data: dict | None) -> dict:
         return data or {"bookmarked": False, "labels": [], "note": "", "severity": "medium"}

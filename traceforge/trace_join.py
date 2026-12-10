@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from collections import OrderedDict
@@ -10,6 +9,8 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
+
+from .cli import ChineseArgumentParser
 
 
 @dataclass(frozen=True)
@@ -118,24 +119,24 @@ def join_streams(inputs: list[tuple[str, TextIO]], keys: list[str], *, limits: J
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="traceforge join", description="Bounded JSONL span join")
+    parser = ChineseArgumentParser(prog="traceforge join", description="按关联字段合并有界 JSONL span 数据流")
     parser.add_argument("--input", action="append", required=True, metavar="NAME=PATH",
-                        help="input source; repeat at least twice (PATH - reads stdin)")
-    parser.add_argument("--key", action="append", required=True, help="correlation key path (dot notation); repeatable")
-    parser.add_argument("--max-inputs", type=int, default=32)
-    parser.add_argument("--max-records", type=int, default=1_000_000)
-    parser.add_argument("--max-line-bytes", type=int, default=1_048_576)
-    parser.add_argument("--max-buffered", type=int, default=100_000)
+                        help="输入来源，至少重复两次（PATH 为 - 时从标准输入读取）")
+    parser.add_argument("--key", action="append", required=True, help="关联字段路径（点分隔格式），可重复指定")
+    parser.add_argument("--max-inputs", type=int, default=32, help="最大输入来源数")
+    parser.add_argument("--max-records", type=int, default=1_000_000, help="最大记录数")
+    parser.add_argument("--max-line-bytes", type=int, default=1_048_576, help="单行最大字节数")
+    parser.add_argument("--max-buffered", type=int, default=100_000, help="最大缓冲记录数")
     args = parser.parse_args(argv)
     streams: list[tuple[str, TextIO]] = []
     try:
         with ExitStack() as stack:
             for spec in args.input:
                 if "=" not in spec:
-                    parser.error(f"input must be NAME=PATH: {spec}")
+                    parser.error(f"输入项必须采用 NAME=PATH 格式：{spec}")
                 name, path = spec.split("=", 1)
                 if not name or any(name == old for old, _ in streams):
-                    parser.error(f"input names must be non-empty and unique: {name}")
+                    parser.error(f"输入名称不能为空且不能重复：{name}")
                 stream = sys.stdin if path == "-" else stack.enter_context(Path(path).open(encoding="utf-8"))
                 streams.append((name, stream))
             limits = JoinLimits(args.max_inputs, args.max_records, args.max_line_bytes, args.max_buffered)

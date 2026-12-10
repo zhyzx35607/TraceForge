@@ -1,22 +1,22 @@
-"""JSONL command-line interface for the incremental span stitcher."""
+"""增量 span 拼接器的 JSONL 命令行工具。"""
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
 
+from ..cli import ChineseArgumentParser
 from .core import StitchLimits, ingest_jsonl
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", nargs="?", default="-", help="JSONL input path, or - for stdin")
-    parser.add_argument("--expiry-seconds", type=float, default=300.0)
-    parser.add_argument("--max-traces", type=int, default=10_000)
-    parser.add_argument("--max-spans-per-trace", type=int, default=10_000)
-    parser.add_argument("--max-line-bytes", type=int, default=1_048_576)
+    parser = ChineseArgumentParser(description=__doc__)
+    parser.add_argument("input", nargs="?", default="-", help="JSONL 输入路径，使用 - 从标准输入读取")
+    parser.add_argument("--expiry-seconds", type=float, default=300.0, help="trace 状态保留时长（秒）")
+    parser.add_argument("--max-traces", type=int, default=10_000, help="最多同时保留的 trace 数")
+    parser.add_argument("--max-spans-per-trace", type=int, default=10_000, help="每条 trace 的最大 span 数")
+    parser.add_argument("--max-line-bytes", type=int, default=1_048_576, help="单行最大字节数")
     args = parser.parse_args(argv)
     try:
         limits = StitchLimits(args.expiry_seconds, args.max_traces,

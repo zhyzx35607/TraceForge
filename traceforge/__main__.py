@@ -1,5 +1,6 @@
-import argparse
 import sys
+
+from .cli import ChineseArgumentParser
 
 
 def _configure_utf8_stdio() -> None:
@@ -21,29 +22,30 @@ def main(argv=None):
         return compare_main(argv[1:])
     if argv and argv[0] == "ingest":
         from .ingest.otlp import main as ingest_main
+        return ingest_main(argv[1:])
     elif argv and argv[0] == "otlp-ingest":
         from .otlp_ingest.cli import main as ingest_main
         return ingest_main(argv[1:])
-    parser = argparse.ArgumentParser(prog="traceforge")
+    parser = ChineseArgumentParser(prog="traceforge", description="TraceForge 本地工程事故排查工作台")
     commands = parser.add_subparsers(dest="command")
-    serve = commands.add_parser("serve", help="Start the local workbench")
+    serve = commands.add_parser("serve", help="启动本地工作台")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8710)
-    commands.add_parser("evaluate", help="Run reproducible offline harness evaluation")
-    commands.add_parser("retrieval-evaluate", help="Compare lexical retrieval methods on the public synthetic corpus")
-    doctor = commands.add_parser("doctor", help="Inspect dependencies and provider connectivity")
-    doctor.add_argument("--smoke", action="store_true", help="Also make one small billed generation request")
-    benchmark = commands.add_parser("benchmark", help="Run the isolated multi-fault benchmark")
+    commands.add_parser("evaluate", help="运行可复现的离线评测")
+    commands.add_parser("retrieval-evaluate", help="在公开合成语料上比较词法检索方法")
+    doctor = commands.add_parser("doctor", help="检查依赖项和模型服务连接")
+    doctor.add_argument("--smoke", action="store_true", help="另发送一次小型计费生成请求")
+    benchmark = commands.add_parser("benchmark", help="运行隔离的多故障基准测试")
     benchmark.add_argument("--mode", choices=["oracle", "retrieval", "live"], default="oracle")
-    benchmark.add_argument("--case", action="append", dest="cases", help="Case ID; repeat to select several")
-    incidents = commands.add_parser("incidents-verify", help="Verify generated multilingual incidents offline")
-    incidents.add_argument("--report", default="docs/benchmark-60.md")
+    benchmark.add_argument("--case", action="append", dest="cases", help="案例 ID；可重复指定多个案例")
+    incidents = commands.add_parser("incidents-verify", help="离线验证生成的多语言事件案例")
+    incidents.add_argument("--report", default="docs/benchmark-60.md", help="报告文件路径（默认：docs/benchmark-60.md）")
     from .incident_report.cli import add_parser as add_incident_report_parser
     add_incident_report_parser(commands)
-    profile = commands.add_parser("profile", help="Analyze a Chrome Trace Event JSON file")
-    profile.add_argument("trace", help="Path to trace JSON")
+    profile = commands.add_parser("profile", help="分析 Chrome Trace Event JSON 文件")
+    profile.add_argument("trace", help="Trace JSON 文件路径")
     profile.add_argument("--format", choices=["json", "text"], default="text")
-    commands.add_parser("join", help="Join bounded JSONL span streams by correlation keys")
+    commands.add_parser("join", help="按关联键合并有界 JSONL span 流")
     args = parser.parse_args(argv)
     if args.command == "doctor":
         import asyncio

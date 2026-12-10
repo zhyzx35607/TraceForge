@@ -1,22 +1,22 @@
-"""Command line interface for bounded OTLP JSON ingestion."""
+"""有界 OTLP JSON 数据导入命令行工具。"""
 
-import argparse
 import json
 import sys
 
+from ..cli import ChineseArgumentParser
 from .core import IngestLimits, read_otlp_json
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="traceforge otlp-ingest")
-    parser.add_argument("input", help="OTLP JSON file")
-    parser.add_argument("--output", default="-", help="canonical JSONL output path (default: stdout)")
-    parser.add_argument("--max-payload-bytes", type=int, default=16_000_000)
-    parser.add_argument("--max-resources", type=int, default=10_000)
-    parser.add_argument("--max-scopes", type=int, default=50_000)
-    parser.add_argument("--max-spans", type=int, default=100_000)
-    parser.add_argument("--max-attributes", type=int, default=256)
-    parser.add_argument("--max-nesting-depth", type=int, default=32)
+    parser = ChineseArgumentParser(prog="traceforge otlp-ingest", description="将 OTLP JSON 转换为标准 JSONL")
+    parser.add_argument("input", help="OTLP JSON 文件")
+    parser.add_argument("--output", default="-", help="标准化 JSONL 输出路径（默认：标准输出）")
+    parser.add_argument("--max-payload-bytes", type=int, default=16_000_000, help="载荷最大字节数")
+    parser.add_argument("--max-resources", type=int, default=10_000, help="最大资源数")
+    parser.add_argument("--max-scopes", type=int, default=50_000, help="最大作用域数")
+    parser.add_argument("--max-spans", type=int, default=100_000, help="最大 span 数")
+    parser.add_argument("--max-attributes", type=int, default=256, help="每个记录的最大属性数")
+    parser.add_argument("--max-nesting-depth", type=int, default=32, help="最大嵌套深度")
     args = parser.parse_args(argv)
     if (
         min(
@@ -29,7 +29,7 @@ def main(argv=None):
         )
         < 1
     ):
-        parser.error("limits must be positive")
+        parser.error("所有限制值都必须为正数")
     limits = IngestLimits(
         max_payload_bytes=args.max_payload_bytes,
         max_resources=args.max_resources,
