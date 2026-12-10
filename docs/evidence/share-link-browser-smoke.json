@@ -1,0 +1,37 @@
+{
+  "kind": "trace-share-link-browser-smoke",
+  "verified_at_utc": "2026-12-10T06:51:23Z",
+  "status": "passed",
+  "browser": {
+    "name": "Chromium",
+    "version": "159.0.8154.6",
+    "automation": "Playwright",
+    "headless": true
+  },
+  "synthetic_data": {
+    "trace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "span_id": "2222222222222222",
+    "target_operation": "SELECT orders"
+  },
+  "trace_link": {
+    "copy_button_feedback": "已复制",
+    "copied_url": "http://127.0.0.1:5173/?view=service_map&trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#trace-detail",
+    "opened_in_new_page": true,
+    "trace_detail_visible": true,
+    "displayed_trace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "span_link": {
+    "copy_button_feedback": "已复制",
+    "copied_url": "http://127.0.0.1:5173/?view=service_map&trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&span_id=2222222222222222#trace-detail",
+    "opened_in_new_page": true,
+    "trace_detail_visible": true,
+    "target_span_visible": true,
+    "displayed_span_id": "2222222222222222",
+    "displayed_operation": "SELECT orders",
+    "target_span_fully_in_viewport": true
+  },
+  "browser_observations": {
+    "page_errors": [],
+    "console_error": "Chromium reported a 404 for http://127.0.0.1:5173/favicon.ico. No page exceptions occurred."
+  }
+}
