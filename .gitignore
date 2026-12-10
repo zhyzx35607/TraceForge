@@ -17,6 +17,7 @@ pytest-results.xml
 .traceforge/
 node_modules/
 web/.cache/
+web/.npm-cache/
 web/dist/
 build/
 dist/
