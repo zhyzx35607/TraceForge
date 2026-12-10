@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -44,6 +45,103 @@ def test_imported_http_trace_creates_runnable_case_formats(tmp_path):
         assert (server_case["method"], server_case["expected_status"]) == ("GET", 200)
         assert server_case["response_headers"]["content-type"] == "application/json"
         assert server_case["request_duration_ms"] == 12
+
+
+def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monkeypatch):
+    monkeypatch.setattr("traceforge.api.docker_available", lambda: False)
+    secret = "local-curl-replay-canary"
+    received_authorization = []
+
+    class ProtectedHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            received_authorization.append(self.headers.get("Authorization"))
+            body = b'{"replayed":true}'
+            status = 200 if received_authorization[-1] == f"Bearer {secret}" else 401
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    assert shutil.which("curl"), "curl is required to verify the generated replay command"
+    server = HTTPServer(("127.0.0.1", 0), ProtectedHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        for attribute in span["attributes"]:
+            if attribute["key"] == "url.full":
+                attribute["value"]["stringValue"] = (
+                    f"http://127.0.0.1:{server.server_port}/protected?source=trace_fixture"
+                )
+        span["attributes"].append({
+            "key": "http.request.header.authorization",
+            "value": {"stringValue": f"Bearer {secret}"},
+        })
+
+        app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+        with TestClient(app) as client:
+            imported = client.post("/api/traces/import", json=payload)
+            assert imported.status_code == 201
+            trace_id = "e" * 32
+            span_id = "a" * 16
+            details = client.get(f"/api/traces/{trace_id}")
+            assert details.status_code == 200
+            assert details.json()["spans"][0]["http_request"]["headers"]["authorization"] == "Bearer ${API_TOKEN}"
+
+            generated = client.post(
+                f"/api/traces/{trace_id}/spans/{span_id}/repro-case"
+            )
+            assert generated.status_code == 200
+            command = generated.json()["formats"]["curl"]
+            assert '"${API_TOKEN}"' in command
+            assert secret not in command
+
+            env = os.environ.copy()
+            env["API_TOKEN"] = secret
+            replay = subprocess.run(
+                ["bash", "-e", "-c", command],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=10,
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert replay.returncode == 0, replay.stderr
+    assert "HTTP 200" in replay.stdout
+    assert received_authorization == [f"Bearer {secret}"]
+    assert secret not in json.dumps(generated.json())
+
+
+def test_imported_response_authentication_challenge_is_redacted(tmp_path, monkeypatch):
+    monkeypatch.setattr("traceforge.api.docker_available", lambda: False)
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    span["attributes"].append({
+        "key": "http.response.header.www-authenticate",
+        "value": {"stringValue": "Bearer challenge-canary"},
+    })
+
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    with TestClient(app) as client:
+        imported = client.post("/api/traces/import", json=payload)
+        assert imported.status_code == 201
+        generated = client.post(
+            "/api/traces/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/spans/aaaaaaaaaaaaaaaa/repro-case"
+        )
+
+    assert generated.status_code == 200
+    assert "challenge-canary" not in json.dumps(generated.json())
+    assert generated.json()["response_headers"]["www-authenticate"] == "${WWW_AUTHENTICATE}"
 
 
 def test_generated_python_replays_placeholder_header_and_expected_http_error():

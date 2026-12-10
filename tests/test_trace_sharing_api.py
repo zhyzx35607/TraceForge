@@ -28,7 +28,8 @@ def _fixture_with_request_data():
     return payload
 
 
-def test_trace_report_preview_hides_selected_fields_and_preserves_trace_context(tmp_path):
+def test_trace_report_preview_hides_selected_fields_and_preserves_trace_context(tmp_path, monkeypatch):
+    monkeypatch.setattr("traceforge.api.docker_available", lambda: False)
     app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
     with TestClient(app) as client:
         imported = client.post("/api/traces/import", json=_fixture_with_request_data())
@@ -53,7 +54,8 @@ def test_trace_report_preview_hides_selected_fields_and_preserves_trace_context(
         assert "database timeout" in preview.text
         assert "Bearer [REDACTED]" in preview.text
         assert "share-test-token" not in preview.text
-        assert "share-test-cookie" in preview.text
+        assert "${COOKIE}" in preview.text
+        assert "share-test-cookie" not in preview.text
         assert "${TOKEN}" in preview.text
         assert "192.0.2.45" in preview.text
         assert "share-test-body" in preview.text
@@ -68,7 +70,8 @@ def test_trace_report_preview_hides_selected_fields_and_preserves_trace_context(
         )
         assert hidden.status_code == 200
         assert "授权头已隐藏" in hidden.text
-        assert "share-test-cookie" in hidden.text
+        assert "${COOKIE}" in hidden.text
+        assert "share-test-cookie" not in hidden.text
         assert "share-test-body" in hidden.text
 
         all_hidden = client.get(
@@ -99,7 +102,12 @@ def test_report_redacts_credentials_and_hidden_queries_in_span_names_and_errors(
         "error_message": (
             "upstream failed: https://error-user:error-password@shop.example/orders?token=error-secret."
         ),
-        "attributes": {},
+        "attributes": {
+            "http.request.headers": {
+                "Authorization": "Bearer direct-auth-secret",
+                "Cookie": "session=direct-cookie-secret",
+            },
+        },
     }
 
     report = render_trace_report("a" * 32, [span], hidden_fields=("query",))
@@ -107,10 +115,13 @@ def test_report_redacts_credentials_and_hidden_queries_in_span_names_and_errors(
     for secret in (
         "span-user", "span-password", "span-query-secret",
         "error-user", "error-password", "error-secret",
+        "direct-auth-secret", "direct-cookie-secret",
     ):
         assert secret not in report
     assert "GET https://shop.example/orders" in report
     assert "upstream failed: https://shop.example/orders." in report
+    assert "Bearer [REDACTED]" in report
+    assert "${COOKIE}" in report
 
 
 def test_report_applies_hidden_field_options_to_error_summaries():

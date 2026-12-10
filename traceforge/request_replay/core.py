@@ -8,7 +8,7 @@ import shlex
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 _SECRET = re.compile(
-    r"(?:authorization|authentication|(?:^|[._-])auth(?:$|[._-])|cookie|credential|session(?:[_-]?id)?|jwt|password|passwd|secret|signature|token|api.?key|private.?key)",
+    r"(?:authorization|authentication|authenticate|(?:^|[._-])auth(?:$|[._-])|cookie|credential|session(?:[_-]?id)?|jwt|password|passwd|secret|signature|token|api.?key|private.?key)",
     re.IGNORECASE,
 )
 _PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
@@ -174,6 +174,11 @@ def _redact_trace_url(value: object) -> object:
 def _redact_trace_value(value: object, name: str, request_headers: dict[str, str],
                         response_headers: dict[str, str]) -> object:
     lowered = name.lower()
+    if lowered.startswith(("http.request.header.", "http.response.header.")):
+        # OTLP attribute names include the transport prefix, but redaction
+        # rules (and auth scheme preservation) are defined on the header name.
+        header_name = name.rsplit(".", 1)[-1]
+        return _redact_value(header_name, value)
     if lowered in _URL_ATTRIBUTES:
         return _redact_trace_url(value)
     if lowered in _REQUEST_BODY_ATTRIBUTES:

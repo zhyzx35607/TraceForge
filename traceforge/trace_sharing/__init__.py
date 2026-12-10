@@ -128,13 +128,27 @@ def _mask_header(name: str, hidden: set[str]) -> str | None:
     return None
 
 
+def _redact_authorization(value: str) -> str:
+    """Keep a familiar auth scheme while never showing its credential."""
+    match = re.match(r"(?i)^\s*(Bearer|Basic)\s+", value)
+    return f"{match.group(1)} [REDACTED]" if match else "[REDACTED]"
+
+
 def _header_rows(headers: dict[str, str], hidden: set[str]) -> str:
     if not headers:
         return '<p class="empty">未采集到请求头</p>'
     rows = []
     for name, value in sorted(headers.items(), key=lambda item: item[0].casefold()):
         masked = _mask_header(name, hidden)
-        shown_value = masked if masked is not None else value
+        normalized = name.strip().casefold()
+        if masked is not None:
+            shown_value = masked
+        elif normalized in _COOKIE_HEADERS:
+            shown_value = "${COOKIE}"
+        elif normalized in _AUTH_HEADERS or "api-key" in normalized:
+            shown_value = _redact_authorization(value)
+        else:
+            shown_value = value
         rows.append(f"<dt>{_escape(name)}</dt><dd>{_escape(shown_value)}</dd>")
     return '<dl class="fields header-fields">' + "".join(rows) + "</dl>"
 
