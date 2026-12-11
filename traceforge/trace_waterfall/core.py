@@ -32,7 +32,7 @@ class _AncestorIndex:
         node //= 2
         while node:
             left, right = self.max_end[node * 2], self.max_end[node * 2 + 1]
-            self.max_end[node] = left if left >= right else right
+            self.max_end[node] = max(left, right)
             node //= 2
 
     def deepest_containing(self, position: int) -> int | None:

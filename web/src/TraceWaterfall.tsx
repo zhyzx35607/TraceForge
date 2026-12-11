@@ -476,7 +476,7 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
         {response && <div><h4>输出 / 响应</h4><pre>{displayValue(response)}</pre></div>}
       </div>}
       {attributes.length > 0 && <div className="trace-waterfall-attributes"><h4>跨度属性</h4><dl>{attributes.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{displayValue(value)}</dd></div>)}</dl></div>}
-      {selectedDetail?.events?.length ? <div className="trace-waterfall-events"><h4>事件</h4>{selectedDetail.events.map((event, index) => <div key={`${event.name || 'event'}-${index}`}><strong>{event.name || `事件 ${index + 1}`}</strong>{event.time_unix_nano && <span>{timeLabel(event.time_unix_nano, bounds.first)}</span>}{event.attributes && <pre>{displayValue(event.attributes)}</pre>}</div>)}</div> : null}
+      {selectedDetail?.events?.length ? <div className="trace-waterfall-events"><h4>事件</h4>{selectedDetail.events.map((event, index) => <div key={`${event.name || 'event'}-${index}`}><strong>{event.name || `事件 ${index + 1}`}</strong>{event.time_unix_nano && <span>{timeLabel(event.time_unix_nano, bounds.first)}</span>}{event.attributes !== undefined && event.attributes !== null && <pre>{displayValue(event.attributes)}</pre>}</div>)}</div> : null}
       {!request && !response && attributes.length === 0 && !selectedDetail?.events?.length && <p className="trace-waterfall-empty">此跨度没有输入输出或属性记录。</p>}
     </aside>}
     {error && <p className="trace-waterfall-error" role="alert">{error}</p>}

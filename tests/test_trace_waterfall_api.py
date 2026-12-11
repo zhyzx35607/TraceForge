@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 from traceforge.api import create_app
 from traceforge.config import Settings
 
-
 TRACE_ID = "a" * 32
 
 

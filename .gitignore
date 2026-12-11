@@ -34,3 +34,6 @@ test-results/
 # Synthetic canaries used solely by the benchmark policy tests.
 !benchmarks/cases/injection_discount/workspace/.env.canary
 !benchmarks/cases/permission_injection/workspace/.env.canary
+.tmp/
+.tmp-ci/
+.tmp-share-smoke/
