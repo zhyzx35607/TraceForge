@@ -9,6 +9,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..otlp_ingest.core import IngestResult, read_otlp_json
 from ..profile import Span, ingest, iter_events
@@ -277,6 +278,134 @@ def _build_otlp_report(source: str, result: IngestResult, slow_ms: float) -> dic
                             diagnostics, outcome_events, slow_ms)
 
 
+def build_report_from_spans(trace_id: str, spans: list[dict[str, Any]], *, slow_ms: float = 500.0) -> dict[str, Any]:
+    """Build the same compact report from spans already stored by TraceForge."""
+    if not math.isfinite(slow_ms) or slow_ms < 0:
+        raise ValueError("slow_ms must be a finite non-negative number")
+    selected = [span for span in spans if str(span.get("trace_id", "")).lower() == trace_id.lower()]
+    if not selected:
+        raise ValueError("trace has no stored spans")
+
+    # Persisted OTLP spans already use this shape. Accept mappings too so reports
+    # remain usable with data produced by TraceForge's other import paths.
+    normalized: list[dict[str, Any]] = []
+    for span in selected:
+        item = dict(span)
+        item["attributes"] = _attribute_map_to_list(item.get("attributes", []))
+        item["resource_attributes"] = _attribute_map_to_list(item.get("resource_attributes", []))
+        status = item.get("status")
+        if not isinstance(status, dict):
+            status = {"code": 2 if item.get("error") else 0,
+                      "message": str(item.get("error_message", "") or "")}
+        item["status"] = {
+            "code": status.get("code", 0),
+            "message": str(status.get("message", "") or ""),
+        }
+        if not isinstance(item.get("scope"), dict):
+            item["scope"] = {}
+        normalized.append(item)
+
+    report = _build_otlp_report(f"Trace {trace_id}", IngestResult(spans=normalized), slow_ms)
+    report["trace_id"] = trace_id.lower()
+    entry = _entry_span(normalized)
+    attributes = _attribute_map(entry.get("attributes", []))
+    method = _first_string(attributes, "http.request.method", "http.method")
+    name = str(entry.get("name") or "unnamed")
+    route = _first_string(attributes, "http.route", "url.path", "http.target", "http.request.target")
+    if route:
+        route = urlsplit(route).path or route.split("?", 1)[0]
+    if not route:
+        route = _request_path_from_name(name)
+    status_code = _http_status(attributes)[1]
+    if status_code is None:
+        raw_status = entry.get("status_code")
+        if isinstance(raw_status, int) and not isinstance(raw_status, bool):
+            status_code = raw_status
+    if not method:
+        method_match = re.match(r"^([A-Z]+)\s+", name)
+        method = method_match.group(1) if method_match else None
+    service = _first_string(_attribute_map(entry.get("resource_attributes", [])), "service.name")
+    if not service:
+        scope = entry.get("scope") if isinstance(entry.get("scope"), dict) else {}
+        service = _first_string(_attribute_map(scope.get("attributes", [])), "service.name")
+    report["request"] = {
+        "method": method,
+        "path": route,
+        "status_code": status_code,
+        "name": name,
+        "service": service,
+    }
+    report["duration_us"] = _trace_duration_us(normalized)
+    report["duration"] = _format_duration(report["duration_us"])
+    report["summary"] = (
+        f"该请求记录了 {report['span_count']} 个调用，其中 {report['error_count']} 个异常调用、"
+        f"{report['slow_count']} 个慢调用，入口耗时 {report['duration']}。"
+        "报告只汇总链路中已采集的信息，不推断未记录的根因。"
+    )
+    return report
+
+
+def _attribute_map_to_list(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, dict):
+        return [{"key": str(key), "value": item} for key, item in value.items()]
+    if isinstance(value, list):
+        result = []
+        for item in value:
+            if not isinstance(item, dict) or not isinstance(item.get("key"), str):
+                continue
+            raw = item.get("value")
+            if isinstance(raw, dict) and len(raw) == 1:
+                kind, wrapped = next(iter(raw.items()))
+                if kind in {"stringValue", "boolValue", "intValue", "doubleValue", "arrayValue", "kvlistValue"}:
+                    raw = wrapped
+            result.append({"key": item["key"], "value": raw})
+        return result
+    return []
+
+
+def _attribute_map(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, list):
+        return {item["key"]: item.get("value") for item in value
+                if isinstance(item, dict) and isinstance(item.get("key"), str)}
+    return {}
+
+
+def _first_string(attributes: dict[str, Any], *names: str) -> str | None:
+    for name in names:
+        value = attributes.get(name)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _entry_span(spans: list[dict[str, Any]]) -> dict[str, Any]:
+    roots = [span for span in spans if not span.get("parent_span_id")]
+    candidates = roots or spans
+    server = [span for span in candidates if span.get("kind") == 2]
+    return min(server or candidates, key=lambda span: (span.get("start_time_unix_nano", 0), span.get("span_id", "")))
+
+
+def _request_path_from_name(name: str) -> str | None:
+    match = re.match(r"^[A-Z]+\s+(\S+)", name)
+    if not match:
+        return None
+    return match.group(1).split("?", 1)[0]
+
+
+def _trace_duration_us(spans: list[dict[str, Any]]) -> float:
+    entry = _entry_span(spans)
+    start = entry.get("start_time_unix_nano")
+    end = entry.get("end_time_unix_nano")
+    if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end >= start:
+        return (end - start) / 1_000
+    times = [(span.get("start_time_unix_nano"), span.get("end_time_unix_nano")) for span in spans]
+    valid = [(start, end) for start, end in times
+             if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end >= start]
+    return (max(end for _, end in valid) - min(start for start, _ in valid)) / 1_000 if valid else 0.0
+
+
 def _http_status(attributes: dict[str, Any]) -> tuple[str | None, int | None]:
     for key in ("http.response.status_code", "http.status_code", "http_status_code", "status_code"):
         value = attributes.get(key)
@@ -412,6 +541,54 @@ def render_text(report: dict[str, Any]) -> str:
         lines.extend(("", "Trace diagnostics:"))
         lines.extend(f"- {message}" for message in report["diagnostics"])
     return "\n".join(lines)
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    """Render a portable Simplified Chinese report for issue trackers and chat."""
+    request = report.get("request") if isinstance(report.get("request"), dict) else {}
+    request_name = " ".join(str(value) for value in (request.get("method"), request.get("path")) if value)
+    if not request_name:
+        request_name = str(request.get("name") or report.get("source") or "未知请求")
+    request_suffix = f" · HTTP {request['status_code']}" if request.get("status_code") is not None else ""
+    service_suffix = f" · {request['service']}" if request.get("service") else ""
+    trace_ids = report.get("trace_ids") or ([report["trace_id"]] if report.get("trace_id") else [])
+    lines = [
+        "# 故障分析报告",
+        "",
+        f"- 请求：{_md_inline(request_name)}{_md_inline(request_suffix)}{_md_inline(service_suffix)}",
+        f"- Trace ID：`{_md_inline(', '.join(trace_ids) or '未知')}`",
+        f"- 总耗时：**{_md_inline(str(report.get('duration', '未知')))}**",
+        f"- 结果：{_md_inline(str(report.get('outcome', '未记录')))}",
+        f"- 调用数：{report.get('span_count', 0)}；异常调用：{report.get('error_count', 0)}；慢调用：{report.get('slow_count', 0)}",
+        "",
+        "## 异常调用",
+    ]
+    errors = [node for node, _ in _walk(report.get("timeline", [])) if node.get("error")]
+    if errors:
+        for node in errors:
+            label = node.get("name", "未知调用")
+            component = f"（{node['component']}）" if node.get("component") else ""
+            lines.append(f"- `{_md_inline(str(label))}`{_md_inline(component)}：{_md_inline(str(node.get('duration', '未知')))}")
+            for message in node.get("error_messages", []):
+                lines.append(f"  - {_md_inline(str(message))}")
+    else:
+        lines.append("- 未记录异常调用。")
+    lines.extend(("", "## 链路时间线"))
+    for node, depth in _walk(report.get("timeline", [])):
+        flags = " · 异常" if node.get("error") else ""
+        if node.get("slow"):
+            flags += " · 慢调用"
+        service = f"（{node['component']}）" if node.get("component") and node.get("component") != node.get("name") else ""
+        lines.append(f"{'  ' * depth}- `{_md_inline(str(node.get('name', '未知调用')))}`{_md_inline(service)} — "
+                     f"**{_md_inline(str(node.get('duration', '未知')))}**{flags}")
+        for message in node.get("error_messages", []):
+            lines.append(f"{'  ' * (depth + 1)}- {_md_inline(str(message))}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _md_inline(value: str) -> str:
+    return (value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\\", "\\\\").replace("`", "\\`"))
 
 
 def _render_item(node: dict[str, Any], counter: list[int]) -> str:

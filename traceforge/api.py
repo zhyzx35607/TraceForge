@@ -735,6 +735,29 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             "requests": requests,
         }
 
+    @app.get("/api/traces/{trace_id}/incident-report")
+    def trace_incident_report(trace_id: str, format: Literal["json", "markdown"] = "json"):
+        if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
+            raise HTTPException(422, "Trace ID 必须是 32 位十六进制值")
+        normalized_trace_id = trace_id.lower()
+        spans = store.trace_details(normalized_trace_id)
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+
+        from .incident_report import build_report_from_spans, render_markdown
+
+        report = build_report_from_spans(normalized_trace_id, spans)
+        headers = {"Cache-Control": "no-store"}
+        if format == "json":
+            return JSONResponse(report, headers=headers)
+
+        return Response(
+            content=render_markdown(report),
+            media_type="text/markdown",
+            headers={**headers, "Content-Disposition":
+                     f'attachment; filename="traceforge-{normalized_trace_id}-incident-report.md"'},
+        )
+
     @app.get("/api/traces/{trace_id}/share-report")
     def share_trace_report(trace_id: str, hidden_fields: str | None = Query(None, max_length=512)):
         if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):

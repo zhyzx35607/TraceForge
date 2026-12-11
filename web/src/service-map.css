@@ -137,6 +137,31 @@
 .share-report-preview { width: 100%; height: 320px; border: 1px solid #283a45; border-radius: 3px; background: #fff; }
 .share-report-status, .share-report-error { margin: 0; color: #8aa0aa; font-size: 8px; }
 .share-report-error { color: #f19a91; }
+.incident-report-panel { display: grid; gap: 9px; margin: 10px 0; padding: 10px; border: 1px solid #315047; border-radius: 4px; background: #0b1718; }
+.incident-report-heading, .incident-report-timeline-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #b5c7ce; font-size: 9px; }
+.incident-report-timeline-heading span { color: #78969a; font-size: 8px; }
+.incident-report-summary { margin: 0; color: #c4d5d9; font-size: 9px; line-height: 1.5; }
+.incident-report-metrics { display: flex; flex-wrap: wrap; gap: 6px 12px; color: #91a9b2; font-size: 8px; }
+.incident-report-metrics strong { color: #9ee0d4; font: 10px var(--mono); }
+.incident-report-metrics .has-error strong { color: #f19a91; }
+.incident-report-request { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0; padding: 8px; border: 1px solid #253b3b; border-radius: 3px; background: #0e1d1e; }
+.incident-report-request div { min-width: 0; }
+.incident-report-request dt { margin-bottom: 3px; color: #78969a; font-size: 7px; }
+.incident-report-request dd { margin: 0; color: #c5d4d6; font-size: 8px; overflow-wrap: anywhere; }
+.incident-report-diagnostics { color: #f1a49b; font-size: 8px; }
+.incident-report-diagnostics ul { margin: 5px 0 0; padding-left: 17px; }
+.incident-report-diagnostics li { margin: 3px 0; overflow-wrap: anywhere; }
+.incident-report-timeline { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: #8da5ab; font-size: 8px; }
+.incident-report-timeline li { min-width: 0; }
+.incident-report-timeline li::marker { color: #4b8580; font: 8px var(--mono); }
+.incident-report-timeline .incident-report-error::marker { color: #e6887d; }
+.incident-report-span-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.incident-report-span-heading strong { color: #bbd6d7; font-size: 8px; font-weight: 500; overflow-wrap: anywhere; }
+.incident-report-span-heading span { color: #78969a; font-size: 7px; }
+.incident-report-error>.incident-report-span-heading strong { color: #f19a91; }
+.incident-report-message { margin: 3px 0 0; color: #d49b94; overflow-wrap: anywhere; }
+.incident-report-status, .incident-report-error-message { margin: 0; color: #8aa0aa; font-size: 8px; }
+.incident-report-error-message { color: #f19a91; }
 .service-map-span-list { display: grid; gap: 7px; max-height: 290px; overflow: auto; }
 .service-map-span-list article { display: grid; gap: 5px; padding: 9px; border: 1px solid #283640; border-radius: 4px; font-size: 8px; }
 .service-map-span-list article>div { display: flex; justify-content: space-between; align-items: center; }

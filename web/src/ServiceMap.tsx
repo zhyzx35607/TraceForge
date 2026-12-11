@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, RotateCcw, Search, Share2, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { api, importTraceFile, TOKEN_KEY } from './api'
+import { api, downloadTraceIncidentReport, importTraceFile, TOKEN_KEY } from './api'
 import ReproCaseEditor from './ReproCaseEditor'
 import TraceWaterfall from './TraceWaterfall'
 import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming } from './types'
@@ -17,6 +17,33 @@ type MatchingRequest = { trace_id: string; started_at: string; path: string | nu
 type TraceSearchResult = { traces: MatchingTrace[]; total: number; results?: MatchingRequest[]; results_total?: number }
 type SavedQuery = { id: string; name: string; filters: Partial<TraceSearchFilters>; result_count: number; updated_at: string }
 type HeatMetric = 'calls' | 'total_duration' | 'average_duration'
+type IncidentTimelineNode = {
+  span_id: string
+  name: string
+  component?: string | null
+  duration_us?: number | null
+  slow?: boolean
+  error?: boolean
+  messages?: string[]
+  error_messages?: string[]
+  children?: IncidentTimelineNode[]
+}
+type IncidentReport = {
+  source: string
+  trace_ids: string[]
+  duration_us?: number
+  duration?: string
+  request?: { method?: string | null; path?: string | null; status?: number | null; status_code?: number | null; name?: string | null; service?: string | null } | null
+  outcome: string
+  outcome_recorded: boolean
+  span_count: number
+  error_count: number
+  slow_count: number
+  slow_ms: number
+  timeline: IncidentTimelineNode[]
+  diagnostics: string[]
+  summary: string
+}
 const SHARE_REPORT_FIELDS = [
   { key: 'authorization', label: '授权头' },
   { key: 'cookies', label: 'Cookie' },
@@ -29,6 +56,14 @@ const DEFAULT_HIDDEN_REPORT_FIELDS = ['authorization', 'cookies', 'client_addres
 
 function formatDuration(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
+}
+
+function IncidentTimeline({ nodes }: { nodes: IncidentTimelineNode[] }) {
+  return <ol className="incident-report-timeline">{nodes.map(node => <li key={node.span_id} className={node.error ? 'incident-report-error' : ''}>
+    <div className="incident-report-span-heading"><strong>{node.name || 'Span'}</strong><span>{node.component || '未知服务'} · {node.duration_us == null ? '耗时未知' : formatDuration(node.duration_us / 1000)}{node.slow ? ' · 慢调用' : ''}{node.error ? ' · 异常' : ''}</span></div>
+    {[...(node.error_messages || []), ...(node.messages || [])].map((message, index) => <p className="incident-report-message" key={`${node.span_id}-message-${index}`}>{message}</p>)}
+    {node.children?.length ? <IncidentTimeline nodes={node.children}/> : null}
+  </li>)}</ol>
 }
 
 function totalDuration(edge: ServiceMapEdge) {
@@ -177,6 +212,11 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [selectedTimingService, setSelectedTimingService] = useState<string | null>(null)
   const [serviceTimingLoading, setServiceTimingLoading] = useState(false)
   const [shareReportOpen, setShareReportOpen] = useState(false)
+  const [incidentReportOpen, setIncidentReportOpen] = useState(false)
+  const [incidentReport, setIncidentReport] = useState<IncidentReport | null>(null)
+  const [incidentReportLoading, setIncidentReportLoading] = useState(false)
+  const [incidentReportDownloading, setIncidentReportDownloading] = useState(false)
+  const [incidentReportError, setIncidentReportError] = useState('')
   const [hiddenReportFields, setHiddenReportFields] = useState<string[]>(DEFAULT_HIDDEN_REPORT_FIELDS)
   const [shareReportHtml, setShareReportHtml] = useState('')
   const [shareReportLoading, setShareReportLoading] = useState(false)
@@ -391,6 +431,19 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     return () => controller.abort()
   }, [selectedTrace?.trace_id, shareReportOpen, hiddenReportFields])
 
+  useEffect(() => {
+    if (!selectedTrace || !incidentReportOpen) return
+    let disposed = false
+    setIncidentReport(null)
+    setIncidentReportError('')
+    setIncidentReportLoading(true)
+    api<IncidentReport>(`/traces/${encodeURIComponent(selectedTrace.trace_id)}/incident-report?format=json`)
+      .then(report => { if (!disposed) setIncidentReport(report) })
+      .catch(reason => { if (!disposed) setIncidentReportError(reason instanceof Error ? reason.message : String(reason)) })
+      .finally(() => { if (!disposed) setIncidentReportLoading(false) })
+    return () => { disposed = true }
+  }, [selectedTrace?.trace_id, incidentReportOpen])
+
   function updateSpan(spanId: string, changes: Partial<ServiceTraceSpan>) {
     setSelectedTrace(current => current && ({ ...current, spans: current.spans.map(span => span.span_id === spanId ? { ...span, ...changes } : span) }))
     setServiceTiming(current => current && ({
@@ -531,6 +584,19 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  async function exportIncidentReport() {
+    if (!selectedTrace || !incidentReport) return
+    setIncidentReportDownloading(true)
+    setIncidentReportError('')
+    try {
+      await downloadTraceIncidentReport(selectedTrace.trace_id)
+    } catch (reason) {
+      setIncidentReportError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setIncidentReportDownloading(false)
+    }
+  }
+
   function toggleHiddenReportField(field: string) {
     setHiddenReportFields(current => current.includes(field)
       ? current.filter(item => item !== field)
@@ -547,6 +613,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const serviceNames = [...new Set([...matchingServices.map(node => node.service), ...edges.flatMap(edge => [edge.source, edge.target])])]
   const points = new Map(serviceNames.map((service, index) => [service, point(index, serviceNames.length)]))
   const nodes = (data?.nodes || []).filter(node => serviceNames.includes(node.service))
+  const incidentEntryDuration = incidentReport?.duration_us == null ? null : incidentReport.duration_us / 1000
 
   useEffect(() => {
     if (selectedEdge && !edges.some(edge => edge.id === selectedEdge)) {
@@ -728,8 +795,20 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
             <div><a className="link-button" href={traceCompareUrl('baseline_trace_id', call.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', call.trace_id)}>设为当前</a></div>
           </article>)}</div>
         </> : null}
-        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
+        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={incidentReportOpen} onClick={() => setIncidentReportOpen(current => !current)}><FileJson2 size={12}/>{incidentReportOpen ? '关闭故障报告' : '生成故障报告'}</button><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
         <TraceWaterfall traceId={selectedTrace.trace_id} spans={selectedTrace.spans} title="链路时间线"/>
+        {incidentReportOpen && <section className="incident-report-panel" aria-label="故障分析报告">
+          <div className="incident-report-heading"><strong>故障分析报告</strong><button className="button primary small" disabled={!incidentReport || incidentReportLoading || incidentReportDownloading} onClick={() => void exportIncidentReport()}>{incidentReportDownloading ? '正在下载…' : '下载 Markdown'}</button></div>
+          {incidentReportError && <p className="incident-report-error-message" role="alert">{incidentReportError}</p>}
+          {incidentReportLoading ? <p className="incident-report-status">正在读取请求链路并生成报告预览…</p> : incidentReport && <>
+            <p className="incident-report-summary">{incidentReport.summary}</p>
+            <div className="incident-report-metrics"><span><strong>{incidentReport.span_count}</strong> 个调用</span><span className={incidentReport.error_count ? 'has-error' : ''}><strong>{incidentReport.error_count}</strong> 个异常</span><span><strong>{incidentReport.slow_count}</strong> 个慢调用</span><span><strong>{formatDuration(incidentEntryDuration)}</strong> 入口耗时</span></div>
+            <dl className="incident-report-request"><div><dt>请求</dt><dd>{[incidentReport.request?.method, incidentReport.request?.path || incidentReport.request?.name].filter(Boolean).join(' ') || incidentReport.timeline[0]?.name || '未记录请求信息'}</dd></div><div><dt>服务</dt><dd>{incidentReport.request?.service || incidentReport.timeline[0]?.component || '—'}</dd></div><div><dt>状态</dt><dd>{incidentReport.request?.status_code ?? incidentReport.request?.status ?? (incidentReport.outcome_recorded ? incidentReport.outcome : '未记录')}</dd></div><div><dt>Trace</dt><dd>{incidentReport.trace_ids.join('、') || selectedTrace.trace_id}</dd></div></dl>
+            {incidentReport.diagnostics.length > 0 && <div className="incident-report-diagnostics"><strong>异常信息</strong><ul>{incidentReport.diagnostics.map((message, index) => <li key={`diagnostic-${index}`}>{message}</li>)}</ul></div>}
+            <div className="incident-report-timeline-heading"><strong>链路时间线</strong><span>慢调用阈值 {formatDuration(incidentReport.slow_ms)}</span></div>
+            <IncidentTimeline nodes={incidentReport.timeline}/>
+          </>}
+        </section>}
         {shareReportOpen && <section className="share-report-panel" aria-label="分享报告">
           <div className="share-report-heading"><strong>隐藏敏感字段</strong><button className="button primary small" disabled={!shareReportHtml || shareReportLoading} onClick={exportShareReport}>导出 HTML</button></div>
           <div className="share-report-fields">{SHARE_REPORT_FIELDS.map(field => <label key={field.key}><input type="checkbox" checked={hiddenReportFields.includes(field.key)} onChange={() => toggleHiddenReportField(field.key)}/>{field.label}</label>)}</div>
