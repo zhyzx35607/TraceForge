@@ -127,6 +127,7 @@
 .service-map-call-select input { accent-color: #65c8b7; }
 .service-map-trace-detail { margin: 0 12px 12px; padding: 12px; border: 1px solid #30434f; border-radius: 5px; background: #101820; }
 .service-map-trace-detail>div { display: flex; justify-content: space-between; align-items: center; }
+.service-map-trace-detail>.trace-detail-actions { flex-wrap: wrap; justify-content: flex-start; gap: 7px; }
 .service-map-trace-detail .eyebrow { color: #69aaa7; font-size: 7px; letter-spacing: 1px; }
 .service-map-trace-detail h3 { margin: 9px 0; color: #91a9b6; font: 8px var(--mono); overflow-wrap: anywhere; }
 .share-report-panel { display: grid; gap: 8px; margin: 10px 0; padding: 9px; border: 1px solid #30434f; border-radius: 4px; background: #0c151c; }

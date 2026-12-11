@@ -3,6 +3,7 @@ import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCirc
 import { api, downloadTraceIncidentReport, importTraceFile, TOKEN_KEY } from './api'
 import ReproCaseEditor from './ReproCaseEditor'
 import TraceWaterfall from './TraceWaterfall'
+import TraceFlamegraph from './TraceFlamegraph'
 import type { InvestigationSeverity, InvestigationSpanRef, RequestBookmark, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming } from './types'
 import ServiceTimingSummary from './ServiceTimingSummary'
 import './service-map.css'
@@ -208,6 +209,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [graphZoom, setGraphZoom] = useState(1)
   const [heatMetric, setHeatMetric] = useState<HeatMetric>('calls')
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
+  const [flamegraphOpen, setFlamegraphOpen] = useState(false)
   const [bookmarkNote, setBookmarkNote] = useState('')
   const [bookmarkBusy, setBookmarkBusy] = useState('')
   const [serviceTiming, setServiceTiming] = useState<TraceServiceTiming | null>(null)
@@ -352,6 +354,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     try {
       const detail = await api<TraceDetails>(`/traces/${encodeURIComponent(traceId)}`)
       setSelectedTimingService(null)
+      setFlamegraphOpen(false)
       setBookmarkNote(detail.bookmark?.note || '')
       setSelectedTrace(detail)
     }
@@ -839,7 +842,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
             <div><a className="link-button" href={traceCompareUrl('baseline_trace_id', call.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', call.trace_id)}>设为当前</a></div>
           </article>)}</div>
         </> : null}
-        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={incidentReportOpen} onClick={() => setIncidentReportOpen(current => !current)}><FileJson2 size={12}/>{incidentReportOpen ? '关闭故障报告' : '生成故障报告'}</button><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
+        {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="trace-detail-actions"><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={flamegraphOpen} onClick={() => setFlamegraphOpen(current => !current)}><ZoomIn size={12}/>{flamegraphOpen ? '关闭火焰图' : '打开火焰图'}</button><button className="button secondary small" aria-expanded={incidentReportOpen} onClick={() => setIncidentReportOpen(current => !current)}><FileJson2 size={12}/>{incidentReportOpen ? '关闭故障报告' : '生成故障报告'}</button><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
         <div className="trace-request-bookmark"><label htmlFor="trace-request-bookmark-note">请求收藏备注</label><textarea id="trace-request-bookmark-note" rows={2} maxLength={240} value={bookmarkNote} onChange={event => setBookmarkNote(event.target.value)} placeholder="写一句需要持续关注的原因"/><div><button className="button secondary small" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void saveRequestBookmark(selectedTrace.trace_id, bookmarkNote)}>{bookmarkBusy === selectedTrace.trace_id ? <LoaderCircle size={12} className="spin"/> : <Bookmark size={12}/>} {selectedTrace.bookmark ? '更新收藏' : '收藏请求'}</button>{selectedTrace.bookmark && <button className="link-button" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void removeRequestBookmark(selectedTrace.trace_id)}>取消收藏</button>}</div></div>
         <TraceWaterfall traceId={selectedTrace.trace_id} spans={selectedTrace.spans} title="链路时间线"/>
         {incidentReportOpen && <section className="incident-report-panel" aria-label="故障分析报告">
@@ -882,5 +885,6 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         </article>)}</div></section>}
       </aside>
     </div>
+    {selectedTrace && flamegraphOpen && <TraceFlamegraph key={selectedTrace.trace_id} traceId={selectedTrace.trace_id}/>}
   </section>
 }

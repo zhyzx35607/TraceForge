@@ -1,0 +1,93 @@
+.trace-flamegraph {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 15px;
+  min-width: 0;
+  scroll-margin-top: 18px;
+  border: 1px solid #304650;
+  border-radius: 7px;
+  background: #0c151c;
+}
+
+.flamegraph-heading,
+.flamegraph-controls,
+.flamegraph-zoom,
+.flamegraph-detail-heading,
+.flamegraph-position,
+.flamegraph-span-ids,
+.flamegraph-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flamegraph-heading,
+.flamegraph-controls,
+.flamegraph-detail-heading {
+  justify-content: space-between;
+}
+
+.flamegraph-heading > div { display: grid; gap: 5px; }
+.flamegraph-heading h3 { margin: 0; color: #b9d9db; font-size: 13px; }
+.flamegraph-heading span,
+.flamegraph-hint { color: #819aa7; font-size: 10px; }
+.flamegraph-search { display: flex; flex: 1 1 220px; align-items: center; gap: 7px; color: #82a6b0; }
+.flamegraph-search input { width: 100%; min-width: 120px; padding: 8px 10px; border: 1px solid #314653; border-radius: 4px; background: #101f29; color: #d3e2e8; font: inherit; font-size: 11px; }
+.flamegraph-search input:focus { outline: 1px solid #65b9b0; }
+.flamegraph-zoom button { white-space: nowrap; }
+.flamegraph-position { color: #8ca4af; font: 10px var(--mono); }
+.flamegraph-position input { min-width: 100px; flex: 1; accent-color: #69bcae; }
+.flamegraph-position output { min-width: 170px; text-align: right; }
+.flamegraph-chart-scroll { overflow: auto; max-height: 480px; border: 1px solid #203641; border-radius: 4px; background: #0a1219; }
+.flamegraph-chart { display: block; width: 100%; min-width: 720px; height: auto; overflow: hidden; }
+.flamegraph-tick { fill: #8ca7b4; font: 11px var(--mono); }
+.flamegraph-parent-line { stroke: #52717b; stroke-opacity: .55; }
+.flamegraph-block { cursor: pointer; }
+.flamegraph-block rect { stroke: #0c151c; stroke-width: 1px; }
+.flamegraph-block.selected > rect,
+.flamegraph-block:hover > rect,
+.flamegraph-block:focus-visible > rect { stroke: #ecf8f6; stroke-width: 2px; }
+.flamegraph-block:focus-visible { outline: none; }
+.flamegraph-block.dimmed { opacity: .22; }
+.flamegraph-block-label { fill: #08151c; font: 12px var(--mono); pointer-events: none; }
+.flamegraph-legend { gap: 10px 16px; }
+.flamegraph-legend > span { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere; color: #99b1bc; font-size: 10px; }
+.flamegraph-legend i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 2px; }
+.flamegraph-legend .flamegraph-hint { margin-left: auto; color: #728c99; }
+.flamegraph-matches { display: grid; gap: 6px; color: #85bdb6; font-size: 10px; }
+.flamegraph-matches > div { display: grid; max-height: 145px; overflow: auto; }
+.flamegraph-match { display: flex; justify-content: space-between; gap: 12px; padding: 7px 8px; border: 0; border-bottom: 1px solid #253943; background: #12222c; color: #a7c7cf; cursor: pointer; font: inherit; text-align: left; }
+.flamegraph-match span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flamegraph-match strong { flex: 0 0 auto; font-weight: 400; }
+.flamegraph-match:hover { background: #1c3440; }
+.flamegraph-span-detail { padding: 12px; border: 1px solid #35555a; border-radius: 4px; background: #102029; }
+.flamegraph-detail-heading h4 { flex: 1 1 200px; min-width: 0; margin: 0; color: #cae4e6; font-size: 12px; overflow-wrap: anywhere; }
+.flamegraph-span-detail dl { display: flex; flex-wrap: wrap; gap: 12px 25px; margin: 12px 0; }
+.flamegraph-span-detail dl > div { min-width: 75px; }
+.flamegraph-span-detail dt { margin-bottom: 5px; color: #77959f; font-size: 10px; }
+.flamegraph-span-detail dd { margin: 0; color: #cee3e5; font: 11px var(--mono); overflow-wrap: anywhere; }
+.flamegraph-span-ids { gap: 6px 15px; color: #7d9ca8; font: 9px var(--mono); overflow-wrap: anywhere; }
+.flamegraph-span-detail details { margin-top: 12px; color: #9cbdc5; font-size: 10px; }
+.flamegraph-span-detail summary { cursor: pointer; }
+.flamegraph-span-detail pre { max-height: 250px; overflow: auto; padding: 10px; border: 1px solid #273f49; border-radius: 3px; background: #0a141b; color: #9ab6c0; font: 10px/1.5 var(--mono); }
+.flamegraph-group-table { max-height: 310px; overflow: auto; }
+.flamegraph-group-table table { width: 100%; border-collapse: collapse; table-layout: fixed; color: #a4bbc5; font-size: 10px; }
+.flamegraph-group-table caption { padding: 4px 0 10px; color: #bad1d7; text-align: left; font-size: 11px; }
+.flamegraph-group-table th { position: sticky; top: 0; padding: 7px; background: #142630; color: #81a1ae; text-align: right; font-weight: 500; }
+.flamegraph-group-table th:first-child { width: 48%; text-align: left; }
+.flamegraph-group-table td { padding: 8px 7px; border-bottom: 1px solid #203641; text-align: right; overflow-wrap: anywhere; font-family: var(--mono); }
+.flamegraph-group-table td:first-child { text-align: left; }
+.flamegraph-group-name { display: block; max-width: 100%; padding: 0; overflow: hidden; border: 0; background: transparent; color: #b9d9da; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font: inherit; }
+.flamegraph-group-name:hover { color: #8ce2d2; text-decoration: underline; }
+.flamegraph-group-table td:first-child > span { display: block; margin-top: 4px; overflow: hidden; color: #73929f; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
+.flamegraph-status { display: flex; align-items: center; gap: 7px; margin: 0; color: #91aab4; font-size: 11px; }
+.flamegraph-error { margin: 0; color: #efa297; font-size: 11px; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .trace-flamegraph { padding: 10px; }
+  .flamegraph-position output { min-width: 0; }
+  .flamegraph-group-table th:first-child { width: 36%; }
+  .flamegraph-legend .flamegraph-hint { margin-left: 0; }
+}

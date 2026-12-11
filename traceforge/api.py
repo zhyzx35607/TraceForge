@@ -853,6 +853,52 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             },
         )
 
+    def trace_flamegraph_data(trace_id: str) -> dict:
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", trace_id):
+            raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
+        normalized_trace_id = trace_id.lower()
+        spans = store.trace_details(normalized_trace_id)
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+
+        from .flamegraph_export import build_flamegraph
+
+        return build_flamegraph(normalized_trace_id, spans)
+
+    @app.get("/api/traces/{trace_id}/flamegraph")
+    def trace_flamegraph(trace_id: str):
+        return JSONResponse(trace_flamegraph_data(trace_id), headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/traces/{trace_id}/flamegraph.svg")
+    def trace_flamegraph_svg(trace_id: str):
+        from .flamegraph_export.svg import render_flamegraph_svg
+
+        data = trace_flamegraph_data(trace_id)
+        return Response(
+            content=render_flamegraph_svg(data),
+            media_type="image/svg+xml",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="traceforge-{data["trace_id"]}-flamegraph.svg"',
+                "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; "
+                                           "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            },
+        )
+
+    @app.get("/api/traces/{trace_id}/flamegraph.html")
+    def trace_flamegraph_html(trace_id: str):
+        from .flamegraph_export.svg import render_flamegraph_html
+
+        return Response(
+            content=render_flamegraph_html(trace_flamegraph_data(trace_id)),
+            media_type="text/html",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; "
+                                           "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+            },
+        )
+
     @app.get("/api/traces/{trace_id}/share-link")
     def trace_share_link(trace_id: str, span_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{16}$")):
         if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):

@@ -14,6 +14,7 @@
 - **复用链路筛选。** 在“服务地图”按服务、关键词、状态和时间范围筛选，保存为命名查询，之后一键恢复并查询最新数据。可以重命名、删除查询，复制分享链接，或导出匹配链路的 JSON/CSV 摘要。
 - **查看服务依赖与调用热度。** 从已导入的真实链路生成有向服务调用图，查看调用次数、错误数和客户端耗时，按时间范围和服务筛选并缩放图形；从调用关系可打开相关 Trace 的时间线与请求详情。
 - **排查 Trace。** 导入 OTLP JSON，查看服务地图、链路详情、服务耗时汇总、重复错误分组和接口延迟排行，从匹配结果跳转到对应链路时间线。
+- **用火焰图定位耗时调用。** 按时间与父子关系查看跨度，搜索名称或服务、缩放并定位调用，检查总耗时与独占耗时，并导出可独立查看的 SVG。
 - **重放链路请求。** 在请求详情中按 trace 记录生成 cURL、Python 或 JSON 示例，可编辑请求字段并复制命令；敏感请求头默认隐藏，选择保留时只输出环境变量占位符。
 - **生成故障分析报告。** 从链路详情预览请求信息、耗时概览、异常调用和链路时间线，并下载简体中文 Markdown，便于贴入问题跟踪单或分享给团队。
 - **分享排查报告。** 在链路详情预览并导出独立 HTML 报告，保留时间线、请求信息和错误摘要，可在预览中选择隐藏敏感字段。下载内容与预览一致，接收者无需登录 TraceForge 即可打开。
@@ -226,6 +227,23 @@ python3 examples/service_calls/run.py --service-map | curl -sS -X POST http://12
 导入上面的本地 HTTP 示例后，在“服务地图”的 Trace 列表中打开新导入的链路，即可查看服务耗时分布并下钻请求。也可以运行 `python3 scripts/smoke_service_timing.py`，由脚本启动隔离的本地 TraceForge 实例，使用该 HTTP 示例的默认模式生成两条 `gateway → billing` 链路，并检查服务排序、服务筛选和请求详情 API。浏览器实跑记录见[链路服务耗时验证](docs/service-timing-validation.md)。
 
 固定 OTLP 示例 `examples/traces/repro-case-demo.json` 也适合快速浏览。链路 `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` 包含 `traceforge-demo-client` 和 `traceforge` 两个服务，示例 span 耗时分别为 12 ms 和 7 ms。导入后打开该链路，可在服务汇总中查看两个服务，再点击服务项下钻到对应请求。
+
+### 查看与导出交互式火焰图
+
+在“服务地图”打开一条已导入的 Trace，在链路详情中点击“打开火焰图”。图块横向按跨度的相对起始时间排列，纵向保留父子层级，并行调用分行显示。选择图块可查看跨度名称、服务、总耗时、独占耗时、调用次数和原始 JSON，点击“查看原始跨度详情”会定位到对应 Trace 的原始调用。
+
+在“搜索跨度”中输入跨度名、服务名或跨度 ID，再点击匹配项定位图块。可以双击图块或点击“缩放到选中跨度”聚焦调用，通过“放大”“缩小”“重置缩放”和“时间位置”控件查看其他时间范围。下方按服务与跨度名称汇总调用次数、总耗时和独占耗时。独占耗时从跨度总耗时中扣除直接子调用覆盖的时间区间，重叠区间只扣一次。
+
+点击“导出 SVG”可下载独立 SVG 文件，用浏览器打开后继续搜索、缩放和查看图块详情，也可放入报告。
+
+也可以在浏览器打开 `/api/traces/{trace_id}/flamegraph.html`，或调用 SVG 下载接口。将下面的 Trace ID 替换为已导入的链路 ID。
+
+```sh
+curl -sS 'http://127.0.0.1:8710/api/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/flamegraph.svg' \
+  -o "$TMPDIR/trace-flamegraph.svg"
+```
+
+火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。实跑记录见[火焰图验证](docs/flamegraph-validation.md)。
 
 ### 比较两次已导入的追踪链路
 
