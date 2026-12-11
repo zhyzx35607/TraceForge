@@ -4,10 +4,11 @@ import hashlib
 import json
 import re
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 _TRACE_ID = re.compile(r"^[0-9a-fA-F]{32}$")
 _METADATA_FIELDS = {
