@@ -14,7 +14,18 @@ _COLORS = ("#46b8a9", "#78acd6", "#a292d5", "#e5ad68", "#d887a7", "#8abf75")
 
 
 def _text(value: Any) -> str:
-    return html.escape(str(value if value is not None else ""), quote=True)
+    text = str(value if value is not None else "")
+    # XML 1.0 disallows most C0 controls, surrogates, and U+FFFE/U+FFFF. Replace
+    # them before escaping markup so span data cannot make the report malformed.
+    safe = "".join(char if _valid_xml_character(ord(char)) else "\uFFFD" for char in text)
+    return html.escape(safe, quote=True)
+
+
+def _valid_xml_character(codepoint: int) -> bool:
+    return (
+        codepoint in (0x9, 0xA, 0xD) or 0x20 <= codepoint <= 0xD7FF
+        or 0xE000 <= codepoint <= 0xFFFD or 0x10000 <= codepoint <= 0x10FFFF
+    )
 
 
 def _color(service: str) -> str:
@@ -55,7 +66,9 @@ def render_flamegraph_svg(data: dict[str, Any]) -> str:
         )
     if not rows:
         blocks.append(f'<text x="{_LEFT}" y="{_TOP + 32}" fill="#93a9b5">这条链路暂无跨度。</text>')
-    metadata = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    # Keep raw span data intact in JSON while ensuring its text is valid XML,
+    # including when a string contains XML-forbidden characters such as U+FFFE.
+    metadata = json.dumps(data, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
     metadata = metadata.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     return f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
   id="traceforge-flamegraph" width="{_WIDTH}" height="{height}" viewBox="0 0 {_WIDTH} {height}"
@@ -142,6 +155,27 @@ _SCRIPT = r'''(function () {
   let end = Number(svg.getAttribute("data-view-end-ms") || total);
   let selected = -1, matches = [], matchIndex = -1;
 
+  function isXmlCharacter(codepoint) {
+    return codepoint === 0x9 || codepoint === 0xA || codepoint === 0xD ||
+      (codepoint >= 0x20 && codepoint <= 0xD7FF) ||
+      (codepoint >= 0xE000 && codepoint <= 0xFFFD) ||
+      (codepoint >= 0x10000 && codepoint <= 0x10FFFF);
+  }
+
+  function xmlSafe(value) {
+    return Array.from(String(value), function (character) {
+      const codepoint = character.codePointAt(0);
+      return isXmlCharacter(codepoint) ? character : "\uFFFD";
+    }).join("");
+  }
+
+  function jsonForXml(value) {
+    return Array.from(JSON.stringify(value, null, 2), function (character) {
+      const codepoint = character.codePointAt(0);
+      return isXmlCharacter(codepoint) ? character : "\\u" + codepoint.toString(16).padStart(4, "0");
+    }).join("");
+  }
+
   function updateView() {
     const duration = end - start;
     svg.setAttribute("data-view-start-ms", start);
@@ -186,16 +220,16 @@ _SCRIPT = r'''(function () {
     selected = index;
     const row = data.rows[index];
     nodes.forEach(function (node, item) { node.classList.toggle("fg-selected", item === index); });
-    document.getElementById("fg-detail-name").textContent = row.name;
-    document.getElementById("fg-detail-timing").textContent = "总耗时 " + row.duration_ms.toFixed(3) +
-      " ms · 独占耗时 " + row.exclusive_ms.toFixed(3) + " ms · 调用次数 " + row.call_count;
+    document.getElementById("fg-detail-name").textContent = xmlSafe(row.name);
+    document.getElementById("fg-detail-timing").textContent = xmlSafe("总耗时 " + row.duration_ms.toFixed(3) +
+      " ms · 独占耗时 " + row.exclusive_ms.toFixed(3) + " ms · 调用次数 " + row.call_count);
     const group = data.groups.find(function (item) { return item.name === row.name && item.service === row.service; });
-    document.getElementById("fg-detail-service").textContent = "服务 " + row.service +
-      " · Span " + row.span_id + " · 父跨度 " + (row.parent_span_id || "根跨度");
-    document.getElementById("fg-detail-group").textContent = group ?
+    document.getElementById("fg-detail-service").textContent = xmlSafe("服务 " + row.service +
+      " · Span " + row.span_id + " · 父跨度 " + (row.parent_span_id || "根跨度"));
+    document.getElementById("fg-detail-group").textContent = xmlSafe(group ?
       "同名跨度汇总 · 总耗时 " + group.total_duration_ms.toFixed(3) + " ms · 独占耗时 " +
-      group.exclusive_ms.toFixed(3) + " ms · 调用次数 " + group.call_count : "";
-    document.getElementById("fg-detail-raw").textContent = JSON.stringify(row.raw, null, 2);
+      group.exclusive_ms.toFixed(3) + " ms · 调用次数 " + group.call_count : "");
+    document.getElementById("fg-detail-raw").textContent = jsonForXml(row.raw);
     const link = document.getElementById("fg-detail-link");
     link.setAttribute("href", row.detail_url);
     link.removeAttribute("hidden");
@@ -215,7 +249,7 @@ _SCRIPT = r'''(function () {
 
   search.addEventListener("input", function () {
     const query = search.value.trim().toLocaleLowerCase();
-    search.setAttribute("value", search.value);
+    search.setAttribute("value", xmlSafe(search.value));
     matches = [];
     matchIndex = -1;
     nodes.forEach(function (node, index) {

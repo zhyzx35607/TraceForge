@@ -115,14 +115,20 @@ try {
   assert.ok(Number(await chart.getAttribute('data-range-end')) - Number(await chart.getAttribute('data-range-start')) < graph.total_duration_ms)
   await section.locator(`g[data-span-id="${leaf.span_id}"]`).click()
   const detail = section.getByTestId('flamegraph-span-detail')
-  assert.match(await detail.innerText(), /总耗时[\s\S]*独占耗时[\s\S]*调用次数/)
+  const metric = label => detail.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd').innerText()
+  const duration = value => `${value.toLocaleString('zh-CN', { maximumFractionDigits: 3 })} ms`
+  assert.equal(await metric('总耗时'), duration(leaf.duration_ms))
+  assert.equal(await metric('独占耗时'), duration(leaf.exclusive_ms))
+  assert.equal(await metric('调用次数'), String(leaf.call_count))
   await detail.getByText('原始跨度 JSON', { exact: true }).click()
-  assert.equal(JSON.parse(await detail.locator('pre').innerText()).span_id, leaf.span_id)
+  assert.deepEqual(JSON.parse(await detail.locator('pre').innerText()), leaf.raw)
   await section.getByRole('button', { name: '重置缩放', exact: true }).click()
   await section.getByRole('button', { name: '放大', exact: true }).click()
   const zoomedWidth = Number(await chart.getAttribute('data-range-end')) - Number(await chart.getAttribute('data-range-start'))
   assert.ok(zoomedWidth < graph.total_duration_ms)
   await section.getByRole('button', { name: '缩小', exact: true }).click()
+  const zoomedOutWidth = Number(await chart.getAttribute('data-range-end')) - Number(await chart.getAttribute('data-range-start'))
+  assert.ok(zoomedOutWidth > zoomedWidth)
   await page.screenshot({ path: join(artifacts, 'run-flamegraph.png'), fullPage: true })
   const appDownloadPromise = page.waitForEvent('download')
   await section.getByRole('button', { name: '导出 SVG', exact: true }).click()
@@ -145,9 +151,10 @@ try {
   assert.equal(await svg.getAttribute('data-selected-span-id'), leaf.span_id)
   await standalone.locator(`g.fg-block[data-span-id="${leaf.span_id}"]`).click()
   assert.equal(await standalone.locator('#fg-detail-name').innerText(), leaf.name)
-  assert.match(await standalone.locator('#fg-detail-timing').innerText(), /总耗时.*独占耗时.*调用次数 1/)
+  assert.equal(await standalone.locator('#fg-detail-timing').innerText(),
+    `总耗时 ${leaf.duration_ms.toFixed(3)} ms · 独占耗时 ${leaf.exclusive_ms.toFixed(3)} ms · 调用次数 ${leaf.call_count}`)
   await standalone.locator('#fg-raw-details summary').click()
-  assert.equal(JSON.parse(await standalone.locator('#fg-detail-raw').innerText()).span_id, leaf.span_id)
+  assert.deepEqual(JSON.parse(await standalone.locator('#fg-detail-raw').innerText()), leaf.raw)
   assert.equal(new URL(await standalone.locator('#fg-detail-link').getAttribute('href'), baseUrl).searchParams.get('span_id'), leaf.span_id)
   await standalone.locator('#fg-focus').click()
   assert.ok(Number(await svg.getAttribute('data-view-end-ms')) - Number(await svg.getAttribute('data-view-start-ms')) < graph.total_duration_ms)
@@ -157,6 +164,15 @@ try {
   const interactivePath = join(artifacts, 'interactive-export.svg')
   await standaloneDownload.saveAs(interactivePath)
   const interactiveExport = await validateSvg(interactivePath)
+  const appReopened = await context.newPage()
+  await appReopened.goto(pathToFileURL(appPath).href, { waitUntil: 'load' })
+  await appReopened.locator('#traceforge-flamegraph').waitFor()
+  await appReopened.locator('#fg-search').fill(leaf.span_id)
+  assert.equal(await appReopened.locator('#fg-search-status').innerText(), '1 个匹配')
+  await appReopened.locator('#fg-next').click()
+  await appReopened.locator(`g.fg-block[data-span-id="${leaf.span_id}"]`).click()
+  assert.equal(await appReopened.locator('#fg-detail-name').innerText(), leaf.name)
+  assert.deepEqual(JSON.parse(await appReopened.locator('#fg-detail-raw').innerText()), leaf.raw)
   const reopened = await context.newPage()
   await reopened.goto(pathToFileURL(interactivePath).href, { waitUntil: 'load' })
   assert.equal(await reopened.locator('#traceforge-flamegraph').getAttribute('data-selected-span-id'), leaf.span_id)
@@ -166,8 +182,9 @@ try {
   assert.match(await reopened.locator('#fg-detail-service').innerText(), /gateway/)
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ browser: 'Chromium', real_detail_entry: true, parent_hierarchy_checked: true,
-    search_and_location: true, raw_span_detail: true, zoom: true, original_detail_navigation: true,
-    standalone_html: true, exported_svg_reopened_and_interactive: true,
+    search_and_location: true, metric_values_checked: true, raw_span_detail: true, zoom: true, original_detail_navigation: true,
+    standalone_html: true, app_downloaded_svg_reopened_and_interactive: true,
+    exported_svg_reopened_and_interactive: true,
     app_export: appExport, interactive_export: interactiveExport, page_errors: errors }))
 } finally {
   await browser.close()

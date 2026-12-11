@@ -243,7 +243,7 @@ curl -sS 'http://127.0.0.1:8710/api/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/flam
   -o "$TMPDIR/trace-flamegraph.svg"
 ```
 
-火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。实跑记录见[火焰图验证](docs/flamegraph-validation.md)。
+火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。完整浏览器验收、依赖安装方式和实跑记录见[火焰图验证](docs/flamegraph-validation.md)。
 
 ### 比较两次已导入的追踪链路
 

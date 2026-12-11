@@ -1,3 +1,4 @@
+import json
 import xml.etree.ElementTree as ET
 from urllib.parse import parse_qs, urlsplit
 
@@ -93,3 +94,29 @@ def test_svg_download_preserves_long_names_and_escapes_span_content(tmp_path):
     assert any(long_name in node.find("svg:title", SVG_NS).text for node in blocks)
     assert long_name not in exported.text and '<script>alert("span")</script>' not in page.text
     assert all(text in exported.text for text in ("独占耗时", "调用次数", "fg-detail-raw", "导出"))
+
+
+def test_svg_download_replaces_xml_forbidden_characters_and_keeps_raw_json(tmp_path):
+    name = "控制\x00\x01 字符 \ufffe \uffff 🙂"
+    payload = trace_payload(name)
+    payload["resourceSpans"][0]["scopeSpans"][0]["spans"][1]["attributes"] = [{
+        "key": "custom.value", "value": {"stringValue": "raw\x02\ufffe"},
+    }]
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    with TestClient(app) as client:
+        assert client.post("/api/traces/import", json=payload).status_code == 201
+        exported = client.get(f"/api/traces/{TRACE_ID}/flamegraph.svg")
+
+    assert exported.status_code == 200
+    svg = ET.fromstring(exported.content)
+    metadata = json.loads(svg.find("svg:script[@id='fg-data']", SVG_NS).text)
+    row = next(item for item in metadata["rows"] if item["span_id"] == CHILD_A)
+    assert row["name"] == name
+    assert row["raw"]["attributes"][0]["value"] == "raw\x02\ufffe"
+    script = next(item.text for item in svg.findall("svg:script", SVG_NS)
+                  if item.get("type") != "application/json")
+    assert 'document.getElementById("fg-detail-raw").textContent = jsonForXml(row.raw);' in script
+    assert r'return isXmlCharacter(codepoint) ? character : "\\u" + codepoint.toString(16).padStart(4, "0");' in script
+    title = next(node.find("svg:title", SVG_NS).text for node in svg.findall(".//svg:g", SVG_NS)
+                 if node.get("data-span-id") == CHILD_A)
+    assert "\ufffd" in title and "🙂" in title and "\x00" not in exported.text

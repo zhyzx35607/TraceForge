@@ -47,14 +47,19 @@ export default function TraceFlamegraph({ traceId }: { traceId: string }) {
   const section = useRef<HTMLElement>(null)
   const clipPrefix = useId().replace(/:/g, '')
   const [data, setData] = useState<FlamegraphData | null>(null)
-  const [error, setError] = useState('')
+  const [failure, setFailure] = useState<{ traceId: string; message: string } | null>(null)
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [range, setRange] = useState({ start: 0, end: 1 })
-  const [exporting, setExporting] = useState(false)
+  const [exportingTraceId, setExportingTraceId] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
+    setData(null)
+    setFailure(null)
+    setQuery('')
+    setSelectedId('')
+    setRange({ start: 0, end: 1 })
     section.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     api<FlamegraphData>(`/traces/${encodeURIComponent(traceId)}/flamegraph`)
       .then(result => {
@@ -63,22 +68,25 @@ export default function TraceFlamegraph({ traceId }: { traceId: string }) {
         setRange({ start: 0, end: Math.max(result.total_duration_ms, 0.001) })
         setSelectedId(result.rows[0]?.span_id || '')
       })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)) })
+      .catch(reason => { if (active) setFailure({ traceId, message: reason instanceof Error ? reason.message : String(reason) }) })
     return () => { active = false }
   }, [traceId])
 
-  const total = Math.max(data?.total_duration_ms || 0, 0.001)
+  const currentData = data?.trace_id === traceId ? data : null
+  const error = failure?.traceId === traceId ? failure.message : ''
+  const exporting = exportingTraceId === traceId
+  const total = Math.max(currentData?.total_duration_ms || 0, 0.001)
   const windowDuration = range.end - range.start
   const search = query.trim().toLocaleLowerCase()
-  const matches = data?.rows.filter(span => `${span.service} ${span.name} ${span.span_id}`.toLocaleLowerCase().includes(search)) || []
+  const matches = currentData?.rows.filter(span => `${span.service} ${span.name} ${span.span_id}`.toLocaleLowerCase().includes(search)) || []
   const matchedIds = new Set(matches.map(span => span.span_id))
-  const selected = data?.rows.find(span => span.span_id === selectedId)
-  const byId = new Map(data?.rows.map(span => [span.span_id, span]))
-  const services = [...new Set(data?.rows.map(span => span.service))].sort()
+  const selected = currentData?.rows.find(span => span.span_id === selectedId)
+  const byId = new Map(currentData?.rows.map(span => [span.span_id, span]))
+  const services = [...new Set(currentData?.rows.map(span => span.service))].sort()
   const colors = new Map(services.map((service, index) => [service, COLORS[index % COLORS.length]]))
-  const visibleRows = data?.rows.filter(span => span.start_offset_ms + span.duration_ms >= range.start && span.start_offset_ms <= range.end) || []
-  const chartHeight = AXIS_HEIGHT + (data?.row_count || 0) * ROW_HEIGHT + 8
-  const groups = data?.groups.filter(group => `${group.service} ${group.name}`.toLocaleLowerCase().includes(search)) || []
+  const visibleRows = currentData?.rows.filter(span => span.start_offset_ms + span.duration_ms >= range.start && span.start_offset_ms <= range.end) || []
+  const chartHeight = AXIS_HEIGHT + (currentData?.row_count || 0) * ROW_HEIGHT + 8
+  const groups = currentData?.groups.filter(group => `${group.service} ${group.name}`.toLocaleLowerCase().includes(search)) || []
 
   function focusSpan(span: FlamegraphSpan) {
     setSelectedId(span.span_id)
@@ -94,22 +102,22 @@ export default function TraceFlamegraph({ traceId }: { traceId: string }) {
   }
 
   async function exportSvg() {
-    setError('')
-    setExporting(true)
+    setFailure(null)
+    setExportingTraceId(traceId)
     try { await downloadTraceFlamegraph(traceId) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
-    finally { setExporting(false) }
+    catch (reason) { setFailure({ traceId, message: reason instanceof Error ? reason.message : String(reason) }) }
+    finally { setExportingTraceId(current => current === traceId ? null : current) }
   }
 
   return <section ref={section} className="trace-flamegraph" aria-label="追踪火焰图">
     <header className="flamegraph-heading">
-      <div><h3>追踪火焰图</h3><span>{data ? `${data.span_count} 个跨度 · 追踪总耗时 ${duration(data.total_duration_ms)}` : '正在读取追踪跨度…'}</span></div>
-      <button className="button secondary small" disabled={!data || !data.rows.length || exporting} onClick={() => void exportSvg()}>{exporting ? <LoaderCircle size={13} className="spin"/> : <Download size={13}/>}导出 SVG</button>
+      <div><h3>追踪火焰图</h3><span>{currentData ? `${currentData.span_count} 个跨度 · 追踪总耗时 ${duration(currentData.total_duration_ms)}` : '正在读取追踪跨度…'}</span></div>
+      <button className="button secondary small" disabled={!currentData || !currentData.rows.length || exporting} onClick={() => void exportSvg()}>{exporting ? <LoaderCircle size={13} className="spin"/> : <Download size={13}/>}导出 SVG</button>
     </header>
     {error && <p className="flamegraph-error" role="alert">{error}</p>}
-    {!data && !error && <p className="flamegraph-status" role="status"><LoaderCircle size={14} className="spin"/>正在生成火焰图…</p>}
-    {data && !data.rows.length && <p className="flamegraph-status">本次追踪暂无跨度。</p>}
-    {data && data.rows.length > 0 && <>
+    {!currentData && !error && <p className="flamegraph-status" role="status"><LoaderCircle size={14} className="spin"/>正在生成火焰图…</p>}
+    {currentData && !currentData.rows.length && <p className="flamegraph-status">本次追踪暂无跨度。</p>}
+    {currentData && currentData.rows.length > 0 && <>
       <div className="flamegraph-controls">
         <label className="flamegraph-search"><Search size={14}/><input aria-label="搜索跨度" placeholder="搜索跨度、服务或 ID" value={query} onChange={event => setQuery(event.target.value)}/></label>
         <div className="flamegraph-zoom">

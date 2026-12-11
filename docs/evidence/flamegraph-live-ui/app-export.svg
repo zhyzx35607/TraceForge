@@ -1,0 +1,227 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  id="traceforge-flamegraph" width="1280" height="564" viewBox="0 0 1280 564"
+  role="group" aria-labelledby="fg-title fg-description" lang="zh-CN">
+<title id="fg-title">TraceForge 链路火焰图 · 9089affc6b6d477bac69b7c3878d8ff6</title>
+<desc id="fg-description">横轴为相对链路起点的时间，纵向按父子关系排列，并行跨度分行。搜索跨度或服务，点击图块查看总耗时、独占耗时与原始详情，双击图块缩放。</desc>
+<style>
+#traceforge-flamegraph { background:#101923; color:#e4edf4; font-family:Inter,"Noto Sans SC",sans-serif; }
+#traceforge-flamegraph text { font-family:inherit; }
+.fg-label { fill:#07131c; font-size:12px; pointer-events:none; }
+.fg-block { cursor:pointer; outline:none; }
+.fg-block:focus .fg-rect,.fg-block.fg-selected .fg-rect { stroke:#ffffff; stroke-width:2; }
+.fg-block.fg-dimmed { opacity:.22; }
+.fg-block.fg-match .fg-rect { stroke:#f7d67c; stroke-width:2; }
+.fg-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font:13px Inter,sans-serif; }
+.fg-controls label { display:flex; align-items:center; gap:7px; }
+.fg-controls input { width:218px; }
+.fg-controls button,.fg-controls input { font:inherit; border:1px solid #415464; border-radius:5px;
+  color:#e4edf4; background:#172a38; padding:7px 10px; }
+.fg-controls button { cursor:pointer; }
+.fg-controls button:focus-visible,.fg-controls input:focus { outline:2px solid #7ae0d0; }
+.fg-controls button:disabled { opacity:.45; cursor:default; }
+.fg-details { font:13px Inter,sans-serif; color:#d5e4ed; padding:16px; height:254px;
+  box-sizing:border-box; border:1px solid #304554; border-radius:8px; background:#14232e; overflow:auto; }
+.fg-details h2 { margin:0 0 8px; font-size:17px; overflow-wrap:anywhere; }
+.fg-details p { margin:7px 0; overflow-wrap:anywhere; }
+.fg-details a { color:#82ded0; }
+.fg-details pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; margin:10px 0 0; }
+.fg-details summary { cursor:pointer; margin-top:10px; }
+</style>
+<rect width="1280" height="564" fill="#101923"/>
+<text x="24" y="31" font-size="21" font-weight="600" fill="#e4edf4">链路火焰图</text>
+<text x="24" y="56" font-size="12" fill="#93a9b5">Trace 9089affc6b6d477bac69b7c3878d8ff6 · 3 个跨度 · 总耗时 13.528 ms</text>
+<foreignObject x="24" y="69" width="1232" height="71">
+<div xmlns="http://www.w3.org/1999/xhtml" class="fg-controls">
+<label for="fg-search">搜索跨度<input id="fg-search" type="search" placeholder="跨度名称或服务" autocomplete="off"/></label>
+<button id="fg-next" type="button">下一个匹配</button><span id="fg-search-status" role="status" aria-live="polite"></span>
+<button id="fg-focus" type="button" disabled="disabled">聚焦选中</button>
+<button id="fg-zoom-in" type="button" aria-label="放大时间范围">放大</button>
+<button id="fg-zoom-out" type="button" aria-label="缩小时间范围">缩小</button>
+<button id="fg-pan-left" type="button" aria-label="向前平移时间范围">←</button>
+<button id="fg-pan-right" type="button" aria-label="向后平移时间范围">→</button>
+<button id="fg-reset" type="button">重置视图</button><button id="fg-export" type="button">导出 SVG</button>
+</div>
+</foreignObject>
+<g id="fg-ruler" fill="#93a9b5" font-size="11"></g>
+<g id="fg-blocks"><g class="fg-block" tabindex="0" role="button" data-index="0" data-span-id="e013eef784ee484d" data-parent-span-id="" data-depth="0" data-row="0" aria-label="gateway · /checkout
+总耗时 13.528 ms · 独占耗时 0.018 ms · 1 次调用" transform="translate(24.0000,154)"><title>gateway · /checkout
+总耗时 13.528 ms · 独占耗时 0.018 ms · 1 次调用</title><clipPath id="fg-clip-0"><rect width="1232.0000" height="28" rx="3"/></clipPath><rect class="fg-rect" width="1232.0000" height="28" rx="3" fill="#d887a7"/><text class="fg-label" x="7" y="18" clip-path="url(#fg-clip-0)">/checkout · 13.528 ms</text></g><g class="fg-block" tabindex="0" role="button" data-index="1" data-span-id="a25bd78476bd48ca" data-parent-span-id="e013eef784ee484d" data-depth="1" data-row="1" aria-label="gateway · GET billing/charge
+总耗时 13.510 ms · 独占耗时 13.494 ms · 1 次调用" transform="translate(24.8725,186)"><title>gateway · GET billing/charge
+总耗时 13.510 ms · 独占耗时 13.494 ms · 1 次调用</title><clipPath id="fg-clip-1"><rect width="1230.3402" height="28" rx="3"/></clipPath><rect class="fg-rect" width="1230.3402" height="28" rx="3" fill="#d887a7"/><text class="fg-label" x="7" y="18" clip-path="url(#fg-clip-1)">GET billing/charge · 13.510 ms</text></g><g class="fg-block" tabindex="0" role="button" data-index="2" data-span-id="c825ff7eed574be4" data-parent-span-id="a25bd78476bd48ca" data-depth="2" data-row="2" aria-label="billing · /charge
+总耗时 0.016 ms · 独占耗时 0.016 ms · 1 次调用" transform="translate(167.6453,218)"><title>billing · /charge
+总耗时 0.016 ms · 独占耗时 0.016 ms · 1 次调用</title><clipPath id="fg-clip-2"><rect width="1.5000" height="28" rx="3"/></clipPath><rect class="fg-rect" width="1.5000" height="28" rx="3" fill="#8abf75"/><text class="fg-label" x="7" y="18" clip-path="url(#fg-clip-2)">/charge · 0.016 ms</text></g></g>
+<foreignObject x="24" y="274" width="1232" height="260">
+<section xmlns="http://www.w3.org/1999/xhtml" class="fg-details" aria-live="polite">
+<h2 id="fg-detail-name">选择一个跨度</h2>
+<p id="fg-detail-timing">点击图块查看耗时与调用详情，双击图块缩放到该时间范围。</p>
+<p id="fg-detail-service"></p><p id="fg-detail-group"></p><a id="fg-detail-link" target="_blank" rel="noopener" hidden="hidden">打开原始跨度详情</a>
+<details id="fg-raw-details"><summary>原始跨度 JSON</summary><pre id="fg-detail-raw"></pre></details>
+</section>
+</foreignObject>
+<script type="application/json" id="fg-data">{"trace_id":"9089affc6b6d477bac69b7c3878d8ff6","total_duration_ms":13.528004,"span_count":3,"row_count":3,"rows":[{"span_id":"e013eef784ee484d","parent_span_id":null,"name":"/checkout","service":"gateway","start_offset_ms":0.0,"duration_ms":13.528004,"exclusive_ms":0.018225,"depth":0,"row":0,"call_count":1,"raw":{"attributes":[{"key":"http.status_code","value":200}],"end_time_unix_nano":1797016128561595671,"error":false,"error_message":null,"exception_type":null,"grpc_status_code":null,"http_method":null,"http_repro_available":false,"http_request":null,"http_response":{"headers":{},"status":200},"http_route":null,"http_status_code":200,"kind":2,"kind_name":"SERVER","name":"/checkout","parent_span_id":null,"peer_service":null,"resource_attributes":[{"key":"service.name","value":"gateway"}],"scope":{"attributes":[],"name":"traceforge.service-map.example","version":"1"},"service":"gateway","span_id":"e013eef784ee484d","start_time_unix_nano":1797016128548067667,"status":{"code":1,"message":""},"status_code":1,"trace_id":"9089affc6b6d477bac69b7c3878d8ff6","bookmarked":false,"labels":[],"note":"","severity":"medium"},"detail_url":"/?view=service_map\u0026trace_id=9089affc6b6d477bac69b7c3878d8ff6\u0026span_id=e013eef784ee484d#trace-detail"},{"span_id":"a25bd78476bd48ca","parent_span_id":"e013eef784ee484d","name":"GET billing/charge","service":"gateway","start_offset_ms":0.009581,"duration_ms":13.509779,"exclusive_ms":13.493503,"depth":1,"row":1,"call_count":1,"raw":{"attributes":[{"key":"http.status_code","value":200},{"key":"peer.service","value":"billing"}],"end_time_unix_nano":1797016128561587027,"error":false,"error_message":null,"exception_type":null,"grpc_status_code":null,"http_method":"GET","http_repro_available":false,"http_request":null,"http_response":{"headers":{},"status":200},"http_route":null,"http_status_code":200,"kind":3,"kind_name":"CLIENT","name":"GET billing/charge","parent_span_id":"e013eef784ee484d","peer_service":"billing","resource_attributes":[{"key":"service.name","value":"gateway"}],"scope":{"attributes":[],"name":"traceforge.service-map.example","version":"1"},"service":"gateway","span_id":"a25bd78476bd48ca","start_time_unix_nano":1797016128548077248,"status":{"code":1,"message":""},"status_code":1,"trace_id":"9089affc6b6d477bac69b7c3878d8ff6","bookmarked":false,"labels":[],"note":"","severity":"medium"},"detail_url":"/?view=service_map\u0026trace_id=9089affc6b6d477bac69b7c3878d8ff6\u0026span_id=a25bd78476bd48ca#trace-detail"},{"span_id":"c825ff7eed574be4","parent_span_id":"a25bd78476bd48ca","name":"/charge","service":"billing","start_offset_ms":1.5773,"duration_ms":0.016276,"exclusive_ms":0.016276,"depth":2,"row":2,"call_count":1,"raw":{"attributes":[{"key":"http.status_code","value":200}],"end_time_unix_nano":1797016128549661243,"error":false,"error_message":null,"exception_type":null,"grpc_status_code":null,"http_method":null,"http_repro_available":false,"http_request":null,"http_response":{"headers":{},"status":200},"http_route":null,"http_status_code":200,"kind":2,"kind_name":"SERVER","name":"/charge","parent_span_id":"a25bd78476bd48ca","peer_service":null,"resource_attributes":[{"key":"service.name","value":"billing"}],"scope":{"attributes":[],"name":"traceforge.service-map.example","version":"1"},"service":"billing","span_id":"c825ff7eed574be4","start_time_unix_nano":1797016128549644967,"status":{"code":1,"message":""},"status_code":1,"trace_id":"9089affc6b6d477bac69b7c3878d8ff6","bookmarked":false,"labels":[],"note":"","severity":"medium"},"detail_url":"/?view=service_map\u0026trace_id=9089affc6b6d477bac69b7c3878d8ff6\u0026span_id=c825ff7eed574be4#trace-detail"}],"groups":[{"service":"gateway","name":"/checkout","call_count":1,"total_duration_ms":13.528004,"exclusive_ms":0.018225,"span_ids":["e013eef784ee484d"]},{"service":"gateway","name":"GET billing/charge","call_count":1,"total_duration_ms":13.509779,"exclusive_ms":13.493503,"span_ids":["a25bd78476bd48ca"]},{"service":"billing","name":"/charge","call_count":1,"total_duration_ms":0.016276,"exclusive_ms":0.016276,"span_ids":["c825ff7eed574be4"]}]}</script>
+<script><![CDATA[
+(function () {
+  "use strict";
+  const svg = document.getElementById("traceforge-flamegraph");
+  const data = JSON.parse(document.getElementById("fg-data").textContent);
+  const nodes = Array.from(svg.querySelectorAll(".fg-block"));
+  const search = document.getElementById("fg-search");
+  const status = document.getElementById("fg-search-status");
+  const total = Math.max(data.total_duration_ms, 0.000001);
+  const left = 24, width = 1232, top = 154, rowHeight = 32;
+  let start = Number(svg.getAttribute("data-view-start-ms") || 0);
+  let end = Number(svg.getAttribute("data-view-end-ms") || total);
+  let selected = -1, matches = [], matchIndex = -1;
+
+  function isXmlCharacter(codepoint) {
+    return codepoint === 0x9 || codepoint === 0xA || codepoint === 0xD ||
+      (codepoint >= 0x20 && codepoint <= 0xD7FF) ||
+      (codepoint >= 0xE000 && codepoint <= 0xFFFD) ||
+      (codepoint >= 0x10000 && codepoint <= 0x10FFFF);
+  }
+
+  function xmlSafe(value) {
+    return Array.from(String(value), function (character) {
+      const codepoint = character.codePointAt(0);
+      return isXmlCharacter(codepoint) ? character : "\uFFFD";
+    }).join("");
+  }
+
+  function jsonForXml(value) {
+    return Array.from(JSON.stringify(value, null, 2), function (character) {
+      const codepoint = character.codePointAt(0);
+      return isXmlCharacter(codepoint) ? character : "\\u" + codepoint.toString(16).padStart(4, "0");
+    }).join("");
+  }
+
+  function updateView() {
+    const duration = end - start;
+    svg.setAttribute("data-view-start-ms", start);
+    svg.setAttribute("data-view-end-ms", end);
+    nodes.forEach(function (node, index) {
+      const row = data.rows[index];
+      const clippedStart = Math.max(start, row.start_offset_ms);
+      const clippedEnd = Math.min(end, row.start_offset_ms + row.duration_ms);
+      const visible = clippedEnd >= clippedStart;
+      node.style.display = visible ? "" : "none";
+      const x = left + (clippedStart - start) / duration * width;
+      const blockWidth = Math.max(1.5, (clippedEnd - clippedStart) / duration * width);
+      node.setAttribute("transform", "translate(" + x + "," + (top + row.row * rowHeight) + ")");
+      node.querySelectorAll("rect").forEach(function (rect) { rect.setAttribute("width", blockWidth); });
+    });
+    const ruler = document.getElementById("fg-ruler");
+    ruler.replaceChildren();
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", left + width * tick / 4);
+      label.setAttribute("y", top - 8);
+      label.setAttribute("text-anchor", tick === 4 ? "end" : "start");
+      label.textContent = "+" + (start + duration * tick / 4).toFixed(3) + " ms";
+      ruler.appendChild(label);
+    }
+  }
+
+  function setView(nextStart, nextEnd) {
+    const duration = Math.min(total, Math.max(total / 1000000, nextEnd - nextStart));
+    start = Math.max(0, Math.min(total - duration, nextStart));
+    end = start + duration;
+    updateView();
+  }
+
+  function focusSpan(index) {
+    const row = data.rows[index];
+    const duration = Math.max(row.duration_ms, total / 1000);
+    setView(row.start_offset_ms - duration * 0.03, row.start_offset_ms + duration * 1.03);
+  }
+
+  function select(index) {
+    selected = index;
+    const row = data.rows[index];
+    nodes.forEach(function (node, item) { node.classList.toggle("fg-selected", item === index); });
+    document.getElementById("fg-detail-name").textContent = xmlSafe(row.name);
+    document.getElementById("fg-detail-timing").textContent = xmlSafe("总耗时 " + row.duration_ms.toFixed(3) +
+      " ms · 独占耗时 " + row.exclusive_ms.toFixed(3) + " ms · 调用次数 " + row.call_count);
+    const group = data.groups.find(function (item) { return item.name === row.name && item.service === row.service; });
+    document.getElementById("fg-detail-service").textContent = xmlSafe("服务 " + row.service +
+      " · Span " + row.span_id + " · 父跨度 " + (row.parent_span_id || "根跨度"));
+    document.getElementById("fg-detail-group").textContent = xmlSafe(group ?
+      "同名跨度汇总 · 总耗时 " + group.total_duration_ms.toFixed(3) + " ms · 独占耗时 " +
+      group.exclusive_ms.toFixed(3) + " ms · 调用次数 " + group.call_count : "");
+    document.getElementById("fg-detail-raw").textContent = jsonForXml(row.raw);
+    const link = document.getElementById("fg-detail-link");
+    link.setAttribute("href", row.detail_url);
+    link.removeAttribute("hidden");
+    document.getElementById("fg-focus").disabled = false;
+    svg.setAttribute("data-selected-span-id", row.span_id);
+  }
+
+  function nextMatch() {
+    if (!matches.length) return;
+    matchIndex = (matchIndex + 1) % matches.length;
+    const index = matches[matchIndex];
+    select(index);
+    focusSpan(index);
+    status.textContent = (matchIndex + 1) + " / " + matches.length + " 个匹配";
+    nodes[index].focus({preventScroll:true});
+  }
+
+  search.addEventListener("input", function () {
+    const query = search.value.trim().toLocaleLowerCase();
+    search.setAttribute("value", xmlSafe(search.value));
+    matches = [];
+    matchIndex = -1;
+    nodes.forEach(function (node, index) {
+      const row = data.rows[index];
+      const match = !!query && (row.name + " " + row.service + " " + row.span_id).toLocaleLowerCase().includes(query);
+      node.classList.toggle("fg-match", match);
+      node.classList.toggle("fg-dimmed", !!query && !match);
+      if (match) matches.push(index);
+    });
+    status.textContent = query ? matches.length + " 个匹配" : "";
+    document.getElementById("fg-next").disabled = matches.length === 0;
+  });
+  search.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { event.preventDefault(); nextMatch(); }
+  });
+  nodes.forEach(function (node, index) {
+    node.addEventListener("click", function () { select(index); });
+    node.addEventListener("dblclick", function () { select(index); focusSpan(index); });
+    node.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(index); }
+    });
+  });
+  document.getElementById("fg-next").addEventListener("click", nextMatch);
+  document.getElementById("fg-focus").addEventListener("click", function () { if (selected >= 0) focusSpan(selected); });
+  document.getElementById("fg-zoom-in").addEventListener("click", function () {
+    const middle = (start + end) / 2, quarter = (end - start) / 4;
+    setView(middle - quarter, middle + quarter);
+  });
+  document.getElementById("fg-zoom-out").addEventListener("click", function () {
+    const middle = (start + end) / 2, duration = end - start;
+    setView(middle - duration, middle + duration);
+  });
+  document.getElementById("fg-pan-left").addEventListener("click", function () {
+    const offset = (end - start) / 4; setView(start - offset, end - offset);
+  });
+  document.getElementById("fg-pan-right").addEventListener("click", function () {
+    const offset = (end - start) / 4; setView(start + offset, end + offset);
+  });
+  document.getElementById("fg-reset").addEventListener("click", function () { setView(0, total); });
+  document.getElementById("fg-export").addEventListener("click", function () {
+    const source = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);
+    const url = URL.createObjectURL(new Blob([source], {type:"image/svg+xml;charset=utf-8"}));
+    const link = document.createElementNS("http://www.w3.org/1999/xhtml", "a");
+    link.href = url;
+    link.download = "traceforge-flamegraph-" + data.trace_id + ".svg";
+    link.click();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+  search.dispatchEvent(new Event("input"));
+  const restored = data.rows.findIndex(function (row) {
+    return row.span_id === svg.getAttribute("data-selected-span-id");
+  });
+  if (restored >= 0) select(restored);
+  updateView();
+}());
+]]></script>
+</svg>
