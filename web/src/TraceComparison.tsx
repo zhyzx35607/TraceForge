@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Clock3, GitCompareArrows, LoaderCircle, RefreshCw, Search, XCircle } from 'lucide-react'
+import TraceWaterfall from './TraceWaterfall'
 import { api } from './api'
+import type { ServiceTraceSpan } from './types'
 import './trace-comparison.css'
 
 type TraceChoice = { trace_id: string; span_count: number; services: string[]; started_at: string }
@@ -15,6 +17,7 @@ type CompareSpan = {
   duration_ms: number
   parent_span_id: string | null
   attributes: Record<string, unknown>
+  resource_attributes?: Record<string, unknown>
   status_code: number
   error: boolean
 }
@@ -69,7 +72,44 @@ type TraceComparisonResult = {
 const formatMs = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
 const formatPercent = (value: number | null) => value === null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+const formatSpanTime = (value: number) => new Date(value / 1_000_000).toLocaleString('zh-CN', { hour12: false })
 const formatAttribute = (value: unknown, present = value !== undefined) => present ? JSON.stringify(value) : '（不存在）'
+
+function waterfallSpan(span: CompareSpan): ServiceTraceSpan {
+  return {
+    ...span,
+    kind_name: '',
+    http_status_code: null,
+    grpc_status_code: null,
+  }
+}
+
+function traceSpans(result: TraceComparisonResult, side: 'baseline' | 'current'): ServiceTraceSpan[] {
+  const spans = result.span_deltas.flatMap(delta => delta[side] ? [waterfallSpan(delta[side])] : [])
+  return [...new Map(spans.map(span => [span.span_id, span])).values()]
+}
+
+function OriginalSpanDetails({ label, span }: { label: string; span: CompareSpan | null }) {
+  return <article className="trace-compare-original-span">
+    <h3>{label}原始调用详情</h3>
+    {span ? <>
+      <dl>
+        <div><dt>服务</dt><dd>{span.service}</dd></div>
+        <div><dt>操作</dt><dd>{span.name}</dd></div>
+        <div><dt>Span ID</dt><dd><code>{span.span_id}</code></dd></div>
+        <div><dt>父 Span ID</dt><dd><code>{span.parent_span_id || '根调用'}</code></dd></div>
+        <div><dt>开始时间</dt><dd>{formatSpanTime(span.start_time_unix_nano)}</dd></div>
+        <div><dt>结束时间</dt><dd>{formatSpanTime(span.end_time_unix_nano)}</dd></div>
+        <div><dt>耗时</dt><dd>{formatMs(span.duration_ms)}</dd></div>
+        <div><dt>状态</dt><dd>{span.error ? '错误' : '正常'} · {span.status_code}</dd></div>
+      </dl>
+      <div className="trace-compare-original-attributes">
+        <strong>Span 属性</strong><pre>{JSON.stringify(span.attributes, null, 2)}</pre>
+        <strong>资源属性</strong><pre>{JSON.stringify(span.resource_attributes ?? {}, null, 2)}</pre>
+      </div>
+    </> : <p>这条链路中没有对应调用。</p>}
+  </article>
+}
 
 function matchKind(span: SpanDelta): MatchKind {
   return span.match_kind ?? (!span.baseline ? 'added' : !span.current ? 'missing' : 'exact')
@@ -117,6 +157,7 @@ export default function TraceComparison() {
   const [minimumDelta, setMinimumDelta] = useState('')
   const [direction, setDirection] = useState<'all' | 'slower' | 'faster'>('all')
   const [errorFilter, setErrorFilter] = useState<'all' | 'has_error' | 'changed'>('all')
+  const [selectedMatchKey, setSelectedMatchKey] = useState<string | null>(null)
 
   async function loadTraces() {
     setTraceLoading(true)
@@ -154,12 +195,16 @@ export default function TraceComparison() {
     if (errorFilter === 'changed' && !span.error_changed) return false
     return true
   }) || []
+  const selectedDelta = visibleDeltas.find(span => span.match_key === selectedMatchKey) || null
+  const baselineSpans = result ? traceSpans(result, 'baseline') : []
+  const currentSpans = result ? traceSpans(result, 'current') : []
 
   async function compare() {
     if (!baselineId || !currentId || baselineId === currentId) return
     setCompareLoading(true)
     setCompareError('')
     setResult(null)
+    setSelectedMatchKey(null)
     try {
       const next = await api<TraceComparisonResult>('/traces/compare', {
         baseline_trace_id: baselineId,
@@ -209,6 +254,12 @@ export default function TraceComparison() {
     {compareLoading && <div className="trace-compare-loading"><LoaderCircle size={19} className="trace-compare-spin"/>正在计算链路差异…</div>}
     {result && <>
       <section className="trace-compare-results-heading"><div><span className="eyebrow">链路比较</span><h2>链路耗时与属性差异</h2></div><span>正数表示当前链路耗时增加</span></section>
+      <section className="trace-compare-total-delta" aria-label="总耗时变化">
+        <div><span>总耗时变化（当前 − 基线）</span><strong className={result.current.duration_ms > result.baseline.duration_ms ? 'delta-up' : result.current.duration_ms < result.baseline.duration_ms ? 'delta-down' : ''}>
+          {result.current.duration_ms - result.baseline.duration_ms > 0 ? '+' : ''}{formatMs(result.current.duration_ms - result.baseline.duration_ms)}
+        </strong></div>
+        <small>基线 {formatMs(result.baseline.duration_ms)} <ArrowRight size={12}/> 当前 {formatMs(result.current.duration_ms)}</small>
+      </section>
       <div className="trace-compare-summary-grid"><TraceSummaryCard label="基线" summary={result.baseline}/><TraceSummaryCard label="当前" summary={result.current} current/></div>
 
       <section className="trace-compare-service-panel">
@@ -226,8 +277,11 @@ export default function TraceComparison() {
           <label>变化方向<select aria-label="耗时变化方向" value={direction} onChange={event => setDirection(event.target.value as typeof direction)}><option value="all">全部</option><option value="slower">当前变慢</option><option value="faster">当前变快</option></select></label>
           <label>错误状态<select aria-label="按错误状态筛选" value={errorFilter} onChange={event => setErrorFilter(event.target.value as typeof errorFilter)}><option value="all">全部</option><option value="has_error">包含错误</option><option value="changed">错误状态变化</option></select></label>
         </div>
-        {visibleDeltas.length ? <div className="trace-compare-delta-list">{visibleDeltas.map(span => <article className={`trace-compare-delta ${span.error_changed ? 'has-error-change' : ''}`} key={span.match_key}>
+        {visibleDeltas.length ? <div className="trace-compare-delta-list">{visibleDeltas.map(span => <article className={`trace-compare-delta ${span.error_changed ? 'has-error-change' : ''}${selectedMatchKey === span.match_key ? ' selected' : ''}`} key={span.match_key}>
           <div className="trace-compare-delta-heading"><div><span>{span.service}</span><h3>{span.name}</h3><span className={`trace-compare-match-kind ${matchKind(span)}`}>{matchKindLabels[matchKind(span)]}</span>{span.on_critical_path && <i>关键路径</i>}</div><strong className={span.delta_ms === null ? '' : span.delta_ms > 0 ? 'delta-up' : span.delta_ms < 0 ? 'delta-down' : ''}>{span.delta_ms === null ? matchKind(span) === 'missing' ? '已移除' : '新增' : `${span.delta_ms > 0 ? '+' : ''}${formatMs(span.delta_ms)}`}<small>{formatPercent(span.delta_pct)}</small></strong></div>
+          <button type="button" className="trace-compare-select-delta" aria-pressed={selectedMatchKey === span.match_key} onClick={() => setSelectedMatchKey(span.match_key)}>
+            {selectedMatchKey === span.match_key ? '正在并排查看' : '并排查看调用'}
+          </button>
           <div className="trace-compare-delta-sides">
             <div><span>基线 · {formatMs(span.baseline?.duration_ms)}{span.baseline?.error ? ' · 错误' : ''}</span>{span.baseline ? <a href={timelineHref(span.baseline.trace_id, span.baseline.span_id)}>查看基线时间线 <ArrowRight size={12}/></a> : <small>未找到配对跨度</small>}</div>
             <div><span>当前 · {formatMs(span.current?.duration_ms)}{span.current?.error ? ' · 错误' : ''}</span>{span.current ? <a href={timelineHref(span.current.trace_id, span.current.span_id)}>查看当前时间线 <ArrowRight size={12}/></a> : <small>未找到配对跨度</small>}</div>
@@ -235,6 +289,33 @@ export default function TraceComparison() {
           <div className="trace-compare-attributes"><strong>属性变化</strong>{span.attribute_deltas.length ? <div>{span.attribute_deltas.map(attribute => <div className="trace-compare-attribute" key={`${attribute.scope ?? 'span'}:${attribute.key}`}><code>{attribute.scope === 'resource' ? '资源 · ' : ''}{attribute.key}</code><span title={formatAttribute(attribute.baseline, attribute.baseline_present)}>{formatAttribute(attribute.baseline, attribute.baseline_present)}</span><ArrowRight size={12}/><span title={formatAttribute(attribute.current, attribute.current_present)}>{formatAttribute(attribute.current, attribute.current_present)}</span></div>)}</div> : <p>属性无变化</p>}</div>
         </article>)}</div> : <div className="trace-compare-no-results"><Clock3 size={17}/><span>没有符合当前筛选条件的跨度差异。</span></div>}
       </section>
+      {selectedDelta && <section className="trace-compare-selected-panel" aria-label="所选调用并排详情">
+        <header><div><h2>所选调用并排详情</h2><p>{selectedDelta.service} · {selectedDelta.name} · {matchKindLabels[matchKind(selectedDelta)]}</p></div></header>
+        <div className="trace-compare-selected-sides">
+          <div className="trace-compare-selected-side">
+            <TraceWaterfall
+              traceId={result.baseline.trace_id}
+              spans={baselineSpans}
+              title="基线时间线"
+              idPrefix="trace-compare-baseline"
+              selectedSpanId={selectedDelta.baseline?.span_id}
+              readOnly
+            />
+            <OriginalSpanDetails label="基线" span={selectedDelta.baseline}/>
+          </div>
+          <div className="trace-compare-selected-side">
+            <TraceWaterfall
+              traceId={result.current.trace_id}
+              spans={currentSpans}
+              title="当前时间线"
+              idPrefix="trace-compare-current"
+              selectedSpanId={selectedDelta.current?.span_id}
+              readOnly
+            />
+            <OriginalSpanDetails label="当前" span={selectedDelta.current}/>
+          </div>
+        </div>
+      </section>}
     </>}
   </section>
 }

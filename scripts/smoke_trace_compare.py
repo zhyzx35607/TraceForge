@@ -23,7 +23,8 @@ FIXTURE_PATH = "examples/traces/slow-fast-db-comparison.json"
 FIXTURE = ROOT / FIXTURE_PATH
 BASELINE_ID = "a" * 32
 CURRENT_ID = "b" * 32
-UI_TEST = "src/TraceCompareSmoke.test.tsx"
+PLAYWRIGHT_MODULE = ROOT / ".factory-tmp" / "node_modules" / "playwright" / "index.mjs"
+PLAYWRIGHT_BROWSERS = ROOT / ".factory-tmp" / "browsers"
 
 
 def request(base_url: str, path: str, *, method: str = "GET", body: object | None = None):
@@ -68,23 +69,120 @@ def wait_for_service(process: subprocess.Popen, base_url: str, log_path: Path) -
     raise RuntimeError(f"TraceForge 服务在 60 秒内未就绪。服务日志：\n{output}")
 
 
-def run_ui_smoke(base_url: str, env: dict[str, str]) -> None:
-    ui_env = env.copy()
-    ui_env["VITE_TRACE_COMPARE_API_BASE"] = base_url
+def run_browser_smoke(base_url: str, env: dict[str, str]) -> dict:
+    if not PLAYWRIGHT_MODULE.is_file():
+        raise RuntimeError(f"缺少本地 Playwright 模块：{PLAYWRIGHT_MODULE}")
+    browser_env = env.copy()
+    browser_env["PLAYWRIGHT_BROWSERS_PATH"] = str(PLAYWRIGHT_BROWSERS)
+    browser_script = r'''import assert from 'node:assert/strict'
+import { chromium } from process.env.TRACEFORGE_PLAYWRIGHT_MODULE
+
+const baseUrl = process.env.TRACEFORGE_SMOKE_BASE_URL
+const fixturePath = process.env.TRACEFORGE_SMOKE_FIXTURE
+const baselineId = process.env.TRACEFORGE_SMOKE_BASELINE_ID
+const currentId = process.env.TRACEFORGE_SMOKE_CURRENT_ID
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
+const page = await browser.newPage()
+const pageErrors = []
+page.on('pageerror', error => pageErrors.push(error.message))
+
+try {
+  await page.goto(`${baseUrl}/?view=service_map`, { waitUntil: 'networkidle' })
+  const chooserPromise = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入 OTLP JSON' }).click()
+  const chooser = await chooserPromise
+  await chooser.setFiles(fixturePath)
+  await page.getByText('11 spans 已导入。', { exact: true }).waitFor({ timeout: 30000 })
+
+  await page.getByRole('button', { name: '链路对比' }).click()
+  await page.getByLabel('基线链路').selectOption(baselineId)
+  await page.getByLabel('当前链路').selectOption(currentId)
+  await page.getByRole('button', { name: '开始比较' }).click()
+  await page.getByRole('heading', { name: '链路耗时与属性差异' }).waitFor({ timeout: 30000 })
+  const comparisonText = await page.locator('.trace-comparison-page').innerText()
+  assert.match(comparisonText, /80\.00 ms/)
+  assert.match(comparisonText, /150\.00 ms/)
+  assert.match(comparisonText, /orders-db[\s\S]*?10\.00 ms[\s\S]*?70\.00 ms[\s\S]*?60\.00 ms/)
+
+  const cartCard = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: 'GET cart', exact: true }) })
+  await page.getByRole('heading', { name: 'GET cart', exact: true }).first().waitFor()
+  assert.equal(await page.getByText('新增调用', { exact: true }).count(), 2)
+  assert.ok(await cartCard.count() >= 2)
+  const addedCart = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: 'GET cart', exact: true }) }).filter({ hasText: '新增调用' }).first()
+  assert.equal(await addedCart.getByRole('heading', { name: 'GET cart', exact: true }).count(), 1)
+  await page.getByRole('heading', { name: 'POST /authorize', exact: true }).waitFor()
+  await page.getByText('近似对应', { exact: true }).waitFor()
+  const visibleAddedMarkers = await page.getByText('新增调用', { exact: true }).count()
+  const visibleApproximateMarker = await page.getByText('近似对应', { exact: true }).count() > 0
+
+  await page.getByRole('heading', { name: '基线原始调用详情' }).waitFor()
+  const baselineDetails = page.locator('.trace-compare-original-span').filter({ has: page.getByRole('heading', { name: '基线原始调用详情' }) })
+  assert.match(await baselineDetails.innerText(), /SELECT orders/)
+  assert.match(await baselineDetails.innerText(), /db\.system/)
+
+  const databaseCard = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: 'SELECT orders', exact: true }) })
+  const navigation = []
+  for (const side of ['基线', '当前']) {
+    const link = databaseCard.getByRole('link', { name: `查看${side}时间线` })
+    const href = await link.getAttribute('href')
+    assert.ok(href, `${side}时间线链接缺少地址`)
+    const target = new URL(href, baseUrl)
+    const traceId = target.searchParams.get('trace_id')
+    const spanId = target.searchParams.get('span_id')
+    assert.equal(traceId, side === '基线' ? baselineId : currentId)
+    assert.ok(spanId)
+    await link.click()
+    await page.getByText('目标 span', { exact: true }).waitFor({ timeout: 30000 })
+    const focusedSpan = page.locator(`#live-tail-span-${spanId}`)
+    await focusedSpan.waitFor()
+    assert.match(await focusedSpan.innerText(), /orders-db · SELECT orders/)
+    assert.match(page.url(), new RegExp(`trace_id=${traceId}`))
+    navigation.push({ side, trace_id: traceId, span_id: spanId, target_span_visible: true })
+    if (side === '基线') {
+      await page.goBack({ waitUntil: 'networkidle' })
+      await page.getByRole('heading', { name: '链路耗时与属性差异' }).waitFor({ timeout: 30000 })
+    }
+  }
+  assert.deepEqual(pageErrors, [])
+  console.log(`TRACE_COMPARE_BROWSER_REPORT=${JSON.stringify({
+    browser: 'Chromium',
+    entry: '服务地图 > 导入 OTLP JSON',
+    import_status: 'passed',
+    imported_spans: 11,
+    comparison_selection: { baseline_trace_id: baselineId, current_trace_id: currentId },
+    visible_added_markers: visibleAddedMarkers,
+    visible_approximate_marker: visibleApproximateMarker,
+    database_call_details_visible: true,
+    timeline_navigation: navigation,
+    browser_page_errors: pageErrors,
+  })}`)
+} finally {
+  await browser.close()
+}
+'''
     result = subprocess.run(
-        ["npm", "test", "--", UI_TEST],
-        cwd=ROOT / "web",
-        env=ui_env,
+        ["node", "--input-type=module", "-e", browser_script],
+        cwd=ROOT,
+        env={
+            **browser_env,
+            "TRACEFORGE_PLAYWRIGHT_MODULE": PLAYWRIGHT_MODULE.as_uri(),
+            "TRACEFORGE_SMOKE_BASE_URL": base_url,
+            "TRACEFORGE_SMOKE_FIXTURE": str(FIXTURE),
+            "TRACEFORGE_SMOKE_BASELINE_ID": BASELINE_ID,
+            "TRACEFORGE_SMOKE_CURRENT_ID": CURRENT_ID,
+        },
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=180,
         check=False,
     )
     output = result.stdout + result.stderr
     if result.returncode != 0:
-        raise RuntimeError("链路比较 UI 集成冒烟失败：\n" + output[-8000:])
-    if not re.search(r"^\s*Tests?\s+1 passed(?:\s+\(1\))?\s*$", output, re.MULTILINE):
-        raise RuntimeError("UI 冒烟没有确认恰好执行并通过一个真实 API 用例。\n" + output[-4000:])
+        raise RuntimeError("真实 Chromium 链路比较冒烟失败：\n" + output[-8000:])
+    report_line = next((line for line in output.splitlines() if line.startswith("TRACE_COMPARE_BROWSER_REPORT=")), None)
+    if not report_line:
+        raise RuntimeError("Chromium 冒烟未返回浏览器运行记录。\n" + output[-4000:])
+    return json.loads(report_line.partition("=")[2])
 
 
 def main() -> int:
@@ -111,7 +209,7 @@ def main() -> int:
             env.pop(name, None)
         env.update({
             "TMPDIR": raw_data_dir,
-            "npm_config_cache": str(output_dir / "npm-cache"),
+            "npm_config_cache": str(ROOT / ".factory-tmp" / "npm-cache"),
             "TRACEFORGE_DATA_DIR": raw_data_dir,
             "TRACEFORGE_ALLOWED_ROOTS": "[]",
             "TRACEFORGE_DEMO_ONLY": "1",
@@ -137,11 +235,12 @@ def main() -> int:
             bundle_status, _ = request(base_url, bundle_match.group(1))
             assert bundle_status == 200, "构建好的应用 bundle 无法加载"
 
+            browser = run_browser_smoke(base_url, env)
             import_status, imported_bytes = request(
                 base_url, "/api/traces/import", method="POST", body=fixture,
             )
             imported = json.loads(imported_bytes)
-            assert import_status == 201 and imported.get("accepted") == 11, imported
+            assert import_status == 201 and imported.get("accepted") == 0, imported
 
             search_status, selection = get_json(
                 base_url,
@@ -193,7 +292,6 @@ def main() -> int:
                         "present_in_timeline": True,
                     }
 
-            run_ui_smoke(base_url, env)
             report = {
                 "status": "passed",
                 "verified_at_utc": datetime.now(UTC).isoformat(),
@@ -231,15 +329,7 @@ def main() -> int:
                     "timeline_targets": timeline_targets,
                 },
                 "ui": {
-                    "entry": "应用侧栏 > 链路对比",
-                    "test_file": UI_TEST,
-                    "test_count": 1,
-                    "result": "React 交互测试已连接运行中的真实 HTTP 服务并通过",
-                    "checks": [
-                        "通过搜索结果选择基线和当前 Trace 并提交比较",
-                        "显示总耗时、服务耗时和调用差异",
-                        "点击基线与当前差异链接并核对目标时间线 Span",
-                    ],
+                    **browser,
                 },
             }
         finally:
