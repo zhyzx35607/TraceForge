@@ -4,13 +4,120 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import TraceComparison from './TraceComparison'
 
+let restoreClipboard: (() => void) | undefined
+let restoreURL: (() => void) | undefined
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  restoreClipboard?.()
+  restoreURL?.()
+  restoreClipboard = undefined
+  restoreURL = undefined
   window.history.replaceState({}, '', '/')
 })
 
 describe('链路并排比较', () => {
+  it('无效分享链接只尝试一次，之后手动选择不会触发意外比较', async () => {
+    const missingBaseline = 'a'.repeat(32)
+    const missingCurrent = 'b'.repeat(32)
+    const baselineId = 'c'.repeat(32)
+    const currentId = 'd'.repeat(32)
+    const traces = [
+      { trace_id: baselineId, span_count: 1, services: ['checkout'], started_at: '2026-01-01T00:00:00Z' },
+      { trace_id: currentId, span_count: 1, services: ['checkout'], started_at: '2026-01-02T00:00:00Z' },
+    ]
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), window.location.origin).pathname
+      if (path === '/api/traces/search') return Response.json({ traces, total: traces.length })
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    window.history.replaceState({}, '', `/?view=trace_compare&baseline_trace_id=${missingBaseline}&current_trace_id=${missingCurrent}`)
+    const user = userEvent.setup()
+    render(<TraceComparison/>)
+
+    expect((await screen.findByRole('alert')).textContent).toContain('分享链接中的链路不存在')
+    await user.selectOptions(screen.getByRole('combobox', { name: '基线链路' }), baselineId)
+    await user.selectOptions(screen.getByRole('combobox', { name: '当前链路' }), currentId)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('打开分享链接后自动比较，并可下载 HTML 报告和复制新的分享链接', async () => {
+    const baselineId = 'e'.repeat(32)
+    const currentId = 'f'.repeat(32)
+    const traces = [
+      { trace_id: baselineId, span_count: 1, services: ['checkout'], started_at: '2026-01-01T00:00:00Z' },
+      { trace_id: currentId, span_count: 1, services: ['checkout'], started_at: '2026-01-02T00:00:00Z' },
+    ]
+    const comparison = {
+      baseline: { trace_id: baselineId, duration_ms: 100, critical_path_ms: 90, critical_path: [], services: [] },
+      current: { trace_id: currentId, duration_ms: 125, critical_path_ms: 110, critical_path: [], services: [] },
+      service_deltas: [], span_deltas: [],
+    }
+    const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), window.location.origin)
+      if (url.pathname === '/api/traces/search') return Response.json({ traces, total: traces.length })
+      if (url.pathname === '/api/traces/compare') return Response.json(comparison)
+      if (url.pathname === '/api/traces/compare/report') return new Response('<html>trace comparison</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+      throw new Error(`Unexpected API path ${url.pathname} ${init?.method || ''}`)
+    })
+    vi.stubGlobal('fetch', request)
+    window.history.replaceState({}, '', `/?view=trace_compare&baseline_trace_id=${baselineId}&current_trace_id=${currentId}`)
+
+    const writeText = vi.fn(async (_text: string) => {})
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    restoreClipboard = () => clipboardDescriptor
+      ? Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
+      : Reflect.deleteProperty(navigator, 'clipboard')
+    const createObjectURL = vi.fn(() => 'blob:comparison-report')
+    const urlDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+    Object.defineProperties(URL, {
+      createObjectURL: { configurable: true, value: createObjectURL },
+      revokeObjectURL: { configurable: true, value: vi.fn() },
+    })
+    restoreURL = () => {
+      if (urlDescriptor) Object.defineProperty(URL, 'createObjectURL', urlDescriptor)
+      else Reflect.deleteProperty(URL, 'createObjectURL')
+      Reflect.deleteProperty(URL, 'revokeObjectURL')
+    }
+    const downloads: { href: string; filename: string }[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push({ href: this.href, filename: this.download })
+    })
+
+    const user = userEvent.setup()
+    render(<TraceComparison/>)
+
+    expect(await screen.findByRole('heading', { name: '链路耗时与属性差异' })).toBeTruthy()
+    expect(screen.getByText('+25.00 ms')).toBeTruthy()
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/api/traces/compare', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ baseline_trace_id: baselineId, current_trace_id: currentId }),
+    })))
+
+    await user.click(screen.getByRole('button', { name: '下载对比报告' }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      `/api/traces/compare/report?baseline_trace_id=${baselineId}&current_trace_id=${currentId}`,
+      expect.objectContaining({ cache: 'no-store' }),
+    ))
+    expect(downloads).toEqual([{
+      href: 'blob:comparison-report',
+      filename: `traceforge-comparison-${baselineId.slice(0, 8)}-${currentId.slice(0, 8)}.html`,
+    }])
+    expect((await screen.findByRole('status')).textContent).toContain('对比报告已下载。')
+
+    await user.click(screen.getByRole('button', { name: '复制分享链接' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const shared = new URL(writeText.mock.calls[0][0])
+    expect(shared.searchParams.get('view')).toBe('trace_compare')
+    expect(shared.searchParams.get('baseline_trace_id')).toBe(baselineId)
+    expect(shared.searchParams.get('current_trace_id')).toBe(currentId)
+    expect((await screen.findByRole('status')).textContent).toContain('比较分享链接已复制。')
+  })
+
   it('选择两条 Trace 后按服务、耗时和错误筛选，并生成对应时间线链接', async () => {
     const baselineId = 'a'.repeat(32)
     const currentId = 'b'.repeat(32)

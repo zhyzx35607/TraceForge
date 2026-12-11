@@ -75,14 +75,17 @@ def run_browser_smoke(base_url: str, env: dict[str, str]) -> dict:
     browser_env = env.copy()
     browser_env["PLAYWRIGHT_BROWSERS_PATH"] = str(PLAYWRIGHT_BROWSERS)
     browser_script = r'''import assert from 'node:assert/strict'
-import { chromium } from process.env.TRACEFORGE_PLAYWRIGHT_MODULE
+import { readFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+const { chromium } = await import(process.env.TRACEFORGE_PLAYWRIGHT_MODULE)
 
 const baseUrl = process.env.TRACEFORGE_SMOKE_BASE_URL
 const fixturePath = process.env.TRACEFORGE_SMOKE_FIXTURE
 const baselineId = process.env.TRACEFORGE_SMOKE_BASELINE_ID
 const currentId = process.env.TRACEFORGE_SMOKE_CURRENT_ID
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
-const page = await browser.newPage()
+const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+const page = await context.newPage()
 const pageErrors = []
 page.on('pageerror', error => pageErrors.push(error.message))
 
@@ -103,6 +106,34 @@ try {
   assert.match(comparisonText, /80\.00 ms/)
   assert.match(comparisonText, /150\.00 ms/)
   assert.match(comparisonText, /订单数据库[\s\S]*?10\.00 ms[\s\S]*?70\.00 ms[\s\S]*?60\.00 ms/)
+
+  const reportDownloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载对比报告' }).click()
+  const reportDownload = await reportDownloadPromise
+  assert.match(reportDownload.suggestedFilename(), /^traceforge-comparison-/)
+  const reportPath = await reportDownload.path()
+  assert.ok(reportPath, '报告下载缺少本地文件')
+  const reportHtml = await readFile(reportPath, 'utf8')
+  assert.match(reportHtml, /<title>TraceForge 链路比较报告<\/title>/)
+  assert.match(reportHtml, /<h1>链路耗时比较<\/h1>/)
+  assert.match(reportHtml, /80\.00 ms/)
+  assert.match(reportHtml, /150\.00 ms/)
+  assert.match(reportHtml, /订单数据库/)
+  const reportPage = await context.newPage()
+  await reportPage.goto(pathToFileURL(reportPath).href)
+  assert.equal(await reportPage.title(), 'TraceForge 链路比较报告')
+  assert.equal(await reportPage.getByRole('heading', { name: '链路耗时比较' }).count(), 1)
+  const openedReportText = await reportPage.locator('body').innerText()
+  assert.match(openedReportText, /80\.000 ms/)
+  assert.match(openedReportText, /150\.000 ms/)
+  assert.match(openedReportText, /订单数据库/)
+
+  await page.getByRole('button', { name: '复制分享链接' }).click()
+  const sharedUrl = await page.evaluate(() => navigator.clipboard.readText())
+  const shared = new URL(sharedUrl, baseUrl)
+  assert.equal(shared.searchParams.get('view'), 'trace_compare')
+  assert.equal(shared.searchParams.get('baseline_trace_id'), baselineId)
+  assert.equal(shared.searchParams.get('current_trace_id'), currentId)
 
   const cartCard = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: '读取购物车', exact: true }) })
   await page.getByRole('heading', { name: '读取购物车', exact: true }).first().waitFor()
@@ -150,6 +181,14 @@ try {
     import_status: 'passed',
     imported_spans: 11,
     comparison_selection: { baseline_trace_id: baselineId, current_trace_id: currentId },
+    comparison_report: {
+      downloaded: true,
+      filename: reportDownload.suggestedFilename(),
+      opened_in_browser: true,
+      contains_total_durations: reportHtml.includes('80.00 ms') && reportHtml.includes('150.00 ms'),
+      contains_database_call: reportHtml.includes('订单数据库'),
+    },
+    share_link: sharedUrl,
     visible_added_markers: visibleAddedMarkers,
     visible_approximate_marker: visibleApproximateMarker,
     database_call_details_visible: true,
@@ -190,8 +229,7 @@ def main() -> int:
     parser.add_argument(
         "--report",
         type=Path,
-        default=ROOT / "docs" / "evidence" / "trace-compare-smoke.json",
-        help="将可复核的冒烟证据写入 JSON 文件",
+        help="可选：将冒烟证据写入仓库外的 JSON 文件；默认仅输出到终端",
     )
     args = parser.parse_args()
 
@@ -340,8 +378,12 @@ def main() -> int:
                 process.kill()
                 process.wait(timeout=5)
 
-    args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if args.report:
+        report_path = args.report.resolve()
+        if report_path.is_relative_to(ROOT.resolve()):
+            parser.error("--report 必须指向仓库外路径，避免将运行证据写入仓库")
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 

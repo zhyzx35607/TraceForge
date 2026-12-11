@@ -128,6 +128,44 @@ export async function downloadTraceIncidentReport(traceId: string) {
   }
 }
 
+export async function downloadTraceComparisonReport(baselineTraceId: string, currentTraceId: string) {
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 15000)
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  try {
+    const query = new URLSearchParams({ baseline_trace_id: baselineTraceId, current_trace_id: currentTraceId })
+    const response = await fetch(`/api/traces/compare/report?${query.toString()}`, {
+      headers: { 'X-TraceForge-User': userId(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    if (!response.ok) {
+      const data = await response.json().catch(() => null)
+      const detail = typeof data?.detail === 'string' ? data.detail : `对比报告下载失败（HTTP ${response.status}）`
+      throw new Error(response.status === 401 ? `访问凭证无效或缺失。请在连接设置中填写 API Token。${detail}` : detail)
+    }
+    const contentType = response.headers.get('Content-Type')?.split(';')[0].trim()
+    if (contentType !== 'text/html') throw new Error('服务没有返回 HTML 对比报告，请确认后端已更新并重试。')
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    try {
+      link.href = url
+      link.download = `traceforge-comparison-${baselineTraceId.slice(0, 8)}-${currentTraceId.slice(0, 8)}.html`
+      document.body.append(link)
+      link.click()
+    } finally {
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('对比报告下载超时，请检查后端服务并重试。')
+    if (error instanceof TypeError) throw new Error('无法下载对比报告，请检查后端连接并重试。')
+    throw error
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
 export async function downloadInvestigationExport(id: string, format: 'html' | 'markdown') {
   const token = sessionStorage.getItem(TOKEN_KEY)
   const response = await fetch(`/api/investigations/${encodeURIComponent(id)}/export?format=${format}`, {

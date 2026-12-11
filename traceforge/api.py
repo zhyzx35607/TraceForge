@@ -15,6 +15,7 @@ import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
+from html import escape as html_escape
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -104,6 +105,69 @@ def capture_exception_type(span: dict) -> str | None:
         return None
     from .retrieval import redact
     return redact(value.strip())[:256]
+
+
+def _render_trace_comparison_report(report: dict) -> str:
+    """Render a portable, self-contained report from a stored trace comparison."""
+    baseline = report["baseline"]
+    current = report["current"]
+    baseline_duration = float(baseline["duration_ms"])
+    current_duration = float(current["duration_ms"])
+    duration_delta = float(report.get("duration_delta_ms", current_duration - baseline_duration))
+    duration_pct = report.get("duration_delta_pct")
+
+    def duration(value: float | None) -> str:
+        return "—" if value is None else f"{value:.3f} ms"
+
+    def delta(value: float | None, pct: float | None) -> str:
+        if value is None:
+            return "—"
+        percent_text = "" if pct is None else f"（{pct:+.1f}%）"
+        return f"{value:+.3f} ms {percent_text}"
+
+    rows = []
+    for step in report.get("span_deltas", []):
+        before = step.get("baseline")
+        after = step.get("current")
+        match_kind = step.get("match_kind")
+        status = {"added": "新增步骤", "missing": "消失步骤"}.get(
+            match_kind, "耗时变化" if step.get("delta_ms") else "基本持平"
+        )
+        rows.append(
+            "<tr>"
+            f"<td>{html_escape(str(step.get('name', '未知步骤')), quote=True)}"
+            f"<small>{html_escape(str(step.get('service', '未知服务')), quote=True)}</small></td>"
+            f"<td>{duration(before.get('duration_ms') if before else None)}</td>"
+            f"<td>{duration(after.get('duration_ms') if after else None)}</td>"
+            f"<td>{html_escape(delta(step.get('delta_ms'), step.get('delta_pct')), quote=True)}</td>"
+            f"<td>{status}</td>"
+            "</tr>"
+        )
+    if not rows:
+        rows.append('<tr><td colspan="5" class="empty">没有可比较的步骤。</td></tr>')
+
+    baseline_id = html_escape(str(baseline["trace_id"]), quote=True)
+    current_id = html_escape(str(current["trace_id"]), quote=True)
+    overall_class = "slower" if duration_delta > 0 else "faster" if duration_delta < 0 else "same"
+    total_change = html_escape(delta(duration_delta, duration_pct), quote=True)
+    return f'''<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceForge 链路比较报告</title>
+<style>
+body{{margin:0;background:#0b1220;color:#e8f0fa;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}}
+main{{max-width:1100px;margin:36px auto;padding:0 20px}}h1{{margin-bottom:6px}}p,small{{color:#91a4bd}}.summary{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:24px 0}}
+.card,section{{background:#111c2d;border:1px solid #263750;border-radius:12px;padding:18px}}.card label,.card small{{display:block;color:#91a4bd}}.card strong{{display:block;font-size:22px;margin:8px 0;overflow-wrap:anywhere}}.slower{{color:#fb7185}}.faster{{color:#36d399}}.same{{color:#e8f0fa}}
+section{{overflow-x:auto}}table{{width:100%;border-collapse:collapse;min-width:650px}}th{{color:#91a4bd;text-align:left;font-size:12px}}th,td{{padding:12px;border-bottom:1px solid #263750;vertical-align:top}}td small{{display:block}}.empty{{text-align:center;color:#91a4bd}}
+@media(max-width:650px){{main{{margin:22px auto}}.summary{{grid-template-columns:1fr}}}}
+</style></head><body><main>
+<h1>链路耗时比较</h1><p>报告依据 TraceForge 中已导入的追踪数据生成。</p>
+<div class="summary">
+<article class="card"><label>基线运行</label><strong>{duration(baseline_duration)}</strong><small>Trace ID：{baseline_id}</small></article>
+<article class="card"><label>当前运行</label><strong>{duration(current_duration)}</strong><small>Trace ID：{current_id}</small></article>
+<article class="card"><label>总耗时变化（当前 − 基线）</label><strong class="{overall_class}">{total_change}</strong><small>百分比以基线总耗时为基准</small></article>
+</div>
+<section><h2>步骤对比</h2><table><thead><tr><th>步骤 / 服务</th><th>基线耗时</th><th>当前耗时</th><th>变化</th><th>状态</th></tr></thead><tbody>{''.join(rows)}</tbody></table></section>
+</main></body></html>'''
 
 
 def docker_available() -> bool:
@@ -452,6 +516,36 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             return compare_imported_traces(baseline, current)
         except TraceCompareError as exc:
             raise HTTPException(422, f"链路数据无法比较：{exc}") from exc
+
+    @app.get("/api/traces/compare/report")
+    def download_trace_comparison_report(
+        baseline_trace_id: str = Query(..., pattern=r"^[0-9a-fA-F]{32}$"),
+        current_trace_id: str = Query(..., pattern=r"^[0-9a-fA-F]{32}$"),
+    ):
+        from .trace_compare import TraceCompareError, compare_imported_traces
+
+        baseline_id = baseline_trace_id.lower()
+        current_id = current_trace_id.lower()
+        if baseline_id == current_id:
+            raise HTTPException(422, "请选择两条不同的链路")
+        baseline = store.trace_details(baseline_id)
+        current = store.trace_details(current_id)
+        if not baseline or not current:
+            raise HTTPException(404, "比较所需的链路不存在")
+        try:
+            report = compare_imported_traces(baseline, current)
+        except TraceCompareError as exc:
+            raise HTTPException(422, f"链路数据无法比较：{exc}") from exc
+
+        filename = f"trace-comparison-{baseline_id[:8]}-{current_id[:8]}.html"
+        return Response(
+            content=_render_trace_comparison_report(report),
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.get("/api/traces/search")
     def search_traces(search: str = "", service: str | None = Query(None, max_length=256),

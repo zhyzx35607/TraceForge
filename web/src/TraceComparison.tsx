@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Clock3, GitCompareArrows, LoaderCircle, RefreshCw, Search, XCircle } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Clipboard, Clock3, Download, GitCompareArrows, LoaderCircle, RefreshCw, Search, XCircle } from 'lucide-react'
 import TraceWaterfall from './TraceWaterfall'
-import { api } from './api'
+import { api, downloadTraceComparisonReport } from './api'
 import type { ServiceTraceSpan } from './types'
 import './trace-comparison.css'
 
@@ -158,6 +158,12 @@ export default function TraceComparison() {
   const [direction, setDirection] = useState<'all' | 'slower' | 'faster'>('all')
   const [errorFilter, setErrorFilter] = useState<'all' | 'has_error' | 'changed'>('all')
   const [selectedMatchKey, setSelectedMatchKey] = useState<string | null>(null)
+  const [actionMessage, setActionMessage] = useState('')
+  const [actionError, setActionError] = useState('')
+  const autoCompare = useRef((() => {
+    const query = new URLSearchParams(window.location.search)
+    return query.get('view') === 'trace_compare' && !!query.get('baseline_trace_id') && !!query.get('current_trace_id')
+  })())
 
   async function loadTraces() {
     setTraceLoading(true)
@@ -222,6 +228,49 @@ export default function TraceComparison() {
     }
   }
 
+  useEffect(() => {
+    console.log('AUTO', autoCompare.current, traceLoading, traceError, traces.length, baselineId, currentId)
+    if (!autoCompare.current || traceLoading || traceError || !traces.length) return
+    autoCompare.current = false
+    if (!selectedBaseline || !selectedCurrent) {
+      setCompareError('分享链接中的链路不存在，请重新选择两条链路。')
+      return
+    }
+    if (baselineId === currentId) {
+      setCompareError('分享链接中的两条链路相同，请选择不同的链路进行比较。')
+      return
+    }
+    void compare()
+  }, [traceLoading, traceError, traces, selectedBaseline, selectedCurrent, baselineId, currentId])
+
+  async function downloadReport() {
+    setActionMessage('')
+    setActionError('')
+    try {
+      await downloadTraceComparisonReport(result!.baseline.trace_id, result!.current.trace_id)
+      setActionMessage('对比报告已下载。')
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  async function copyShareLink() {
+    setActionMessage('')
+    setActionError('')
+    const url = new URL('/', window.location.origin)
+    url.search = new URLSearchParams({
+      view: 'trace_compare',
+      baseline_trace_id: result!.baseline.trace_id,
+      current_trace_id: result!.current.trace_id,
+    }).toString()
+    try {
+      await navigator.clipboard.writeText(url.toString())
+      setActionMessage('比较分享链接已复制。')
+    } catch {
+      setActionError('复制分享链接失败，请确认浏览器允许访问剪贴板。')
+    }
+  }
+
   const selectionReady = selectedBaseline && selectedCurrent && baselineId !== currentId && !traceLoading
 
   return <section className="trace-comparison-page">
@@ -234,11 +283,11 @@ export default function TraceComparison() {
       <div className="trace-compare-picker-heading"><div><h2>选择两条链路</h2><p>{traceLoading ? '正在读取已导入链路…' : `共找到 ${traces.length} 条已导入链路`}</p></div><label className="trace-compare-search"><Search size={14}/><input aria-label="搜索链路" placeholder="按链路 ID 或服务搜索" value={traceSearch} onChange={event => setTraceSearch(event.target.value)}/></label></div>
       {traceError && <div className="trace-compare-error" role="alert"><XCircle size={15}/>{traceError}</div>}
       <div className="trace-compare-selectors">
-        <label><span>基线链路</span><select aria-label="基线链路" value={baselineId} onChange={event => { setBaselineId(event.target.value); setResult(null) }} disabled={traceLoading || compareLoading}>
+        <label><span>基线链路</span><select aria-label="基线链路" value={baselineId} onChange={event => { setBaselineId(event.target.value); setResult(null); setCompareError('') }} disabled={traceLoading || compareLoading}>
           <option value="">请选择基线链路</option>{visibleTraces.map(trace => <option key={trace.trace_id} value={trace.trace_id}>{formatTime(trace.started_at)} · {trace.services.join('、')} · {trace.span_count} 个跨度 · {trace.trace_id}</option>)}
         </select>{selectedBaseline && <small>{selectedBaseline.span_count} 个跨度 · {selectedBaseline.services.join('、')}</small>}</label>
         <ArrowRight className="trace-compare-pair-arrow" size={17}/>
-        <label><span>当前链路</span><select aria-label="当前链路" value={currentId} onChange={event => { setCurrentId(event.target.value); setResult(null) }} disabled={traceLoading || compareLoading}>
+        <label><span>当前链路</span><select aria-label="当前链路" value={currentId} onChange={event => { setCurrentId(event.target.value); setResult(null); setCompareError('') }} disabled={traceLoading || compareLoading}>
           <option value="">请选择当前链路</option>{visibleTraces.map(trace => <option key={trace.trace_id} value={trace.trace_id}>{formatTime(trace.started_at)} · {trace.services.join('、')} · {trace.span_count} 个跨度 · {trace.trace_id}</option>)}
         </select>{selectedCurrent && <small>{selectedCurrent.span_count} 个跨度 · {selectedCurrent.services.join('、')}</small>}</label>
         <button className="button primary trace-compare-submit" onClick={() => void compare()} disabled={!selectionReady || compareLoading}>
@@ -253,7 +302,12 @@ export default function TraceComparison() {
     {compareError && <div className="trace-compare-error" role="alert"><XCircle size={15}/>{compareError}</div>}
     {compareLoading && <div className="trace-compare-loading"><LoaderCircle size={19} className="trace-compare-spin"/>正在计算链路差异…</div>}
     {result && <>
-      <section className="trace-compare-results-heading"><div><span className="eyebrow">链路比较</span><h2>链路耗时与属性差异</h2></div><span>正数表示当前链路耗时增加</span></section>
+      <section className="trace-compare-results-heading"><div><span className="eyebrow">链路比较</span><h2>链路耗时与属性差异</h2></div><div className="trace-compare-result-actions">
+        <span>正数表示当前链路耗时增加</span>
+        <div><button type="button" className="button secondary small" onClick={() => void downloadReport()}><Download size={13}/>下载对比报告</button><button type="button" className="button secondary small" onClick={() => void copyShareLink()}><Clipboard size={13}/>复制分享链接</button></div>
+        {actionMessage && <span className="trace-compare-action-message" role="status">{actionMessage}</span>}
+        {actionError && <span className="trace-compare-action-error" role="alert">{actionError}</span>}
+      </div></section>
       <section className="trace-compare-total-delta" aria-label="总耗时变化">
         <div><span>总耗时变化（当前 − 基线）</span><strong className={result.current.duration_ms > result.baseline.duration_ms ? 'delta-up' : result.current.duration_ms < result.baseline.duration_ms ? 'delta-down' : ''}>
           {result.current.duration_ms - result.baseline.duration_ms > 0 ? '+' : ''}{formatMs(result.current.duration_ms - result.baseline.duration_ms)}

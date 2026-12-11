@@ -486,12 +486,18 @@ def compare_imported_traces(baseline_spans: list[dict[str, Any]], current_spans:
     current = _imported_trace(current_spans, "当前")
     baseline_analysis = _critical_path_analysis(baseline)
     current_analysis = _critical_path_analysis(current)
+    baseline_summary = _imported_summary(baseline, baseline_analysis)
+    current_summary = _imported_summary(current, current_analysis)
+    baseline_duration = baseline_summary["duration_ms"]
+    current_duration = current_summary["duration_ms"]
     critical_keys = set()
     for analysis, by_id in (baseline_analysis, current_analysis):
         critical_keys.update(by_id[span_id]["match_key"] for span_id in analysis["critical_path"])
     return {
-        "baseline": _imported_summary(baseline, baseline_analysis),
-        "current": _imported_summary(current, current_analysis),
+        "baseline": baseline_summary,
+        "current": current_summary,
+        "duration_delta_ms": round(current_duration - baseline_duration, 6),
+        "duration_delta_pct": _percent_change(baseline_duration, current_duration),
         "service_deltas": _imported_service_deltas(baseline, current),
         "span_deltas": _imported_span_deltas(baseline, current, critical_keys),
     }

@@ -17,7 +17,7 @@
 - **重放链路请求。** 在请求详情中按 trace 记录生成 cURL、Python 或 JSON 示例，可编辑请求字段并复制命令；敏感请求头默认隐藏，选择保留时只输出环境变量占位符。
 - **生成故障分析报告。** 从链路详情预览请求信息、耗时概览、异常调用和链路时间线，并下载简体中文 Markdown，便于贴入问题跟踪单或分享给团队。
 - **分享排查报告。** 在链路详情预览并导出独立 HTML 报告，保留时间线、请求信息和错误摘要，可在预览中选择隐藏敏感字段。下载内容与预览一致，接收者无需登录 TraceForge 即可打开。
-- **比较性能。** 并排比较两条链路的耗时、关键路径、服务和 span 属性，也可将两份 JSONL trace 生成为独立 HTML 对比报告。
+- **比较已导入链路。** 选择两次已保存的追踪运行，查看总耗时、服务和步骤变化，并打开或下载独立 HTML 对比报告；也可用命令行比较 JSONL trace。
 - **检查代码并验证修复。** 搜索源码、读取准确行号、参考 Git 和可选的 GitHub 信息，提出带引用的补丁。审批绑定补丁摘要，修复前后的测试在独立副本中运行。
 - **支持离线演示。** 固定样例回放无需模型密钥；它会明确标记为回放，不代表真实模型调用或模型修复能力。
 
@@ -227,7 +227,18 @@ python3 examples/service_calls/run.py --service-map | curl -sS -X POST http://12
 
 固定 OTLP 示例 `examples/traces/repro-case-demo.json` 也适合快速浏览。链路 `eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` 包含 `traceforge-demo-client` 和 `traceforge` 两个服务，示例 span 耗时分别为 12 ms 和 7 ms。导入后打开该链路，可在服务汇总中查看两个服务，再点击服务项下钻到对应请求。
 
-### 并排比较快慢链路
+### 比较两次已导入的追踪链路
+
+在服务地图导入两次运行的 OTLP JSON 后，从侧栏打开“链路对比”。刷新链路列表，分别选择“基线链路”和“当前链路”，点击“开始比较”。页面会按服务和调用信息对齐步骤，显示耗时变化以及当前运行中新增或已消失的调用；总耗时差值按“当前 − 基线”计算，正数表示当前运行更慢。选择某项可并排查看两侧时间线和调用详情。
+
+对比结果下方可点击“打开对比报告”，在浏览器中打开或保存独立 HTML 报告。报告从本地已保存的两条链路生成，包含总耗时和步骤变化。也可直接调用报告接口下载；将示例中的链路 ID 换成已导入运行的 ID：
+
+```sh
+curl -sS 'http://127.0.0.1:8710/api/traces/compare/report?baseline_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&current_trace_id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
+  -o "$TMPDIR/trace-comparison.html"
+```
+
+#### 用慢、快样例核对差异
 
 启动 TraceForge 后，在“服务地图”使用“导入 OTLP JSON”入口加载 `examples/traces/slow-fast-db-comparison.json`，再从侧栏打开“链路对比”。搜索 `订单数据库`，将 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 选为基线、`bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 选为当前链路并开始比较。样例中基线总耗时为 80 ms，当前为 150 ms，总耗时增加 70 ms；`订单数据库` 的“查询订单”从 10 ms 增至 70 ms，增加 60 ms。当前链路多出第二次“读取购物车”调用及 `POST /授权`；重复“读取购物车”调用按出现顺序对应，“GET /库存”因父调用路径变化标为“近似对应”。差异项会并排显示两侧时间线并提供原始调用详情，选择某一侧即可定位对应时间线。服务耗时是该服务所有 span 耗时之和，嵌套 span 可能重叠。
 

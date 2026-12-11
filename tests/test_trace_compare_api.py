@@ -32,6 +32,7 @@ def test_imported_fixture_pair_compares_spans_and_keeps_timeline_targets(tmp_pat
     for span in current_spans:
         span["traceId"] = CURRENT_ID
     current_spans[0]["endTimeUnixNano"] = "1700000000300000000"
+    current_spans.pop()  # one real span disappears between the imported runs
 
     app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
     with TestClient(app) as client:
@@ -63,9 +64,25 @@ def test_imported_fixture_pair_compares_spans_and_keeps_timeline_targets(tmp_pat
         report = comparison.json()
 
         assert (report["baseline"]["duration_ms"], report["current"]["duration_ms"]) == (250, 300)
+        assert (report["duration_delta_ms"], report["duration_delta_pct"]) == (50, 20.0)
         sql_delta = next(row for row in report["span_deltas"] if row["name"] == "SELECT orders")
         assert sql_delta["delta_ms"] == 60
         assert sql_delta["error_changed"] is True
+        missing_query = next(row for row in report["span_deltas"] if row["name"] == "orders query")
+        assert (missing_query["match_kind"], missing_query["baseline"] is not None,
+                missing_query["current"]) == ("missing", True, None)
+        exported = client.get("/api/traces/compare/report", params={
+            "baseline_trace_id": BASELINE_ID,
+            "current_trace_id": CURRENT_ID,
+        })
+        assert exported.status_code == 200
+        assert exported.headers["content-type"].startswith("text/html")
+        assert 'attachment; filename="trace-comparison-aaaaaaaa-bbbbbbbb.html"' == exported.headers[
+            "content-disposition"
+        ]
+        assert all(value in exported.text for value in (
+            BASELINE_ID, CURRENT_ID, "250.000 ms", "300.000 ms", "+50.000 ms", "消失步骤",
+        ))
         assert next(row for row in sql_delta["attribute_deltas"] if row["key"] == "peer.service") == {
             "key": "peer.service", "baseline": "orders-db-v1", "current": "orders-db-v2",
             "baseline_present": True, "current_present": True, "scope": "span",
@@ -101,7 +118,7 @@ def test_slow_fast_fixture_reports_exact_approximate_and_added_calls(tmp_path):
         imported = client.post("/api/traces/import", json=payload)
         assert imported.status_code == 201 and imported.json()["accepted"] == 11
 
-        candidates = client.get("/api/traces/search", params={"search": "orders-db"}).json()
+        candidates = client.get("/api/traces/search", params={"search": "订单数据库"}).json()
         assert {row["trace_id"] for row in candidates["traces"]} == {BASELINE_ID, CURRENT_ID}
         response = client.post("/api/traces/compare", json={
             "baseline_trace_id": BASELINE_ID,
@@ -111,18 +128,19 @@ def test_slow_fast_fixture_reports_exact_approximate_and_added_calls(tmp_path):
         report = response.json()
 
         assert (report["baseline"]["duration_ms"], report["current"]["duration_ms"]) == (80, 150)
+        assert (report["duration_delta_ms"], report["duration_delta_pct"]) == (70, 87.5)
         service_calls = {row["service"]: (row["baseline_calls"], row["current_calls"])
                          for row in report["service_deltas"]}
-        assert service_calls["orders-db"] == (1, 1)
-        assert service_calls["redis"] == (1, 2)
-        database = next(row for row in report["span_deltas"] if row["name"] == "SELECT orders")
+        assert service_calls["订单数据库"] == (1, 1)
+        assert service_calls["购物车缓存"] == (1, 2)
+        database = next(row for row in report["span_deltas"] if row["name"] == "查询订单")
         assert (database["match_kind"], database["delta_ms"]) == ("exact", 60)
-        redis_rows = [row for row in report["span_deltas"] if row["name"] == "GET cart"]
+        redis_rows = [row for row in report["span_deltas"] if row["name"] == "读取购物车"]
         assert [(row["match_kind"], row["baseline"] is not None, row["current"] is not None)
                 for row in redis_rows] == [("exact", True, True), ("added", False, True)]
-        inventory = next(row for row in report["span_deltas"] if row["name"] == "GET /stock")
+        inventory = next(row for row in report["span_deltas"] if row["name"] == "GET /库存")
         assert inventory["match_kind"] == "approximate"
-        assert next(row for row in report["span_deltas"] if row["name"] == "POST /authorize")["match_kind"] == "added"
+        assert next(row for row in report["span_deltas"] if row["name"] == "POST /授权")["match_kind"] == "added"
 
         for row in (database, redis_rows[0], inventory):
             for side in ("baseline", "current"):
