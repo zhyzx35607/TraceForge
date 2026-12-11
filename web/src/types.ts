@@ -1,4 +1,4 @@
-export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare' | 'trace_compare' | 'service_map' | 'live_tail' | 'error_groups' | 'route_latency'
+export type View = 'runs' | 'projects' | 'memories' | 'evaluation' | 'compare' | 'trace_compare' | 'service_map' | 'request_bookmarks' | 'live_tail' | 'error_groups' | 'route_latency'
 export type DetailTab = 'overview' | 'evidence' | 'swarm' | 'patch' | 'verification' | 'events'
 export type Project = { id: string; name: string; root: string; test_command: string[]; runner: 'docker' | 'local'; trusted: boolean; github_repo?: string | null; created_at: string }
 export type Evidence = { id: string; source: string; path: string; line_start: number; line_end: number; content: string; score: number; kind: string; sha256: string; partial_line?: boolean }
@@ -65,6 +65,18 @@ export type ServiceTraceSpan = {
   grpc_status_code: number | null; error: boolean; error_message?: string | null
   http_repro_available?: boolean
   bookmarked?: boolean; labels?: string[]; note?: string; severity?: InvestigationSeverity
+}
+export type RequestBookmark = {
+  trace_id: string
+  started_at: string | null
+  entry_service: string | null
+  status: string | null
+  http_status_code: number | null
+  duration_ms: number | null
+  path: string | null
+  note: string
+  created_at: string
+  updated_at: string
 }
 export type ServiceTimingSummary = { service: string; calls: number; total_duration_ns: number; average_duration_ns: number }
 export type TraceServiceTiming = {

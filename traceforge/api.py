@@ -29,6 +29,7 @@ from .config import DEMO_ROOT, Settings
 from .models import Approval, ProjectCreate, RunCreate
 from .paths import WEB_ROOT
 from .reports import build_report, render_markdown
+from .request_bookmarks import RequestBookmarks
 from .request_replay import build_repro_case, capture_http_fields
 from .request_search import search_requests
 from .saved_queries import SavedQueryConflict, SavedQueryNotFound, SavedQueryStore, filter_spans
@@ -80,6 +81,15 @@ class TraceComparisonRequest(BaseModel):
     @classmethod
     def normalize_trace_id(cls, value: str) -> str:
         return value.lower()
+
+
+class RequestBookmarkRequest(BaseModel):
+    note: str = Field(default="", max_length=300)
+
+    @field_validator("note")
+    @classmethod
+    def normalize_note(cls, value: str) -> str:
+        return value.strip()
 
 
 def capture_exception_type(span: dict) -> str | None:
@@ -179,6 +189,8 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
     app = FastAPI(title="TraceForge", version=__version__, lifespan=lifespan)
     app.state.store = store
     saved_queries = SavedQueryStore(settings.data_dir / "traceforge.db")
+    request_bookmarks = RequestBookmarks(settings.data_dir / "traceforge.db")
+    app.state.request_bookmarks = request_bookmarks
     app.state.settings = settings
     app.state.docker_available = False
 
@@ -336,6 +348,27 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         traces.sort(key=lambda trace: (trace["started_at"], trace["trace_id"]), reverse=True)
         return {"traces": traces, "total": len(traces)}
 
+    def request_bookmark_metadata(spans: list[dict]) -> dict:
+        requests = search_requests(spans)["results"]
+        request = requests[0] if requests else None
+        starts = [int(span.get("start_time_unix_nano", 0)) for span in spans]
+        ends = [int(span.get("end_time_unix_nano", span.get("start_time_unix_nano", 0))) for span in spans]
+        started_ns = min(starts, default=0)
+        status_code = request.get("http_status_code") if request else None
+        failed = any(span.get("error") or span.get("status_code") == 2 for span in spans)
+        failed = failed or (status_code is not None and status_code >= 400)
+        return {
+            "started_at": request["started_at"] if request else datetime.fromtimestamp(
+                started_ns / 1_000_000_000, UTC).isoformat(),
+            "entry_service": request.get("entry_service") if request else next(
+                (span.get("service") for span in spans if span.get("service")), "未知服务"),
+            "status": "error" if failed else "ok",
+            "http_status_code": status_code,
+            "duration_ms": request["duration_ms"] if request else max(0, max(ends, default=started_ns) - started_ns) / 1_000_000,
+            "path": request.get("path") if request else None,
+            "span_count": len(spans),
+        }
+
     def trace_export_response(result: dict, filename: str) -> Response:
         output = io.StringIO(newline="")
         writer = csv.writer(output)
@@ -444,6 +477,11 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         results = [result for result in requests["results"] if result["trace_id"] in trace_ids]
+        bookmarked_by_trace = {item["trace_id"]: item for item in request_bookmarks.list()}
+        results = [{**result,
+                    "bookmarked": result["trace_id"] in bookmarked_by_trace,
+                    "bookmark_note": bookmarked_by_trace.get(result["trace_id"], {}).get("note", "")}
+                   for result in results]
         return {
             **traces,
             "results": results,
@@ -661,11 +699,36 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
     def trace_details(trace_id: str):
         if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
             raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
-        spans = store.trace_details(trace_id.lower())
+        normalized_trace_id = trace_id.lower()
+        spans = store.trace_details(normalized_trace_id)
         if not spans:
             raise HTTPException(404, "Trace 不存在")
-        return {"trace_id": trace_id.lower(),
-                "spans": [{key: value for key, value in span.items() if key != "http_attributes"} for span in spans]}
+        return {"trace_id": normalized_trace_id,
+                "spans": [{key: value for key, value in span.items() if key != "http_attributes"} for span in spans],
+                "bookmark": request_bookmarks.get(normalized_trace_id)}
+
+    @app.get("/api/request-bookmarks")
+    def get_request_bookmarks():
+        bookmarks = request_bookmarks.list()
+        return {"bookmarks": bookmarks, "total": len(bookmarks)}
+
+    @app.put("/api/traces/{trace_id}/bookmark")
+    def save_request_bookmark(trace_id: str, data: RequestBookmarkRequest):
+        if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
+            raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
+        normalized_trace_id = trace_id.lower()
+        spans = store.trace_details(normalized_trace_id)
+        if not spans:
+            raise HTTPException(404, "Trace 不存在")
+        return request_bookmarks.save(normalized_trace_id, data.note,
+                                      metadata=request_bookmark_metadata(spans))
+
+    @app.delete("/api/traces/{trace_id}/bookmark")
+    def delete_request_bookmark(trace_id: str):
+        if len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id):
+            raise HTTPException(422, "trace ID 必须是 32 位十六进制值")
+        request_bookmarks.delete(trace_id.lower())
+        return {"bookmarked": False}
 
     @app.get("/api/traces/{trace_id}/waterfall.png")
     def trace_waterfall_png(trace_id: str, collapsed: list[str] = Query(default=[])):

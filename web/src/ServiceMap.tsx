@@ -3,17 +3,17 @@ import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCirc
 import { api, downloadTraceIncidentReport, importTraceFile, TOKEN_KEY } from './api'
 import ReproCaseEditor from './ReproCaseEditor'
 import TraceWaterfall from './TraceWaterfall'
-import type { InvestigationSeverity, InvestigationSpanRef, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming } from './types'
+import type { InvestigationSeverity, InvestigationSpanRef, RequestBookmark, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming } from './types'
 import ServiceTimingSummary from './ServiceTimingSummary'
 import './service-map.css'
 
 type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: string[] }
-type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[] }
+type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[]; bookmark?: RequestBookmark | null }
 type ImportResult = { import_id: string; accepted: number; rejected: number; summary: Record<string, number> }
 type TraceSearchFilters = { service: string; search: string; from: string; until: string; status: '' | 'error' | 'ok' }
 type RequestSearchFilters = { path: string; statusCode: string; minDuration: string; maxDuration: string }
 type MatchingTrace = { trace_id: string; span_count: number; services: string[]; started_at: string }
-type MatchingRequest = { trace_id: string; started_at: string; path: string | null; http_status_code: number | null; duration_ms: number; entry_service: string }
+type MatchingRequest = { trace_id: string; started_at: string; path: string | null; http_status_code: number | null; duration_ms: number; entry_service: string; bookmarked?: boolean; bookmark_note?: string }
 type TraceSearchResult = { traces: MatchingTrace[]; total: number; results?: MatchingRequest[]; results_total?: number }
 type SavedQuery = { id: string; name: string; filters: Partial<TraceSearchFilters>; result_count: number; updated_at: string }
 type HeatMetric = 'calls' | 'total_duration' | 'average_duration'
@@ -208,6 +208,8 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [graphZoom, setGraphZoom] = useState(1)
   const [heatMetric, setHeatMetric] = useState<HeatMetric>('calls')
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
+  const [bookmarkNote, setBookmarkNote] = useState('')
+  const [bookmarkBusy, setBookmarkBusy] = useState('')
   const [serviceTiming, setServiceTiming] = useState<TraceServiceTiming | null>(null)
   const [selectedTimingService, setSelectedTimingService] = useState<string | null>(null)
   const [serviceTimingLoading, setServiceTimingLoading] = useState(false)
@@ -350,9 +352,46 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     try {
       const detail = await api<TraceDetails>(`/traces/${encodeURIComponent(traceId)}`)
       setSelectedTimingService(null)
+      setBookmarkNote(detail.bookmark?.note || '')
       setSelectedTrace(detail)
     }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
+  }
+
+  async function saveRequestBookmark(traceId: string, note: string) {
+    setBookmarkBusy(traceId)
+    setError('')
+    try {
+      const bookmark = await api<RequestBookmark>(`/traces/${encodeURIComponent(traceId)}/bookmark`, { note: note.trim() }, 'PUT')
+      setMatchingRequests(current => current.map(request => request.trace_id === traceId
+        ? { ...request, bookmarked: true, bookmark_note: bookmark.note }
+        : request))
+      setSelectedTrace(current => current?.trace_id === traceId ? { ...current, bookmark } : current)
+      if (selectedTrace?.trace_id === traceId) setBookmarkNote(bookmark.note)
+      onBookmarkChange?.()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBookmarkBusy('')
+    }
+  }
+
+  async function removeRequestBookmark(traceId: string) {
+    setBookmarkBusy(traceId)
+    setError('')
+    try {
+      await api<{ bookmarked: false }>(`/traces/${encodeURIComponent(traceId)}/bookmark`, undefined, 'DELETE')
+      setMatchingRequests(current => current.map(request => request.trace_id === traceId
+        ? { ...request, bookmarked: false, bookmark_note: '' }
+        : request))
+      setSelectedTrace(current => current?.trace_id === traceId ? { ...current, bookmark: null } : current)
+      if (selectedTrace?.trace_id === traceId) setBookmarkNote('')
+      onBookmarkChange?.()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBookmarkBusy('')
+    }
   }
 
   useEffect(() => {
@@ -674,6 +713,11 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
                   <span>入口服务：{request.entry_service}</span>
                 </div>
                 <code>Trace ID：{request.trace_id}</code>
+                <div className="request-bookmark-controls">
+                  <label><span>{request.bookmarked ? '收藏备注' : '备注（可选）'}</span><input aria-label={`Trace ${request.trace_id} 收藏备注`} maxLength={240} value={request.bookmark_note || ''} onChange={event => setMatchingRequests(current => current.map(item => item.trace_id === request.trace_id ? { ...item, bookmark_note: event.target.value } : item))} placeholder="写一句关注原因"/></label>
+                  <button className="button secondary small" disabled={bookmarkBusy === request.trace_id} onClick={() => void saveRequestBookmark(request.trace_id, request.bookmark_note || '')}>{bookmarkBusy === request.trace_id ? <LoaderCircle size={12} className="spin"/> : <Bookmark size={12}/>} {request.bookmarked ? '更新收藏' : '收藏请求'}</button>
+                  {request.bookmarked && <button className="link-button" disabled={bookmarkBusy === request.trace_id} onClick={() => void removeRequestBookmark(request.trace_id)}>取消收藏</button>}
+                </div>
               </div>
               <button className="link-button" onClick={() => void openTrace(request.trace_id)}>查看时间线 <ArrowRight size={12}/></button>
             </article>
@@ -796,6 +840,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
           </article>)}</div>
         </> : null}
         {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={incidentReportOpen} onClick={() => setIncidentReportOpen(current => !current)}><FileJson2 size={12}/>{incidentReportOpen ? '关闭故障报告' : '生成故障报告'}</button><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
+        <div className="trace-request-bookmark"><label htmlFor="trace-request-bookmark-note">请求收藏备注</label><textarea id="trace-request-bookmark-note" rows={2} maxLength={240} value={bookmarkNote} onChange={event => setBookmarkNote(event.target.value)} placeholder="写一句需要持续关注的原因"/><div><button className="button secondary small" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void saveRequestBookmark(selectedTrace.trace_id, bookmarkNote)}>{bookmarkBusy === selectedTrace.trace_id ? <LoaderCircle size={12} className="spin"/> : <Bookmark size={12}/>} {selectedTrace.bookmark ? '更新收藏' : '收藏请求'}</button>{selectedTrace.bookmark && <button className="link-button" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void removeRequestBookmark(selectedTrace.trace_id)}>取消收藏</button>}</div></div>
         <TraceWaterfall traceId={selectedTrace.trace_id} spans={selectedTrace.spans} title="链路时间线"/>
         {incidentReportOpen && <section className="incident-report-panel" aria-label="故障分析报告">
           <div className="incident-report-heading"><strong>故障分析报告</strong><button className="button primary small" disabled={!incidentReport || incidentReportLoading || incidentReportDownloading} onClick={() => void exportIncidentReport()}>{incidentReportDownloading ? '正在下载…' : '下载 Markdown'}</button></div>
