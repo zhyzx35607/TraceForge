@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -57,7 +58,9 @@ def verify(base_url: str, token: str) -> dict:
     for (source, target), spans in calls.items():
         edge = next(edge for edge in graph["edges"] if (edge["source"], edge["target"]) == (source, target))
         durations = [(int(span["endTimeUnixNano"]) - int(span["startTimeUnixNano"])) / 1e6 for span in spans]
-        assert edge["calls"] == len(spans) and edge["errors"] == sum(span["status"]["code"] == 2 for span in spans), edge
+        expected_errors = sum(span["status"]["code"] == 2 for span in spans)
+        assert edge["calls"] == len(spans) and edge["errors"] == expected_errors, edge
+        assert math.isclose(edge["error_rate"], edge["errors"] / edge["calls"]), edge
         assert edge["client_duration_ms"]["total"] == sum(durations), edge
         assert edge["client_duration_ms"]["average"] == sum(durations) / len(durations), edge
         _, details = request(base_url, f"/api/service-map/edges/{edge['id']}" + query, token=token)
@@ -79,6 +82,58 @@ def verify(base_url: str, token: str) -> dict:
     assert catalog["duration_ms"]["total"] > billing["duration_ms"]["total"], verified_edges
     assert catalog["duration_ms"]["average"] > billing["duration_ms"]["average"], verified_edges
 
+    def verify_filtered_graph(filters: dict[str, str], expected: dict[tuple[str, str], list[dict]]) -> dict:
+        filtered_query = "?" + urlencode({**window, **filters})
+        _, filtered_graph = request(base_url, "/api/service-map" + filtered_query, token=token)
+        actual = {(edge["source"], edge["target"]): edge for edge in filtered_graph["edges"]}
+        assert set(actual) == set(expected), {"filters": filters, "edges": list(actual)}
+        selected = {}
+        for relation, expected_spans in expected.items():
+            edge = actual[relation]
+            expected_trace_ids = {span["traceId"] for span in expected_spans}
+            expected_errors = sum(span["status"]["code"] == 2 for span in expected_spans)
+            assert edge["calls"] == len(expected_spans) and edge["errors"] == expected_errors, edge
+            assert math.isclose(edge["error_rate"], edge["errors"] / edge["calls"]), edge
+            _, details = request(base_url, f"/api/service-map/edges/{edge['id']}" + filtered_query, token=token)
+            assert set(details["trace_ids"]) == expected_trace_ids, details
+            assert {call["client_span_id"] for call in details["calls"]} == {
+                span["spanId"] for span in expected_spans
+            }, details
+            selected[f"{relation[0]}->{relation[1]}"] = {
+                "calls": edge["calls"], "trace_ids": details["trace_ids"]}
+        return selected
+
+    service_filter = "catalog"
+    service_calls = {relation: spans for relation, spans in calls.items()
+                     if service_filter in relation[0:2]}
+    assert service_calls, "真实链路应包含 catalog 服务调用"
+    service_filtered = verify_filtered_graph({"service": service_filter}, service_calls)
+
+    status_filter = 500
+
+    def http_status(span: dict) -> int | None:
+        for attribute in span["attributes"]:
+            if attribute.get("key") not in {"http.status_code", "http.response.status_code"}:
+                continue
+            value = attribute.get("value", {})
+            raw = value.get("intValue", value.get("stringValue"))
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                return None
+        return None
+
+    status_calls = {relation: [span for span in spans if http_status(span) == status_filter]
+                    for relation, spans in calls.items()}
+    status_calls = {relation: spans for relation, spans in status_calls.items() if spans}
+    assert status_calls, "真实链路应包含 HTTP 500 调用"
+    status_filtered = verify_filtered_graph({"status_code": str(status_filter)}, status_calls)
+
+    combined_calls = {relation: spans for relation, spans in status_calls.items()
+                      if "billing" in relation[0:2]}
+    combined_filtered = verify_filtered_graph(
+        {"service": "billing", "status_code": str(status_filter)}, combined_calls)
+
     source, target = max(calls, key=lambda pair: len(calls[pair]))
     spans = sorted(calls[source, target], key=lambda span: int(span["startTimeUnixNano"]))
     assert len(spans) >= 2, "示例应包含可按时间筛选的重复调用"
@@ -91,8 +146,13 @@ def verify(base_url: str, token: str) -> dict:
     assert details["trace_ids"] == [spans[0]["traceId"]] and len(details["calls"]) == 1, details
     return {"status": "passed", "verified_at_utc": datetime.now(UTC).isoformat(),
             "example": "examples/service_calls/run.py --service-map", "accepted_spans": imported["accepted"],
-            "edges": verified_edges, "filtered_relation": {"source": source, "target": target, "calls": 1,
-                                                          "trace_ids": details["trace_ids"]},
+            "edges": verified_edges,
+            "service_filter": {"service": service_filter, "edges": service_filtered},
+            "status_code_filter": {"status_code": status_filter, "edges": status_filtered},
+            "combined_filter": {"service": "billing", "status_code": status_filter,
+                                "edges": combined_filtered},
+            "filtered_relation": {"source": source, "target": target, "calls": 1,
+                                  "trace_ids": details["trace_ids"]},
             "trace_details_checked": len(expected_span_ids)}
 
 

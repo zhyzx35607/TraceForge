@@ -32,7 +32,7 @@ from .reports import build_report, render_markdown
 from .request_replay import build_repro_case, capture_http_fields
 from .request_search import search_requests
 from .saved_queries import SavedQueryConflict, SavedQueryNotFound, SavedQueryStore, filter_spans
-from .service_map import build_service_map, edge_trace_details, normalize_span
+from .service_map import build_service_map, edge_trace_details, normalize_span, normalize_status_filter
 from .service_timing import summarize_services
 from .span_bookmarks import list_span_bookmarks
 from .store import TERMINAL, ConflictError, LeaseLostError, Store, encode
@@ -274,6 +274,22 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
                     int(before * 1_000_000_000) if before is not None else None)
         except OverflowError as exc:
             raise HTTPException(422, "时间范围无效") from exc
+
+    def service_map_trace_ids(values: list[str]) -> set[str] | None:
+        if len(values) > 100:
+            raise HTTPException(422, "最多选择 100 条 Trace")
+        if any(len(value) != 32 or not re.fullmatch(r"[0-9a-fA-F]{32}", value) for value in values):
+            raise HTTPException(422, "trace_id 必须是 32 位十六进制值")
+        return {value.lower() for value in values} if values else None
+
+    def service_map_status_code(value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            normalize_status_filter(value)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return value.strip()
 
     def route_latency_time(value: str | None, field: str) -> int | None:
         if value is None:
@@ -609,20 +625,35 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         return Response(status_code=204)
 
     @app.get("/api/service-map")
-    def service_map(after: float | None = None, before: float | None = None):
+    def service_map(after: float | None = None, before: float | None = None,
+                    service: str | None = None,
+                    status_code: str | None = Query(default=None, max_length=3),
+                    trace_id: list[str] = Query(default=[])):
         after_ns, before_ns = service_map_window(after, before)
-        result = build_service_map(store.trace_spans(), after_ns, before_ns)
+        status_code = service_map_status_code(status_code)
+        selected_traces = service_map_trace_ids(trace_id)
+        result = build_service_map(store.trace_spans(), after_ns, before_ns,
+                                   service.strip() if service and service.strip() else None,
+                                   status_code, selected_traces)
         return result
 
     @app.get("/api/service-map/edges/{edge_id}")
-    def service_edge_details(edge_id: str, after: float | None = None, before: float | None = None):
+    def service_edge_details(edge_id: str, after: float | None = None, before: float | None = None,
+                             service: str | None = None,
+                             status_code: str | None = Query(default=None, max_length=3),
+                             trace_id: list[str] = Query(default=[])):
         after_ns, before_ns = service_map_window(after, before)
+        status_code = service_map_status_code(status_code)
+        selected_traces = service_map_trace_ids(trace_id)
+        service = service.strip() if service and service.strip() else None
         spans = store.trace_spans()
-        edge = next((item for item in build_service_map(spans, after_ns, before_ns)["edges"]
+        edge = next((item for item in build_service_map(spans, after_ns, before_ns, service,
+                                                        status_code, selected_traces)["edges"]
                      if item["id"] == edge_id), None)
         if edge is None:
             raise HTTPException(404, "此时间范围内没有匹配的服务调用")
-        calls = edge_trace_details(spans, edge_id, after_ns, before_ns)
+        calls = edge_trace_details(spans, edge_id, after_ns, before_ns, service,
+                                   status_code, selected_traces)
         return {"edge": edge, "calls": calls,
                 "trace_ids": sorted({call["trace_id"] for call in calls})}
 

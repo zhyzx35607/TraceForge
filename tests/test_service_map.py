@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 
 from traceforge.api import create_app
 from traceforge.config import Settings
+from traceforge.service_map import build_service_map
 
 
 def attribute(key, value):
@@ -59,6 +60,7 @@ def test_imported_client_server_pairs_are_counted_once_and_details_are_exact(tmp
         assert next(node for node in graph["nodes"] if node["service"] == "catalog")["spans"] == 1
         edge = next(item for item in graph["edges"] if item["source"] == "gateway" and item["target"] == "billing")
         assert (edge["calls"], edge["errors"], edge["client_duration_ms"]["count"]) == (2, 1, 2)
+        assert edge["error_rate"] == 0.5
         assert edge["client_duration_ms"]["total"] == 6.0
         details = client.get(f"/api/service-map/edges/{edge['id']}").json()
         assert set(details["trace_ids"]) == {"a" * 32, "b" * 32}
@@ -106,3 +108,81 @@ def test_service_map_time_window_filters_calls_and_detail_links(tmp_path):
 
         for params in ({"after": 4, "before": 3}, {"after": 1e308}, {"before": 1e308}):
             assert client.get("/api/service-map", params=params).status_code == 422
+
+
+def test_service_status_and_trace_filters_match_edge_details(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    with TestClient(app) as client:
+        client.post("/api/traces/import", json=otlp_payload())
+
+        isolated = client.get("/api/service-map", params={"service": "catalog"}).json()
+        assert isolated["nodes"] == [{"id": "catalog", "service": "catalog", "spans": 1}]
+        assert isolated["edges"] == []
+
+        group = client.get("/api/service-map", params=[("trace_id", "a" * 32),
+                                                        ("trace_id", "b" * 32)]).json()
+        grouped_edge = next(edge for edge in group["edges"]
+                            if edge["source"] == "gateway" and edge["target"] == "billing")
+        assert grouped_edge["calls"] == 2
+
+        failed = "b" * 32
+        graph_response = client.get("/api/service-map", params={"service": "billing", "status_code": 500,
+                                                                 "trace_id": failed})
+        graph = graph_response.json()
+        assert graph_response.status_code == 200
+        assert {node["service"] for node in graph["nodes"]} == {"gateway", "billing"}
+        assert {node["service"]: node["spans"] for node in graph["nodes"]} == {
+            "gateway": 1, "billing": 1,
+        }
+        assert graph["span_count"] == 2
+        assert len(graph["edges"]) == 1
+        edge = graph["edges"][0]
+        assert (edge["calls"], edge["errors"], edge["error_rate"]) == (1, 1, 1.0)
+
+        details = client.get(f"/api/service-map/edges/{edge['id']}",
+                             params=[("service", "billing"), ("status_code", "500"),
+                                     ("trace_id", failed)]).json()
+        assert details["trace_ids"] == [failed]
+        assert len(details["calls"]) == edge["calls"]
+
+        family_response = client.get("/api/service-map", params={"status_code": "5xx"})
+        assert family_response.status_code == 200
+        family = family_response.json()
+        family_edge = next(item for item in family["edges"]
+                           if item["source"] == "gateway" and item["target"] == "billing")
+        assert family_edge["calls"] == 1
+        family_details = client.get(f"/api/service-map/edges/{family_edge['id']}",
+                                    params={"status_code": "5xx"})
+        assert family_details.status_code == 200
+        assert len(family_details.json()["calls"]) == family_edge["calls"]
+
+        isolated_status = client.get("/api/service-map", params={"service": "catalog", "status_code": "200"})
+        assert isolated_status.status_code == 200
+        assert isolated_status.json()["nodes"] == [{"id": "catalog", "service": "catalog", "spans": 1}]
+        assert isolated_status.json()["edges"] == []
+
+        assert client.get("/api/service-map", params={"status_code": 404}).json()["nodes"] == []
+        empty = client.get("/api/service-map", params={"status_code": "5xx", "trace_id": "a" * 32}).json()
+        assert empty == {"nodes": [], "edges": [], "span_count": 0}
+        assert client.get("/api/service-map", params={"status_code": "2xx"}).status_code == 422
+        assert client.get("/api/service-map", params={"trace_id": "bad"}).status_code == 422
+        assert client.get("/api/service-map", params=[("trace_id", "a" * 32)] * 101).status_code == 422
+
+
+def test_service_map_keeps_cycles_and_empty_results_are_empty():
+    trace = "f" * 32
+    spans = [
+        {"trace_id": trace, "span_id": f"{number:016x}", "parent_span_id": parent,
+         "service": service, "kind": kind, "start_time_unix_nano": number * 1_000_000,
+         "end_time_unix_nano": number * 1_000_000 + 1_000_000, "http_status_code": 200}
+        for number, parent, service, kind in (
+            (1, None, "alpha", 2), (2, f"{1:016x}", "alpha", 3),
+            (3, f"{2:016x}", "beta", 2), (4, f"{3:016x}", "beta", 3),
+            (5, f"{4:016x}", "alpha", 2),
+        )
+    ]
+    graph = build_service_map(spans)
+    assert {(edge["source"], edge["target"]) for edge in graph["edges"]} == {
+        ("alpha", "beta"), ("beta", "alpha")
+    }
+    assert build_service_map([]) == {"nodes": [], "edges": [], "span_count": 0}

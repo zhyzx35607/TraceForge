@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, Search, Share2, Trash2, X } from 'lucide-react'
+import { AlertCircle, ArrowRight, Bookmark, Check, Clock3, FileJson2, LoaderCircle, Pencil, Plus, RotateCcw, Search, Share2, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { api, importTraceFile, TOKEN_KEY } from './api'
 import ReproCaseEditor from './ReproCaseEditor'
 import TraceWaterfall from './TraceWaterfall'
@@ -46,6 +46,12 @@ function rangeQuery(from: string, until: string) {
   const query = new URLSearchParams()
   if (from && Number.isFinite(Date.parse(from))) query.set('after', String(Date.parse(from) / 1000))
   if (until && Number.isFinite(Date.parse(until))) query.set('before', String(Date.parse(until) / 1000))
+  return query.toString() ? `?${query}` : ''
+}
+
+function serviceMapQuery(from: string, until: string, traceIds: string[], scopeToTraces: boolean) {
+  const query = new URLSearchParams(rangeQuery(from, until).slice(1))
+  if (scopeToTraces) traceIds.forEach(traceId => query.append('trace_id', traceId))
   return query.toString() ? `?${query}` : ''
 }
 
@@ -164,6 +170,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [selectedEdge, setSelectedEdge] = useState('')
   const [edgeDetails, setEdgeDetails] = useState<EdgeDetails | null>(null)
   const [edgeLoading, setEdgeLoading] = useState(false)
+  const [graphZoom, setGraphZoom] = useState(1)
   const [heatMetric, setHeatMetric] = useState<HeatMetric>('calls')
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
   const [serviceTiming, setServiceTiming] = useState<TraceServiceTiming | null>(null)
@@ -179,6 +186,8 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [manualRefresh, setManualRefresh] = useState(0)
   const [savingSpan, setSavingSpan] = useState('')
   const [matchingTraces, setMatchingTraces] = useState<MatchingTrace[]>([])
+  const [selectedTraceIds, setSelectedTraceIds] = useState<string[]>([])
+  const [scopeGraphToSelectedTraces, setScopeGraphToSelectedTraces] = useState(false)
   const [traceCount, setTraceCount] = useState(0)
   const [matchingRequests, setMatchingRequests] = useState<MatchingRequest[]>([])
   const [requestCount, setRequestCount] = useState(0)
@@ -201,6 +210,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   }
   const selectedTiming = serviceTiming?.trace_id === selectedTrace?.trace_id ? serviceTiming : null
   const matchingTiming = selectedTiming?.selected_service === selectedTimingService ? selectedTiming : null
+  const serviceMapFilters = serviceMapQuery(from, until, selectedTraceIds, scopeGraphToSelectedTraces)
 
   useEffect(() => {
     let disposed = false
@@ -252,7 +262,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       return
     }
     setLoading(true)
-    api<ServiceMapData>(`/service-map${rangeQuery(from, until)}`).then(result => {
+    api<ServiceMapData>(`/service-map${serviceMapFilters}`).then(result => {
       if (!disposed) {
         setData(result)
         setError('')
@@ -261,7 +271,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     }).catch(reason => { if (!disposed) setError(reason instanceof Error ? reason.message : String(reason)) })
       .finally(() => { if (!disposed) setLoading(false) })
     return () => { disposed = true }
-  }, [from, until, refreshKey, imported, manualRefresh])
+  }, [from, until, refreshKey, imported, manualRefresh, serviceMapFilters])
 
   useEffect(() => {
     let disposed = false
@@ -272,12 +282,12 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     }
     setSelectedTrace(null)
     setEdgeLoading(true)
-    api<EdgeDetails>(`/service-map/edges/${encodeURIComponent(selectedEdge)}${rangeQuery(from, until)}`)
+    api<EdgeDetails>(`/service-map/edges/${encodeURIComponent(selectedEdge)}${serviceMapFilters}`)
       .then(result => { if (!disposed) setEdgeDetails(result) })
       .catch(reason => { if (!disposed) setError(reason instanceof Error ? reason.message : String(reason)) })
       .finally(() => { if (!disposed) setEdgeLoading(false) })
     return () => { disposed = true }
-  }, [selectedEdge, from, until, imported, refreshKey, manualRefresh])
+  }, [selectedEdge, from, until, imported, refreshKey, manualRefresh, serviceMapFilters])
 
   async function importFile(file?: File) {
     if (!file) return
@@ -612,10 +622,17 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       </article>)}</div> : <p className="saved-query-empty">尚未保存查询。调整上方筛选条件后即可保存。</p>}
     </section>
     <section className="trace-search-results" aria-label="匹配的 trace">
-      <div className="trace-search-heading"><div><h2>匹配的 traces</h2><span>{traceLoading ? '正在查询…' : `${traceCount.toLocaleString('zh-CN')} 条结果`}</span></div><div className="trace-search-actions"><button className="link-button" onClick={() => void copyShareUrl()}><Share2 size={12}/>复制分享链接</button><button className="link-button" onClick={() => exportMatches('csv')} disabled={traceLoading || !matchingTraces.length}>导出 CSV</button><button className="link-button" onClick={() => exportMatches('json')} disabled={traceLoading || !matchingTraces.length}><FileJson2 size={12}/>导出 JSON</button></div></div>
+      <div className="trace-search-heading"><div><h2>匹配的 traces</h2><span>{traceLoading ? '正在查询…' : `${traceCount.toLocaleString('zh-CN')} 条结果`}</span></div><div className="trace-search-actions"><span>{selectedTraceIds.length}/100 已选</span>{selectedTraceIds.length > 0 && <button className="link-button" onClick={() => { setSelectedTraceIds([]); setScopeGraphToSelectedTraces(false) }}>清空所选</button>}<button className="link-button" onClick={() => void copyShareUrl()}><Share2 size={12}/>复制分享链接</button><button className="link-button" onClick={() => exportMatches('csv')} disabled={traceLoading || !matchingTraces.length}>导出 CSV</button><button className="link-button" onClick={() => exportMatches('json')} disabled={traceLoading || !matchingTraces.length}><FileJson2 size={12}/>导出 JSON</button></div></div>
       {actionMessage && <p className="trace-search-action-message" role="status">{actionMessage}</p>}
       {traceLoading ? <div className="trace-search-empty"><LoaderCircle size={16} className="spin"/>正在搜索导入的 traces…</div>
-        : matchingTraces.length ? <div className="trace-search-list">{matchingTraces.map(trace => <article className="trace-search-item" key={trace.trace_id}><div><code>{trace.trace_id}</code><span>{trace.span_count} spans{trace.services.length ? ` · ${trace.services.join(', ')}` : ''}</span><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为基线`}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为当前`}>设为当前</a></div></div><time>{new Date(trace.started_at).toLocaleString('zh-CN')}</time><button className="link-button" onClick={() => void openTrace(trace.trace_id)}>打开 <ArrowRight size={12}/></button></article>)}</div>
+        : matchingTraces.length ? <div className="trace-search-list">{matchingTraces.map(trace => <article className="trace-search-item" key={trace.trace_id}><input className="trace-select" type="checkbox" aria-label={`选择 Trace ${trace.trace_id}`} checked={selectedTraceIds.includes(trace.trace_id)} disabled={!selectedTraceIds.includes(trace.trace_id) && selectedTraceIds.length >= 100} onChange={() => {
+          if (selectedTraceIds.includes(trace.trace_id)) {
+            setSelectedTraceIds(selectedTraceIds.filter(traceId => traceId !== trace.trace_id))
+            if (selectedTraceIds.length === 1) setScopeGraphToSelectedTraces(false)
+          } else if (selectedTraceIds.length < 100) {
+            setSelectedTraceIds([...selectedTraceIds, trace.trace_id])
+          }
+        }}/><div><code>{trace.trace_id}</code><span>{trace.span_count} spans{trace.services.length ? ` · ${trace.services.join(', ')}` : ''}</span><div><a className="link-button" href={traceCompareUrl('baseline_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为基线`}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', trace.trace_id)} aria-label={`将 Trace ${trace.trace_id} 设为当前`}>设为当前</a></div></div><time>{new Date(trace.started_at).toLocaleString('zh-CN')}</time><button className="link-button" onClick={() => void openTrace(trace.trace_id)}>打开 <ArrowRight size={12}/></button></article>)}</div>
           : <p className="trace-search-empty">{traceCount ? '没有可显示的结果。' : '当前筛选没有匹配 trace。'}</p>}
     </section>
     <div className="service-map-layout">
@@ -623,6 +640,10 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         <div className="service-map-graph-heading">
           <div><h2>服务调用</h2><span>{data?.span_count.toLocaleString('zh-CN') || 0} spans · {edges.length} 条关系</span></div>
           <div className="service-map-graph-actions">
+            <label className="service-map-trace-scope">
+              <input type="checkbox" aria-label="仅显示所选 traces" checked={scopeGraphToSelectedTraces} disabled={selectedTraceIds.length === 0} onChange={event => setScopeGraphToSelectedTraces(event.target.checked)}/>
+              仅显示所选 traces
+            </label>
             <label className="service-map-date">
               <span>关系热度</span>
               <select aria-label="关系热度" value={heatMetric} onChange={event => setHeatMetric(event.target.value as HeatMetric)}>
@@ -631,6 +652,9 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
                 <option value="average_duration">平均耗时</option>
               </select>
             </label>
+            <button className="icon-button" title="缩小服务图" aria-label="缩小服务图" disabled={graphZoom <= 0.5} onClick={() => setGraphZoom(value => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))}><ZoomOut size={15}/></button>
+            <button className="icon-button" title="放大服务图" aria-label="放大服务图" disabled={graphZoom >= 3} onClick={() => setGraphZoom(value => Math.min(3, Math.round((value + 0.25) * 100) / 100))}><ZoomIn size={15}/></button>
+            <button className="icon-button" title="重置服务图缩放" aria-label="重置服务图缩放" disabled={graphZoom === 1} onClick={() => setGraphZoom(1)}><RotateCcw size={14}/></button>
             <button className="icon-button" title="刷新服务图" aria-label="刷新服务图" onClick={() => setManualRefresh(value => value + 1)}><Share2 size={16}/></button>
           </div>
         </div>
@@ -638,6 +662,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
           : !edges.length && !nodes.length ? <div className="service-map-empty"><Share2 size={24}/><strong>{data?.span_count ? '没有匹配的服务或调用关系' : '导入 trace 后查看调用关系'}</strong><span>{data?.span_count ? '调整服务搜索或时间范围。' : '选择 OTLP JSON 导出文件，或将本地服务 trace 导入此视图。'}</span></div>
             : <svg className="service-map-svg" viewBox="0 0 780 440" role="img" aria-label="可点击的服务调用关系图">
               <defs><marker id="service-map-arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="context-stroke"/></marker></defs>
+              <g transform={`translate(${390 * (1 - graphZoom)} ${220 * (1 - graphZoom)}) scale(${graphZoom})`}>
               {edges.map((edge, index) => {
                 const source = points.get(edge.source), target = points.get(edge.target)
                 if (!source || !target) return null
@@ -666,6 +691,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
                   <text y="15" textAnchor="middle" className="service-map-node-count">{node.spans} spans</text>
                 </g>
               })}
+              </g>
             </svg>}
         <div className="service-map-legend"><span><i className="legend-observed"/>已观测的跨服务调用</span><span><i className="legend-unknown"/>父 span 缺失</span><span>线条越粗，所选热度越高</span><span>耗时来自客户端 span</span></div>
         {!loading && edges.length > 0 && <div className="service-map-heat-table">

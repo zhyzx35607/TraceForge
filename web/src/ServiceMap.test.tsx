@@ -185,6 +185,52 @@ describe('service map navigation', () => {
     expect(await screen.findByText('选择一条连接')).toBeTruthy()
   }, 20_000)
 
+  it('zooms the graph and scopes graph and edge details to selected traces', async () => {
+    const firstTrace = '1'.repeat(32)
+    const secondTrace = '2'.repeat(32)
+    const edge = { id: 'edge-scoped', source: 'gateway', target: 'billing', relation: 'observed', calls: 2, errors: 1,
+      trace_count: 2, client_duration_ms: { count: 2, total: 6, min: 2, average: 3, max: 4 } }
+    const graphRequests: string[] = []
+    const edgeRequests: string[] = []
+    const request = vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://localhost')
+      if (url.pathname === '/api/saved-queries') return Response.json([])
+      if (url.pathname === '/api/traces/search') return Response.json({ traces: [
+        { trace_id: firstTrace, span_count: 2, services: ['gateway', 'billing'], started_at: '2026-01-01T00:00:00Z' },
+        { trace_id: secondTrace, span_count: 2, services: ['gateway', 'billing'], started_at: '2026-01-01T00:00:01Z' },
+      ], total: 2 })
+      if (url.pathname === '/api/service-map') {
+        graphRequests.push(path)
+        return Response.json({ nodes: [{ id: 'gateway', service: 'gateway', spans: 2 }, { id: 'billing', service: 'billing', spans: 2 }], edges: [edge], span_count: 4 })
+      }
+      if (url.pathname === '/api/service-map/edges/edge-scoped') {
+        edgeRequests.push(path)
+        return Response.json({ edge, calls: [], trace_ids: [firstTrace, secondTrace] })
+      }
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    render(<ServiceMap/>)
+
+    const edgeGraphic = await screen.findByRole('button', { name: 'gateway 到 billing，2 次调用，1 次错误' })
+    const graphicGroup = edgeGraphic.parentElement
+    expect(graphicGroup?.getAttribute('transform')).toContain('scale(1)')
+    await user.click(screen.getByRole('button', { name: '放大服务图' }))
+    expect(graphicGroup?.getAttribute('transform')).toContain('scale(1.25)')
+    await user.click(screen.getByRole('button', { name: '重置服务图缩放' }))
+    expect(graphicGroup?.getAttribute('transform')).toContain('scale(1)')
+
+    await user.click(screen.getByRole('checkbox', { name: `选择 Trace ${firstTrace}` }))
+    await user.click(screen.getByRole('checkbox', { name: `选择 Trace ${secondTrace}` }))
+    await user.click(screen.getByRole('checkbox', { name: '仅显示所选 traces' }))
+    const scopedQuery = `?trace_id=${firstTrace}&trace_id=${secondTrace}`
+    await waitFor(() => expect(graphRequests).toContain(`/api/service-map${scopedQuery}`))
+    await user.click(screen.getByRole('button', { name: '查看 gateway → billing 的关联链路' }))
+    await waitFor(() => expect(edgeRequests).toContain(`/api/service-map/edges/edge-scoped${scopedQuery}`))
+    expect(await screen.findByText('已观测的服务关系')).toBeTruthy()
+  })
+
   it('previews the selected redactions and downloads the same trace report HTML', async () => {
     const traceId = 'f'.repeat(32)
     const edge = { id: 'edge-report', source: 'gateway', target: 'checkout', relation: 'observed', calls: 1, errors: 1,
