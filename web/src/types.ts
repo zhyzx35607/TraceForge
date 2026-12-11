@@ -63,8 +63,20 @@ export type ServiceTraceSpan = {
   trace_id: string; span_id: string; parent_span_id: string | null; service: string; name: string; kind_name: string
   start_time_unix_nano: number; end_time_unix_nano: number; status_code: number; http_status_code: number | null
   grpc_status_code: number | null; error: boolean; error_message?: string | null
+  attributes?: Record<string, unknown> | Array<{ key: string; value?: unknown }>
+  events?: Array<{ name?: string; time_unix_nano?: number; attributes?: unknown }>
+  http_request?: Record<string, unknown> | null
+  http_response?: Record<string, unknown> | null
   http_repro_available?: boolean
   bookmarked?: boolean; labels?: string[]; note?: string; severity?: InvestigationSeverity
+}
+export type TraceWaterfallProjection = {
+  trace_id: string
+  start_time_unix_nano: number
+  end_time_unix_nano: number
+  duration_ns: number
+  rows: Array<{ span_id: string; parent_span_id: string | null; depth: number; children: string[]; duration_ns: number; matches_filter: boolean }>
+  parallel_intervals: Array<{ start_time_unix_nano: number; end_time_unix_nano: number; duration_ns: number; span_ids: string[] }>
 }
 export type RequestBookmark = {
   trace_id: string

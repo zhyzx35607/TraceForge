@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bookmark, ChevronDown, ChevronRight, Download, LoaderCircle } from 'lucide-react'
+import { ArrowUp, Bookmark, ChevronDown, ChevronRight, Download, LoaderCircle, Search, ZoomIn, ZoomOut } from 'lucide-react'
 import { TOKEN_KEY } from './api'
-import type { ServiceTraceSpan } from './types'
+import type { ServiceTraceSpan, TraceWaterfallProjection } from './types'
 import './trace-waterfall.css'
 
 type TraceWaterfallProps = {
   traceId: string
   spans: ServiceTraceSpan[]
+  waterfall?: TraceWaterfallProjection
   title?: string
   idPrefix?: string
   selectedSpanId?: string | null
@@ -18,6 +19,13 @@ type TraceWaterfallProps = {
 }
 
 type WaterfallRow = ServiceTraceSpan & { depth: number; hasChildren: boolean }
+type SpanDetail = ServiceTraceSpan & {
+  attributes?: unknown
+  http_request?: Record<string, unknown> | null
+  http_response?: Record<string, unknown> | null
+  events?: Array<{ name?: string; time_unix_nano?: number; attributes?: unknown }>
+}
+type ParallelInterval = { start: number; end: number; spanIds?: string[] }
 
 const LABEL_WIDTH = 330
 const IMAGE_WIDTH = 1440
@@ -29,9 +37,38 @@ function durationMs(span: ServiceTraceSpan) {
   return Math.max(0, span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000
 }
 
-function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>): WaterfallRow[] {
+function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>, filter = '', projection?: TraceWaterfallProjection): WaterfallRow[] {
+  if (projection) {
+    const byId = new Map(spans.map(span => [span.span_id, span]))
+    const projected = projection.rows.flatMap(item => {
+      const span = byId.get(item.span_id)
+      return span ? [{ ...span, depth: item.depth, hasChildren: item.children.length > 0 }] : []
+    })
+    const included = new Set<string>()
+    const matching = projected.filter(span => `${span.name} ${span.service} ${span.span_id}`.toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
+    for (const span of matching) {
+      included.add(span.span_id)
+      let parent = span.parent_span_id
+      const seen = new Set<string>()
+      while (parent && byId.has(parent) && !seen.has(parent)) {
+        included.add(parent)
+        seen.add(parent)
+        parent = byId.get(parent)?.parent_span_id || null
+      }
+    }
+    const result: WaterfallRow[] = []
+    const collapsedDepths: number[] = []
+    for (const span of projected) {
+      while (collapsedDepths.length && collapsedDepths[collapsedDepths.length - 1]! >= span.depth) collapsedDepths.pop()
+      if (filter ? !included.has(span.span_id) : (collapsedDepths.length > 0 && span.depth > collapsedDepths[collapsedDepths.length - 1]!)) continue
+      result.push(span)
+      if (!filter && collapsed.has(span.span_id)) collapsedDepths.push(span.depth)
+    }
+    return result
+  }
   const byParent = new Map<string | null, ServiceTraceSpan[]>()
   const known = new Set(spans.map(span => span.span_id))
+  const byId = new Map(spans.map(span => [span.span_id, span]))
   for (const span of spans) {
     const parent = span.parent_span_id && known.has(span.parent_span_id) ? span.parent_span_id : null
     const children = byParent.get(parent) || []
@@ -39,6 +76,20 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>): Waterfa
     byParent.set(parent, children)
   }
   for (const children of byParent.values()) children.sort((a, b) => a.start_time_unix_nano - b.start_time_unix_nano || a.span_id.localeCompare(b.span_id))
+
+  const matching = new Set(spans.filter(span => `${span.name} ${span.service} ${span.span_id}`.toLocaleLowerCase().includes(filter.toLocaleLowerCase())).map(span => span.span_id))
+  const included = new Set(matching)
+  if (filter) {
+    for (const id of matching) {
+      let parent = byId.get(id)?.parent_span_id
+      const seen = new Set<string>()
+      while (parent && known.has(parent) && !seen.has(parent)) {
+        included.add(parent)
+        seen.add(parent)
+        parent = byId.get(parent)?.parent_span_id || null
+      }
+    }
+  }
 
   const result: WaterfallRow[] = []
   const visited = new Set<ServiceTraceSpan>()
@@ -49,9 +100,11 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>): Waterfa
       if (visited.has(current.span)) continue
       visited.add(current.span)
 
+      if (filter && !included.has(current.span.span_id)) continue
+
       const children = byParent.get(current.span.span_id) || []
       if (current.visible) result.push({ ...current.span, depth: current.depth, hasChildren: children.length > 0 })
-      const showChildren = current.visible && !collapsed.has(current.span.span_id)
+      const showChildren = current.visible && (filter.length > 0 || !collapsed.has(current.span.span_id))
       for (let index = children.length - 1; index >= 0; index -= 1) {
         const child = children[index]!
         if (!visited.has(child)) stack.push({ span: child, depth: current.depth + 1, visible: showChildren })
@@ -66,6 +119,67 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>): Waterfa
     if (!visited.has(span)) visit([span])
   }
   return result
+}
+
+function parallelIntervals(spans: ServiceTraceSpan[]): ParallelInterval[] {
+  const groups = new Map<string | null, ServiceTraceSpan[]>()
+  const known = new Set(spans.map(span => span.span_id))
+  for (const span of spans) {
+    const parent = span.parent_span_id && known.has(span.parent_span_id) ? span.parent_span_id : null
+    const siblings = groups.get(parent) || []
+    siblings.push(span)
+    groups.set(parent, siblings)
+  }
+  const intervals: ParallelInterval[] = []
+  for (const siblings of groups.values()) {
+    if (siblings.length < 2) continue
+    const events = new Map<number, number>()
+    for (const span of siblings) {
+      if (span.end_time_unix_nano <= span.start_time_unix_nano) continue
+      events.set(span.start_time_unix_nano, (events.get(span.start_time_unix_nano) || 0) + 1)
+      events.set(span.end_time_unix_nano, (events.get(span.end_time_unix_nano) || 0) - 1)
+    }
+    const points = [...events.keys()].sort((a, b) => a - b)
+    let active = 0
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const start = points[index]!
+      active += events.get(start) || 0
+      const end = points[index + 1]!
+      if (active >= 2 && end > start) intervals.push({ start, end })
+    }
+  }
+  intervals.sort((a, b) => a.start - b.start || a.end - b.end)
+  const merged: ParallelInterval[] = []
+  for (const interval of intervals) {
+    const previous = merged.at(-1)
+    if (previous && interval.start <= previous.end) previous.end = Math.max(previous.end, interval.end)
+    else merged.push({ ...interval })
+  }
+  return merged
+}
+
+function attributesFor(span: ServiceTraceSpan): Array<[string, unknown]> {
+  const value = (span as SpanDetail).attributes
+  if (Array.isArray(value)) return value.flatMap(item => {
+    if (!item || typeof item !== 'object' || !('key' in item)) return []
+    const entry = item as { key: unknown; value?: unknown }
+    return typeof entry.key === 'string' ? [[entry.key, entry.value]] : []
+  })
+  if (value && typeof value === 'object') return Object.entries(value)
+  return []
+}
+
+function displayValue(value: unknown): string {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const entries = Object.entries(value as Record<string, unknown>)
+    if (entries.length === 1 && /Value$/.test(entries[0]![0])) return displayValue(entries[0]![1])
+  }
+  if (typeof value === 'string') return value
+  try { return JSON.stringify(value, null, 2) ?? String(value) } catch { return String(value) }
+}
+
+function timeLabel(timestamp: number, origin: number) {
+  return `+${((timestamp - origin) / 1_000_000).toFixed(2)} ms`
 }
 
 function text(value: CanvasRenderingContext2D, content: string, x: number, y: number, color = '#d8e7ec', size = 15) {
@@ -169,14 +283,38 @@ async function fallbackWaterfall(traceId: string, collapsed: Set<string>) {
   downloadBlob(await response.blob(), traceId)
 }
 
-export default function TraceWaterfall({ traceId, spans, title, idPrefix = 'trace-waterfall', selectedSpanId, readOnly = false, savingSpan = '', onToggleBookmark, onNoteChange, onSaveAnnotation }: TraceWaterfallProps) {
+export default function TraceWaterfall({ traceId, spans, waterfall, title, idPrefix = 'trace-waterfall', selectedSpanId, readOnly = false, savingSpan = '', onToggleBookmark, onNoteChange, onSaveAnnotation }: TraceWaterfallProps) {
   const spanIds = useMemo(() => spans.map(span => span.span_id), [spans])
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [noteOpen, setNoteOpen] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
-  const rows = useMemo(() => visibleRows(spans, collapsed), [spans, collapsed])
-  const children = useMemo(() => new Set(spans.filter(span => span.parent_span_id).map(span => span.parent_span_id as string)), [spans])
+  const [filter, setFilter] = useState('')
+  const [zoom, setZoom] = useState(1)
+  const [focusedSpanId, setFocusedSpanId] = useState<string | null>(selectedSpanId || null)
+  const rows = useMemo(() => visibleRows(spans, collapsed, filter.trim(), waterfall), [spans, collapsed, filter, waterfall])
+  const children = useMemo(() => waterfall
+    ? new Set(waterfall.rows.filter(row => row.children.length).map(row => row.span_id))
+    : new Set(spans.filter(span => span.parent_span_id).map(span => span.parent_span_id as string)), [spans, waterfall])
+  const bounds = useMemo(() => {
+    if (!spans.length) return { first: 0, last: 0, total: 0 }
+    let first = Number.POSITIVE_INFINITY
+    let last = Number.NEGATIVE_INFINITY
+    for (const span of spans) {
+      first = Math.min(first, span.start_time_unix_nano)
+      last = Math.max(last, span.end_time_unix_nano)
+    }
+    return { first, last, total: Math.max(0, last - first) }
+  }, [spans])
+  const bands = useMemo(() => waterfall
+    ? waterfall.parallel_intervals.map(interval => ({ start: interval.start_time_unix_nano, end: interval.end_time_unix_nano, spanIds: interval.span_ids }))
+    : parallelIntervals(spans), [spans, waterfall])
+  const selected = useMemo(() => spans.find(span => span.span_id === focusedSpanId) || null, [focusedSpanId, spans])
+  const selectedDetail = selected as SpanDetail | null
+
+  useEffect(() => {
+    if (selectedSpanId) setFocusedSpanId(selectedSpanId)
+  }, [selectedSpanId])
 
   useEffect(() => {
     setCollapsed(current => new Set([...current].filter(id => spanIds.includes(id))))
@@ -196,12 +334,12 @@ export default function TraceWaterfall({ traceId, spans, title, idPrefix = 'trac
   }, [selectedSpanId, spans])
 
   useEffect(() => {
-    if (!selectedSpanId) return
-    const row = document.getElementById(`${idPrefix}-span-${selectedSpanId}`)
+    if (!focusedSpanId) return
+    const row = document.getElementById(`${idPrefix}-span-${focusedSpanId}`)
     if (row && typeof row.scrollIntoView === 'function') {
       window.requestAnimationFrame?.(() => row.scrollIntoView({ block: 'center', behavior: 'smooth' }))
     }
-  }, [idPrefix, selectedSpanId, rows])
+  }, [idPrefix, focusedSpanId, rows])
 
   function toggle(spanId: string) {
     setCollapsed(current => {
@@ -211,6 +349,39 @@ export default function TraceWaterfall({ traceId, spans, title, idPrefix = 'trac
       return next
     })
   }
+
+  function focusSpan(spanId: string) {
+    setFocusedSpanId(spanId)
+  }
+
+  function locateParent(span: ServiceTraceSpan) {
+    if (!span.parent_span_id) return
+    setFilter('')
+    const byId = new Map(spans.map(item => [item.span_id, item]))
+    let current = byId.get(span.parent_span_id)
+    const ancestors = new Set<string>()
+    while (current?.parent_span_id && byId.has(current.parent_span_id) && !ancestors.has(current.parent_span_id)) {
+      ancestors.add(current.parent_span_id)
+      current = byId.get(current.parent_span_id)
+    }
+    setCollapsed(previous => new Set([...previous].filter(id => !ancestors.has(id))))
+    setFocusedSpanId(span.parent_span_id)
+  }
+
+  function position(value: number) {
+    if (!bounds.total) return 0
+    return Math.min(100, Math.max(0, ((value - bounds.first) / bounds.total) * 100))
+  }
+
+  function width(start: number, end: number) {
+    if (!bounds.total) return 0.35
+    const left = position(start)
+    return Math.min(100 - left, Math.max(0.35, ((end - start) / bounds.total) * 100))
+  }
+
+  const request = selectedDetail?.http_request
+  const response = selectedDetail?.http_response
+  const attributes = selected ? attributesFor(selected) : []
 
   async function exportPng() {
     if (!spans.length) return
@@ -239,32 +410,75 @@ export default function TraceWaterfall({ traceId, spans, title, idPrefix = 'trac
 
   return <section className="trace-waterfall" aria-label="链路瀑布图">
     <header className="trace-waterfall-heading">
-      <div><strong>链路瀑布图</strong><span>{rows.length}/{spans.length} 个可见 span · 可收起父调用</span></div>
+      <div><strong>{title || '链路瀑布图'}</strong><span>{rows.length}/{spans.length} 个可见 span{filter.trim() ? ` · 筛选“${filter.trim()}”` : ' · 可收起父调用'}</span></div>
       <button className="button secondary small" onClick={() => void exportPng()} disabled={exporting || !spans.length} aria-label="导出瀑布图 PNG">
         {exporting ? <LoaderCircle size={13} className="spin"/> : <Download size={13}/>} {exporting ? '正在导出…' : '导出瀑布图 PNG'}
       </button>
     </header>
-    <div className="trace-waterfall-rows">
-      {rows.length ? rows.map(span => <div id={`${idPrefix}-span-${span.span_id}`} className={`trace-waterfall-row${selectedSpanId === span.span_id ? ' selected' : ''}`} key={span.span_id} style={{ paddingLeft: `${span.depth * 17 + 8}px` }}>
-        {span.hasChildren && children.has(span.span_id) ? <button type="button" className="trace-waterfall-toggle" aria-label={`${collapsed.has(span.span_id) ? '展开' : '收起'} ${span.name || span.span_id}`} aria-expanded={!collapsed.has(span.span_id)} onClick={() => toggle(span.span_id)}>{collapsed.has(span.span_id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="trace-waterfall-toggle-placeholder"/>}
-        <div className="trace-waterfall-label"><strong>{span.service} · {span.name || span.span_id}</strong><span>耗时 {durationMs(span).toFixed(2)} ms · 父 {span.parent_span_id || '根'}</span></div>
-        <span className={`trace-waterfall-status ${span.error ? 'error' : ''}`}>{span.error ? 'ERROR' : 'OK'}</span>
-        {!readOnly && <>
-          <button type="button" className={`trace-waterfall-bookmark${span.bookmarked ? ' bookmarked' : ''}`} aria-label={`${span.bookmarked ? '取消' : '添加'} ${span.name || span.span_id}收藏`} aria-pressed={!!span.bookmarked} onClick={() => onToggleBookmark?.(span)}><Bookmark size={12}/>{span.bookmarked ? '已收藏' : '收藏'}</button>
-          <button type="button" className="trace-waterfall-note-toggle" aria-label={`${noteOpen.has(span.span_id) ? '关闭' : span.note ? '编辑' : '添加'} ${span.name || span.span_id}备注`} aria-expanded={noteOpen.has(span.span_id)} onClick={() => setNoteOpen(current => {
-            const next = new Set(current)
-            if (next.has(span.span_id)) next.delete(span.span_id)
-            else next.add(span.span_id)
-            return next
-          })}>{span.note ? '编辑备注' : '备注'}</button>
-        </>}
-        {!readOnly && noteOpen.has(span.span_id) && <div className="trace-waterfall-note-editor">
-          <label htmlFor={`trace-waterfall-note-${span.span_id}`}>排查备注</label>
-          <textarea id={`trace-waterfall-note-${span.span_id}`} aria-label={`${span.name || span.span_id}备注内容`} rows={2} maxLength={500} value={span.note || ''} onChange={event => onNoteChange?.(span.span_id, event.target.value)} placeholder="记录需要继续排查的线索…"/>
-          <button type="button" className="trace-waterfall-save-note" disabled={!onSaveAnnotation || savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => onSaveAnnotation?.(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? '正在保存…' : '保存备注'}</button>
-        </div>}
-      </div>) : <p className="trace-waterfall-empty">当前链路没有可展示的 span。</p>}
+    <div className="trace-waterfall-controls">
+      <label className="trace-waterfall-filter"><Search size={13}/><span className="sr-only">按跨度名称筛选</span><input aria-label="按跨度名称筛选" value={filter} onChange={event => setFilter(event.target.value)} placeholder="筛选跨度名称或服务"/></label>
+      <div className="trace-waterfall-zoom" aria-label="时间轴缩放">
+        <button type="button" aria-label="缩小时间轴" title="缩小时间轴" onClick={() => setZoom(value => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))} disabled={zoom <= 0.5}><ZoomOut size={13}/></button>
+        <span>{Math.round(zoom * 100)}%</span>
+        <button type="button" aria-label="放大时间轴" title="放大时间轴" onClick={() => setZoom(value => Math.min(2, Math.round((value + 0.25) * 100) / 100))} disabled={zoom >= 2}><ZoomIn size={13}/></button>
+        <button type="button" className="trace-waterfall-fit" onClick={() => setZoom(1)}>适合宽度</button>
+      </div>
     </div>
+    <div className="trace-waterfall-chart-scroll">
+      <div className="trace-waterfall-chart" style={{ width: `${zoom * 100}%` }}>
+        <div className="trace-waterfall-axis-row">
+          <div className="trace-waterfall-axis-label">跨度 / 服务</div>
+          <div className="trace-waterfall-track trace-waterfall-axis">
+            {[0, 0.25, 0.5, 0.75, 1].map(tick => <span key={tick} style={{ left: `${tick * 100}%` }}>{timeLabel(bounds.first + bounds.total * tick, bounds.first)}</span>)}
+          </div>
+        </div>
+        {bands.length > 0 && <div className="trace-waterfall-parallel-row">
+          <div className="trace-waterfall-axis-label">并行区间</div>
+          <div className="trace-waterfall-track trace-waterfall-parallel-track">
+            {bands.map((interval, index) => <span key={`${interval.start}-${interval.end}-${index}`} className="trace-waterfall-parallel-band" style={{ left: `${position(interval.start)}%`, width: `${width(interval.start, interval.end)}%` }} title={`并行执行 · ${timeLabel(interval.start, bounds.first)} - ${timeLabel(interval.end, bounds.first)}${interval.spanIds?.length ? ` · ${interval.spanIds.length} 个跨度` : ''}`} />)}
+          </div>
+        </div>}
+        {rows.length ? rows.map(span => <div id={`${idPrefix}-span-${span.span_id}`} className={`trace-waterfall-chart-row${focusedSpanId === span.span_id ? ' selected' : ''}`} key={span.span_id}>
+          <div className="trace-waterfall-row-label" style={{ paddingLeft: `${span.depth * 14 + 5}px` }}>
+            {span.hasChildren && children.has(span.span_id) ? <button type="button" className="trace-waterfall-toggle" aria-label={`${collapsed.has(span.span_id) ? '展开' : '收起'} ${span.name || span.span_id}`} aria-expanded={!collapsed.has(span.span_id)} onClick={() => toggle(span.span_id)}>{collapsed.has(span.span_id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="trace-waterfall-toggle-placeholder"/>}
+            <button type="button" className="trace-waterfall-span-select" onClick={() => focusSpan(span.span_id)} aria-label={`查看 ${span.name || span.span_id} 详情`}>
+              <strong>{span.name || span.span_id}</strong><span>{span.service} · {durationMs(span).toFixed(2)} ms</span>
+            </button>
+            <span className={`trace-waterfall-status ${span.error ? 'error' : ''}`}>{span.error ? 'ERROR' : 'OK'}</span>
+            {!readOnly && <div className="trace-waterfall-row-actions">
+              <button type="button" className={`trace-waterfall-bookmark${span.bookmarked ? ' bookmarked' : ''}`} aria-label={`${span.bookmarked ? '取消' : '添加'} ${span.name || span.span_id}收藏`} aria-pressed={!!span.bookmarked} onClick={() => onToggleBookmark?.(span)}><Bookmark size={11}/></button>
+              <button type="button" className="trace-waterfall-note-toggle" aria-label={`${noteOpen.has(span.span_id) ? '关闭' : span.note ? '编辑' : '添加'} ${span.name || span.span_id}备注`} aria-expanded={noteOpen.has(span.span_id)} onClick={() => setNoteOpen(current => {
+                const next = new Set(current)
+                if (next.has(span.span_id)) next.delete(span.span_id)
+                else next.add(span.span_id)
+                return next
+              })}>{span.note ? '备注' : '+'}</button>
+            </div>}
+          </div>
+          <div className="trace-waterfall-track trace-waterfall-span-track">
+            <button type="button" className={`trace-waterfall-span-bar${span.error ? ' error' : ''}`} style={{ left: `${position(span.start_time_unix_nano)}%`, width: `${width(span.start_time_unix_nano, span.end_time_unix_nano)}%` }} title={`${span.name || span.span_id} · ${timeLabel(span.start_time_unix_nano, bounds.first)} - ${timeLabel(span.end_time_unix_nano, bounds.first)} · ${durationMs(span).toFixed(2)} ms`} aria-label={`查看 ${span.name || span.span_id} · 开始 ${timeLabel(span.start_time_unix_nano, bounds.first)} · 耗时 ${durationMs(span).toFixed(2)} 毫秒`} onClick={() => focusSpan(span.span_id)}/>
+          </div>
+          {!readOnly && noteOpen.has(span.span_id) && <div className="trace-waterfall-note-editor">
+            <label htmlFor={`trace-waterfall-note-${span.span_id}`}>排查备注</label>
+            <textarea id={`trace-waterfall-note-${span.span_id}`} aria-label={`${span.name || span.span_id}备注内容`} rows={2} maxLength={500} value={span.note || ''} onChange={event => onNoteChange?.(span.span_id, event.target.value)} placeholder="记录需要继续排查的线索…"/>
+            <button type="button" className="trace-waterfall-save-note" disabled={!onSaveAnnotation || savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => onSaveAnnotation?.(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? '正在保存…' : '保存备注'}</button>
+          </div>}
+        </div>) : <p className="trace-waterfall-empty">{filter.trim() ? '没有匹配的跨度。' : '当前链路没有可展示的 span。'}</p>}
+      </div>
+    </div>
+    {selected && <aside className="trace-waterfall-detail" aria-label="跨度详情">
+      <div className="trace-waterfall-detail-heading"><div><strong>{selected.name || selected.span_id}</strong><span>{selected.service} · {durationMs(selected).toFixed(2)} ms</span></div>{selected.parent_span_id && <button type="button" className="trace-waterfall-parent-link" onClick={() => locateParent(selected)}><ArrowUp size={12}/>定位父跨度</button>}</div>
+      <dl className="trace-waterfall-detail-times"><div><dt>开始</dt><dd>{timeLabel(selected.start_time_unix_nano, bounds.first)}</dd></div><div><dt>结束</dt><dd>{timeLabel(selected.end_time_unix_nano, bounds.first)}</dd></div><div><dt>耗时</dt><dd>{durationMs(selected).toFixed(2)} ms</dd></div><div><dt>父跨度</dt><dd>{selected.parent_span_id || '根跨度'}</dd></div></dl>
+      <div className="trace-waterfall-detail-id">Span ID：{selected.span_id}</div>
+      {selected.note && <p className="trace-waterfall-detail-note">备注：{selected.note}</p>}
+      {(request || response) && <div className="trace-waterfall-io">
+        {request && <div><h4>输入 / 请求</h4><pre>{displayValue(request)}</pre></div>}
+        {response && <div><h4>输出 / 响应</h4><pre>{displayValue(response)}</pre></div>}
+      </div>}
+      {attributes.length > 0 && <div className="trace-waterfall-attributes"><h4>跨度属性</h4><dl>{attributes.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{displayValue(value)}</dd></div>)}</dl></div>}
+      {selectedDetail?.events?.length ? <div className="trace-waterfall-events"><h4>事件</h4>{selectedDetail.events.map((event, index) => <div key={`${event.name || 'event'}-${index}`}><strong>{event.name || `事件 ${index + 1}`}</strong>{event.time_unix_nano && <span>{timeLabel(event.time_unix_nano, bounds.first)}</span>}{event.attributes && <pre>{displayValue(event.attributes)}</pre>}</div>)}</div> : null}
+      {!request && !response && attributes.length === 0 && !selectedDetail?.events?.length && <p className="trace-waterfall-empty">此跨度没有输入输出或属性记录。</p>}
+    </aside>}
     {error && <p className="trace-waterfall-error" role="alert">{error}</p>}
   </section>
 }

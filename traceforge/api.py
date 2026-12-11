@@ -38,6 +38,7 @@ from .service_map import build_service_map, edge_trace_details, normalize_span, 
 from .service_timing import summarize_services
 from .span_bookmarks import list_span_bookmarks
 from .store import TERMINAL, ConflictError, LeaseLostError, Store, encode
+from .trace_waterfall import WaterfallInputError, build_waterfall_rows
 
 log = logging.getLogger("traceforge")
 
@@ -797,8 +798,26 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
         spans = store.trace_details(normalized_trace_id)
         if not spans:
             raise HTTPException(404, "Trace 不存在")
+        try:
+            projection = build_waterfall_rows(spans)
+        except WaterfallInputError as exc:
+            raise HTTPException(422, f"无法生成链路瀑布图：{exc}") from exc
+        waterfall = {
+            "trace_id": normalized_trace_id,
+            "start_time_unix_nano": projection["start_time_unix_nano"],
+            "end_time_unix_nano": projection["end_time_unix_nano"],
+            "duration_ns": projection["duration_ns"],
+            "rows": [
+                {key: row[key] for key in (
+                    "span_id", "parent_span_id", "depth", "children", "duration_ns", "matches_filter"
+                )}
+                for row in projection["rows"]
+            ],
+            "parallel_intervals": projection["parallel_intervals"],
+        }
         return {"trace_id": normalized_trace_id,
                 "spans": [{key: value for key, value in span.items() if key != "http_attributes"} for span in spans],
+                "waterfall": waterfall,
                 "bookmark": request_bookmarks.get(normalized_trace_id)}
 
     @app.get("/api/request-bookmarks")

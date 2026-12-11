@@ -88,3 +88,55 @@ describe('链路瀑布图 PNG 导出', () => {
     expect(downloads).toEqual([`traceforge-${traceId}-waterfall.png`, `traceforge-${traceId}-waterfall.png`])
   })
 })
+
+describe('链路瀑布图交互', () => {
+  it('筛选时保留父级上下文，点击跨度展示输入输出并能定位父级', () => {
+    const detailSpans = spans.map((span, index) => index === 2 ? {
+      ...span,
+      attributes: [{ key: 'db.system', value: 'postgresql' }],
+      http_request: { query: 'SELECT id FROM orders' },
+      http_response: { row_count: 3 },
+      events: [{ name: 'query.start', time_unix_nano: span.start_time_unix_nano + 1_000_000 }],
+    } : span)
+    render(<TraceWaterfall traceId={traceId} spans={detailSpans}/> )
+
+    const filter = screen.getByRole('textbox', { name: '按跨度名称筛选' })
+    fireEvent.change(filter, { target: { value: 'orders query' } })
+    expect(screen.getByText('POST /checkout')).toBeTruthy()
+    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    expect(screen.getByText('orders query')).toBeTruthy()
+    expect(screen.queryByText('GET /unused')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '查看 orders query 详情' }))
+    const details = screen.getByRole('complementary', { name: '跨度详情' })
+    expect(details.textContent).toContain('SELECT id FROM orders')
+    expect(details.textContent).toContain('row_count')
+    expect(details.textContent).toContain('query.start')
+    expect(details.textContent).toContain('db.system')
+
+    fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
+    expect((filter as HTMLInputElement).value).toBe('')
+    expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
+    expect(screen.getByText('SELECT orders')).toBeTruthy()
+  })
+
+  it('显示并行重叠区间，并按缩放按钮改变时间轴宽度', () => {
+    const parallelSpan: ServiceTraceSpan = {
+      ...spans[0]!,
+      span_id: '4444444444444444',
+      name: 'GET /inventory',
+      start_time_unix_nano: spans[0]!.start_time_unix_nano + 50_000_000,
+      end_time_unix_nano: spans[0]!.start_time_unix_nano + 110_000_000,
+    }
+    render(<TraceWaterfall traceId={traceId} spans={[...spans, parallelSpan]}/> )
+
+    expect(document.querySelector('.trace-waterfall-parallel-band')?.getAttribute('title')).toContain('并行执行')
+    const chart = document.querySelector('.trace-waterfall-chart') as HTMLDivElement
+    expect(chart.style.width).toBe('100%')
+    fireEvent.click(screen.getByRole('button', { name: '放大时间轴' }))
+    expect(screen.getByText('125%')).toBeTruthy()
+    expect(chart.style.width).toBe('125%')
+    fireEvent.click(screen.getByRole('button', { name: '适合宽度' }))
+    expect(screen.getByText('100%')).toBeTruthy()
+  })
+})

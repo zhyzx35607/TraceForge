@@ -246,7 +246,7 @@ def main() -> None:
                 env["TRACEFORGE_SMOKE_INPUT"] = json.dumps({"baseUrl": base_url, "graph": graphs[0],
                                                             "artifacts": str(artifacts)})
                 browser = subprocess.run(["node", "--input-type=module", "-e", BROWSER_SCRIPT], cwd=ROOT,
-                                         env=env, capture_output=True, text=True, timeout=120)
+                                         env=env, capture_output=True, text=True, timeout=120, check=False)
                 if browser.returncode:
                     raise RuntimeError(browser.stdout + browser.stderr)
                 report = {"status": "passed", "executed_at": datetime.now(UTC).isoformat(),

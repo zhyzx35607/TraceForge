@@ -1,0 +1,15 @@
+{
+  "resourceSpans": [{
+    "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "shop-api"}}]},
+    "scopeSpans": [{
+      "scope": {"name": "traceforge.browser-smoke"},
+      "spans": [
+        {"traceId": "11111111111111111111111111111111", "spanId": "0000000000000001", "name": "checkout request", "kind": 2, "startTimeUnixNano": "1735689600000000000", "endTimeUnixNano": "1735689610000000000", "attributes": [{"key": "http.request.method", "value": {"stringValue": "POST"}}, {"key": "http.route", "value": {"stringValue": "/checkout"}}], "status": {"code": 1}},
+        {"traceId": "11111111111111111111111111111111", "spanId": "0000000000000002", "parentSpanId": "0000000000000001", "name": "load cart", "kind": 1, "startTimeUnixNano": "1735689600500000000", "endTimeUnixNano": "1735689602500000000", "attributes": [{"key": "app.stage", "value": {"stringValue": "cart"}}], "status": {"code": 1}},
+        {"traceId": "11111111111111111111111111111111", "spanId": "0000000000000003", "parentSpanId": "0000000000000001", "name": "charge card", "kind": 3, "startTimeUnixNano": "1735689602000000000", "endTimeUnixNano": "1735689607000000000", "attributes": [{"key": "payment.provider", "value": {"stringValue": "sandbox-pay"}}, {"key": "input.amount", "value": {"doubleValue": 42.5}}, {"key": "output.approved", "value": {"boolValue": true}}], "status": {"code": 1}},
+        {"traceId": "11111111111111111111111111111111", "spanId": "0000000000000004", "parentSpanId": "0000000000000001", "name": "reserve inventory", "kind": 3, "startTimeUnixNano": "1735689604000000000", "endTimeUnixNano": "1735689608500000000", "attributes": [{"key": "inventory.warehouse", "value": {"stringValue": "north"}}], "status": {"code": 1}},
+        {"traceId": "11111111111111111111111111111111", "spanId": "0000000000000005", "parentSpanId": "0000000000000003", "name": "payment gateway", "kind": 3, "startTimeUnixNano": "1735689603000000000", "endTimeUnixNano": "1735689606500000000", "attributes": [{"key": "http.url", "value": {"stringValue": "https://payments.example/authorize"}}, {"key": "output.result", "value": {"stringValue": "approved"}}], "status": {"code": 1}}
+      ]
+    }]
+  }]
+}

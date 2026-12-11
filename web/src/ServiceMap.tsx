@@ -4,12 +4,12 @@ import { api, downloadTraceIncidentReport, importTraceFile, TOKEN_KEY } from './
 import ReproCaseEditor from './ReproCaseEditor'
 import TraceWaterfall from './TraceWaterfall'
 import TraceFlamegraph from './TraceFlamegraph'
-import type { InvestigationSeverity, InvestigationSpanRef, RequestBookmark, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming } from './types'
+import type { InvestigationSeverity, InvestigationSpanRef, RequestBookmark, ServiceCall, ServiceMapData, ServiceMapEdge, ServiceTraceSpan, TraceServiceTiming, TraceWaterfallProjection } from './types'
 import ServiceTimingSummary from './ServiceTimingSummary'
 import './service-map.css'
 
 type EdgeDetails = { edge: ServiceMapEdge; calls: ServiceCall[]; trace_ids: string[] }
-type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[]; bookmark?: RequestBookmark | null }
+type TraceDetails = { trace_id: string; spans: ServiceTraceSpan[]; waterfall?: TraceWaterfallProjection; bookmark?: RequestBookmark | null }
 type ImportResult = { import_id: string; accepted: number; rejected: number; summary: Record<string, number> }
 type TraceSearchFilters = { service: string; search: string; from: string; until: string; status: '' | 'error' | 'ok' }
 type RequestSearchFilters = { path: string; statusCode: string; minDuration: string; maxDuration: string }
@@ -844,7 +844,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         </> : null}
         {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="trace-detail-actions"><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={flamegraphOpen} onClick={() => setFlamegraphOpen(current => !current)}><ZoomIn size={12}/>{flamegraphOpen ? '关闭火焰图' : '打开火焰图'}</button><button className="button secondary small" aria-expanded={incidentReportOpen} onClick={() => setIncidentReportOpen(current => !current)}><FileJson2 size={12}/>{incidentReportOpen ? '关闭故障报告' : '生成故障报告'}</button><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
         <div className="trace-request-bookmark"><label htmlFor="trace-request-bookmark-note">请求收藏备注</label><textarea id="trace-request-bookmark-note" rows={2} maxLength={240} value={bookmarkNote} onChange={event => setBookmarkNote(event.target.value)} placeholder="写一句需要持续关注的原因"/><div><button className="button secondary small" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void saveRequestBookmark(selectedTrace.trace_id, bookmarkNote)}>{bookmarkBusy === selectedTrace.trace_id ? <LoaderCircle size={12} className="spin"/> : <Bookmark size={12}/>} {selectedTrace.bookmark ? '更新收藏' : '收藏请求'}</button>{selectedTrace.bookmark && <button className="link-button" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void removeRequestBookmark(selectedTrace.trace_id)}>取消收藏</button>}</div></div>
-        <TraceWaterfall traceId={selectedTrace.trace_id} spans={selectedTrace.spans} title="链路时间线"/>
+        <TraceWaterfall traceId={selectedTrace.trace_id} spans={selectedTrace.spans} waterfall={selectedTrace.waterfall} title="链路时间线"/>
         {incidentReportOpen && <section className="incident-report-panel" aria-label="故障分析报告">
           <div className="incident-report-heading"><strong>故障分析报告</strong><button className="button primary small" disabled={!incidentReport || incidentReportLoading || incidentReportDownloading} onClick={() => void exportIncidentReport()}>{incidentReportDownloading ? '正在下载…' : '下载 Markdown'}</button></div>
           {incidentReportError && <p className="incident-report-error-message" role="alert">{incidentReportError}</p>}
