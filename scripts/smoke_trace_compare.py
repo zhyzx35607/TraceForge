@@ -102,25 +102,25 @@ try {
   const comparisonText = await page.locator('.trace-comparison-page').innerText()
   assert.match(comparisonText, /80\.00 ms/)
   assert.match(comparisonText, /150\.00 ms/)
-  assert.match(comparisonText, /orders-db[\s\S]*?10\.00 ms[\s\S]*?70\.00 ms[\s\S]*?60\.00 ms/)
+  assert.match(comparisonText, /订单数据库[\s\S]*?10\.00 ms[\s\S]*?70\.00 ms[\s\S]*?60\.00 ms/)
 
-  const cartCard = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: 'GET cart', exact: true }) })
-  await page.getByRole('heading', { name: 'GET cart', exact: true }).first().waitFor()
+  const cartCard = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: '读取购物车', exact: true }) })
+  await page.getByRole('heading', { name: '读取购物车', exact: true }).first().waitFor()
   assert.equal(await page.getByText('新增调用', { exact: true }).count(), 2)
   assert.ok(await cartCard.count() >= 2)
-  const addedCart = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: 'GET cart', exact: true }) }).filter({ hasText: '新增调用' }).first()
-  assert.equal(await addedCart.getByRole('heading', { name: 'GET cart', exact: true }).count(), 1)
-  await page.getByRole('heading', { name: 'POST /authorize', exact: true }).waitFor()
+  const addedCart = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: '读取购物车', exact: true }) }).filter({ hasText: '新增调用' }).first()
+  assert.equal(await addedCart.getByRole('heading', { name: '读取购物车', exact: true }).count(), 1)
+  await page.getByRole('heading', { name: 'POST /授权', exact: true }).waitFor()
   await page.getByText('近似对应', { exact: true }).waitFor()
   const visibleAddedMarkers = await page.getByText('新增调用', { exact: true }).count()
   const visibleApproximateMarker = await page.getByText('近似对应', { exact: true }).count() > 0
 
   await page.getByRole('heading', { name: '基线原始调用详情' }).waitFor()
   const baselineDetails = page.locator('.trace-compare-original-span').filter({ has: page.getByRole('heading', { name: '基线原始调用详情' }) })
-  assert.match(await baselineDetails.innerText(), /SELECT orders/)
+  assert.match(await baselineDetails.innerText(), /查询订单/)
   assert.match(await baselineDetails.innerText(), /db\.system/)
 
-  const databaseCard = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: 'SELECT orders', exact: true }) })
+  const databaseCard = page.locator('.trace-compare-delta').filter({ has: page.getByRole('heading', { name: '查询订单', exact: true }) })
   const navigation = []
   for (const side of ['基线', '当前']) {
     const link = databaseCard.getByRole('link', { name: `查看${side}时间线` })
@@ -135,7 +135,7 @@ try {
     await page.getByText('目标 span', { exact: true }).waitFor({ timeout: 30000 })
     const focusedSpan = page.locator(`#live-tail-span-${spanId}`)
     await focusedSpan.waitFor()
-    assert.match(await focusedSpan.innerText(), /orders-db · SELECT orders/)
+    assert.match(await focusedSpan.innerText(), /订单数据库 · 查询订单/)
     assert.match(page.url(), new RegExp(`trace_id=${traceId}`))
     navigation.push({ side, trace_id: traceId, span_id: spanId, target_span_visible: true })
     if (side === '基线') {
@@ -244,7 +244,7 @@ def main() -> int:
 
             search_status, selection = get_json(
                 base_url,
-                "/api/traces/search?" + urlencode({"search": "orders-db"}),
+                "/api/traces/search?" + urlencode({"search": "订单数据库"}),
             )
             selected_ids = {trace["trace_id"] for trace in selection["traces"]}
             assert search_status == 200 and selected_ids == {BASELINE_ID, CURRENT_ID}, selection
@@ -259,21 +259,21 @@ def main() -> int:
             assert compare_status == 200, comparison
             baseline, current = comparison["baseline"], comparison["current"]
             assert (baseline["duration_ms"], current["duration_ms"]) == (80, 150), comparison
-            database = next(row for row in comparison["span_deltas"] if row["name"] == "SELECT orders")
+            database = next(row for row in comparison["span_deltas"] if row["name"] == "查询订单")
             assert (database["match_kind"], database["delta_ms"]) == ("exact", 60), database
-            database_delta = next(row for row in comparison["service_deltas"] if row["service"] == "orders-db")
+            database_delta = next(row for row in comparison["service_deltas"] if row["service"] == "订单数据库")
             assert (database_delta["baseline_ms"], database_delta["current_ms"], database_delta["delta_ms"]) == (
                 10, 70, 60,
             ), database_delta
-            redis_delta = next(row for row in comparison["service_deltas"] if row["service"] == "redis")
-            assert (redis_delta["baseline_calls"], redis_delta["current_calls"]) == (1, 2), redis_delta
-            cart_rows = [row for row in comparison["span_deltas"] if row["name"] == "GET cart"]
+            cart_delta = next(row for row in comparison["service_deltas"] if row["service"] == "购物车缓存")
+            assert (cart_delta["baseline_calls"], cart_delta["current_calls"]) == (1, 2), cart_delta
+            cart_rows = [row for row in comparison["span_deltas"] if row["name"] == "读取购物车"]
             assert [(row["match_kind"], row["baseline"] is not None, row["current"] is not None)
                     for row in cart_rows] == [("exact", True, True), ("added", False, True)], cart_rows
-            stock = next(row for row in comparison["span_deltas"] if row["name"] == "GET /stock")
+            stock = next(row for row in comparison["span_deltas"] if row["name"] == "GET /库存")
             assert stock["match_kind"] == "approximate", stock
             authorization = next(
-                row for row in comparison["span_deltas"] if row["name"] == "POST /authorize"
+                row for row in comparison["span_deltas"] if row["name"] == "POST /授权"
             )
             assert authorization["match_kind"] == "added", authorization
 

@@ -152,7 +152,7 @@ def normalize_status_filter(value: int | str | tuple[str, int] | None) -> tuple[
     if isinstance(value, tuple):
         return value
     if isinstance(value, bool):
-        raise ValueError("status_code 必须是三位 HTTP 状态码或 4xx/5xx")
+        raise TypeError("status_code 必须是三位 HTTP 状态码或 4xx/5xx")
     if isinstance(value, int):
         code = value
     else:
@@ -280,7 +280,6 @@ def _collect_calls(spans: list[dict], after_ns: int | None, before_ns: int | Non
             targets.add(client["peer_service"])
         for target in sorted(targets):
             target_servers = [item for item in servers if item["service"] == target]
-            involved = [client, *target_servers]
             if not _call_status_matches(client, target_servers, status_filter):
                 continue
             if service and service not in {client["service"], target}:

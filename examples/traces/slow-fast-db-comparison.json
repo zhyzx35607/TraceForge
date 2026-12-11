@@ -1,12 +1,12 @@
 {
   "resourceSpans": [
     {
-      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "checkout-api"}}]},
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "结算服务"}}]},
       "scopeSpans": [{"spans": [
         {
           "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "spanId": "1111111111111111",
-          "name": "POST /orders",
+          "name": "POST /订单",
           "kind": 2,
           "startTimeUnixNano": "1700000000000000000",
           "endTimeUnixNano": "1700000000080000000",
@@ -15,7 +15,7 @@
         {
           "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "spanId": "2111111111111111",
-          "name": "POST /orders",
+          "name": "POST /订单",
           "kind": 2,
           "startTimeUnixNano": "1700000001000000000",
           "endTimeUnixNano": "1700000001150000000",
@@ -25,7 +25,7 @@
           "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "spanId": "2517171717171717",
           "parentSpanId": "2111111111111111",
-          "name": "prepare inventory request",
+          "name": "准备库存请求",
           "kind": 1,
           "startTimeUnixNano": "1700000001110000000",
           "endTimeUnixNano": "1700000001130000000",
@@ -34,13 +34,13 @@
       ]}]
     },
     {
-      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "orders-db"}}]},
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "订单数据库"}}]},
       "scopeSpans": [{"spans": [
         {
           "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "spanId": "1212121212121212",
           "parentSpanId": "1111111111111111",
-          "name": "SELECT orders",
+          "name": "查询订单",
           "kind": 3,
           "startTimeUnixNano": "1700000000010000000",
           "endTimeUnixNano": "1700000000020000000",
@@ -51,7 +51,7 @@
           "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "spanId": "2121212121212121",
           "parentSpanId": "2111111111111111",
-          "name": "SELECT orders",
+          "name": "查询订单",
           "kind": 3,
           "startTimeUnixNano": "1700000001010000000",
           "endTimeUnixNano": "1700000001080000000",
@@ -61,13 +61,13 @@
       ]}]
     },
     {
-      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "redis"}}]},
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "购物车缓存"}}]},
       "scopeSpans": [{"spans": [
         {
           "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "spanId": "1313131313131313",
           "parentSpanId": "1111111111111111",
-          "name": "GET cart",
+          "name": "读取购物车",
           "kind": 3,
           "startTimeUnixNano": "1700000000025000000",
           "endTimeUnixNano": "1700000000030000000",
@@ -77,7 +77,7 @@
           "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "spanId": "2313131313131313",
           "parentSpanId": "2111111111111111",
-          "name": "GET cart",
+          "name": "读取购物车",
           "kind": 3,
           "startTimeUnixNano": "1700000001090000000",
           "endTimeUnixNano": "1700000001095000000",
@@ -87,7 +87,7 @@
           "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "spanId": "2414141414141414",
           "parentSpanId": "2111111111111111",
-          "name": "GET cart",
+          "name": "读取购物车",
           "kind": 3,
           "startTimeUnixNano": "1700000001100000000",
           "endTimeUnixNano": "1700000001106000000",
@@ -96,13 +96,13 @@
       ]}]
     },
     {
-      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "inventory-api"}}]},
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "库存服务"}}]},
       "scopeSpans": [{"spans": [
         {
           "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "spanId": "1414141414141414",
           "parentSpanId": "1111111111111111",
-          "name": "GET /stock",
+          "name": "GET /库存",
           "kind": 2,
           "startTimeUnixNano": "1700000000035000000",
           "endTimeUnixNano": "1700000000050000000",
@@ -112,7 +112,7 @@
           "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "spanId": "2415151515151515",
           "parentSpanId": "2517171717171717",
-          "name": "GET /stock",
+          "name": "GET /库存",
           "kind": 2,
           "startTimeUnixNano": "1700000001110000000",
           "endTimeUnixNano": "1700000001125000000",
@@ -121,13 +121,13 @@
       ]}]
     },
     {
-      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "payments-api"}}]},
+      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "支付服务"}}]},
       "scopeSpans": [{"spans": [
         {
           "traceId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "spanId": "2516161616161616",
           "parentSpanId": "2111111111111111",
-          "name": "POST /authorize",
+          "name": "POST /授权",
           "kind": 2,
           "startTimeUnixNano": "1700000001130000000",
           "endTimeUnixNano": "1700000001140000000",

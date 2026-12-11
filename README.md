@@ -223,7 +223,7 @@ python3 examples/service_calls/run.py --service-map | curl -sS -X POST http://12
 
 ### 并排比较快慢链路
 
-启动 TraceForge 后，在“服务地图”使用“导入 OTLP JSON”入口加载 `examples/traces/slow-fast-db-comparison.json`，再从侧栏打开“链路对比”。搜索 `orders-db`，将 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 选为基线、`bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 选为当前链路并开始比较。样例中基线总耗时为 80 ms，当前为 150 ms，总耗时增加 70 ms；`orders-db` 的 `SELECT orders` 从 10 ms 增至 70 ms，增加 60 ms。当前链路多出第二次 `GET cart` 调用及 `POST /authorize`；同一路径的重复 `GET cart` 按出现顺序对应，`GET /stock` 因父调用路径变化标为“近似对应”。差异项会并排显示两侧时间线并提供原始调用详情，选择某一侧即可定位对应时间线。服务耗时是该服务所有 span 耗时之和，嵌套 span 可能重叠。
+启动 TraceForge 后，在“服务地图”使用“导入 OTLP JSON”入口加载 `examples/traces/slow-fast-db-comparison.json`，再从侧栏打开“链路对比”。搜索 `订单数据库`，将 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 选为基线、`bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb` 选为当前链路并开始比较。样例中基线总耗时为 80 ms，当前为 150 ms，总耗时增加 70 ms；`订单数据库` 的“查询订单”从 10 ms 增至 70 ms，增加 60 ms。当前链路多出第二次“读取购物车”调用及 `POST /授权`；重复“读取购物车”调用按出现顺序对应，“GET /库存”因父调用路径变化标为“近似对应”。差异项会并排显示两侧时间线并提供原始调用详情，选择某一侧即可定位对应时间线。服务耗时是该服务所有 span 耗时之和，嵌套 span 可能重叠。
 
 也可通过现有导入 API 加载同一份样例：
 
@@ -236,7 +236,7 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 运行本地服务、通过真实 Chromium 导入样例并检查比较页面、差异配对、原始调用详情和双侧时间线定位：
 
 ```sh
-python scripts/smoke_trace_compare.py
+python3 scripts/smoke_trace_compare.py
 ```
 
 浏览器实跑记录见[链路对比浏览器验证](docs/trace-compare-validation.md)。

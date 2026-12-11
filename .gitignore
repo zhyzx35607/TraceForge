@@ -1,6 +1,7 @@
 .venv/
 .venv311/
 /.factory-tmp/
+/.factory-workers/
 .wheel-smoke/
 .tmp/trace-share-smoke/
 /benchmark-60.md

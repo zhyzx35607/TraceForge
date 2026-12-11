@@ -10,6 +10,7 @@ type TraceWaterfallProps = {
   title?: string
   idPrefix?: string
   selectedSpanId?: string | null
+  readOnly?: boolean
   savingSpan?: string
   onToggleBookmark?: (span: ServiceTraceSpan) => void
   onNoteChange?: (spanId: string, note: string) => void
@@ -168,7 +169,7 @@ async function fallbackWaterfall(traceId: string, collapsed: Set<string>) {
   downloadBlob(await response.blob(), traceId)
 }
 
-export default function TraceWaterfall({ traceId, spans, title, idPrefix = 'trace-waterfall', selectedSpanId, savingSpan = '', onToggleBookmark, onNoteChange, onSaveAnnotation }: TraceWaterfallProps) {
+export default function TraceWaterfall({ traceId, spans, title, idPrefix = 'trace-waterfall', selectedSpanId, readOnly = false, savingSpan = '', onToggleBookmark, onNoteChange, onSaveAnnotation }: TraceWaterfallProps) {
   const spanIds = useMemo(() => spans.map(span => span.span_id), [spans])
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [noteOpen, setNoteOpen] = useState<Set<string>>(new Set())
@@ -248,14 +249,16 @@ export default function TraceWaterfall({ traceId, spans, title, idPrefix = 'trac
         {span.hasChildren && children.has(span.span_id) ? <button type="button" className="trace-waterfall-toggle" aria-label={`${collapsed.has(span.span_id) ? '展开' : '收起'} ${span.name || span.span_id}`} aria-expanded={!collapsed.has(span.span_id)} onClick={() => toggle(span.span_id)}>{collapsed.has(span.span_id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="trace-waterfall-toggle-placeholder"/>}
         <div className="trace-waterfall-label"><strong>{span.service} · {span.name || span.span_id}</strong><span>耗时 {durationMs(span).toFixed(2)} ms · 父 {span.parent_span_id || '根'}</span></div>
         <span className={`trace-waterfall-status ${span.error ? 'error' : ''}`}>{span.error ? 'ERROR' : 'OK'}</span>
-        <button type="button" className={`trace-waterfall-bookmark${span.bookmarked ? ' bookmarked' : ''}`} aria-label={`${span.bookmarked ? '取消' : '添加'} ${span.name || span.span_id}收藏`} aria-pressed={!!span.bookmarked} onClick={() => onToggleBookmark?.(span)}><Bookmark size={12}/>{span.bookmarked ? '已收藏' : '收藏'}</button>
-        <button type="button" className="trace-waterfall-note-toggle" aria-label={`${noteOpen.has(span.span_id) ? '关闭' : span.note ? '编辑' : '添加'} ${span.name || span.span_id}备注`} aria-expanded={noteOpen.has(span.span_id)} onClick={() => setNoteOpen(current => {
-          const next = new Set(current)
-          if (next.has(span.span_id)) next.delete(span.span_id)
-          else next.add(span.span_id)
-          return next
-        })}>{span.note ? '编辑备注' : '备注'}</button>
-        {noteOpen.has(span.span_id) && <div className="trace-waterfall-note-editor">
+        {!readOnly && <>
+          <button type="button" className={`trace-waterfall-bookmark${span.bookmarked ? ' bookmarked' : ''}`} aria-label={`${span.bookmarked ? '取消' : '添加'} ${span.name || span.span_id}收藏`} aria-pressed={!!span.bookmarked} onClick={() => onToggleBookmark?.(span)}><Bookmark size={12}/>{span.bookmarked ? '已收藏' : '收藏'}</button>
+          <button type="button" className="trace-waterfall-note-toggle" aria-label={`${noteOpen.has(span.span_id) ? '关闭' : span.note ? '编辑' : '添加'} ${span.name || span.span_id}备注`} aria-expanded={noteOpen.has(span.span_id)} onClick={() => setNoteOpen(current => {
+            const next = new Set(current)
+            if (next.has(span.span_id)) next.delete(span.span_id)
+            else next.add(span.span_id)
+            return next
+          })}>{span.note ? '编辑备注' : '备注'}</button>
+        </>}
+        {!readOnly && noteOpen.has(span.span_id) && <div className="trace-waterfall-note-editor">
           <label htmlFor={`trace-waterfall-note-${span.span_id}`}>排查备注</label>
           <textarea id={`trace-waterfall-note-${span.span_id}`} aria-label={`${span.name || span.span_id}备注内容`} rows={2} maxLength={500} value={span.note || ''} onChange={event => onNoteChange?.(span.span_id, event.target.value)} placeholder="记录需要继续排查的线索…"/>
           <button type="button" className="trace-waterfall-save-note" disabled={!onSaveAnnotation || savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => onSaveAnnotation?.(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? '正在保存…' : '保存备注'}</button>

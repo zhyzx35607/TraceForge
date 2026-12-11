@@ -26,7 +26,7 @@ def test_bookmark_list_filter_reopen_and_unbookmark_real_trace(tmp_path):
             assert response.status_code == 200
 
         result = client.get("/api/span-bookmarks").json()
-        assert result["services"] == ["inventory-api", "orders-db"]
+        assert result["services"] == ["库存服务", "订单数据库"]
         bookmarks = {item["span_id"]: item for item in result["bookmarks"]}
         assert set(bookmarks) == {DATABASE_SPAN, INVENTORY_SPAN}
         assert bookmarks[DATABASE_SPAN]["duration_ms"] == 70
@@ -36,7 +36,7 @@ def test_bookmark_list_filter_reopen_and_unbookmark_real_trace(tmp_path):
         assert bookmarks[DATABASE_SPAN]["severity"] == "high"
         assert bookmarks[INVENTORY_SPAN]["duration_ms"] == 15
         assert bookmarks[INVENTORY_SPAN]["note"] == "核对库存接口耗时"
-        filtered = client.get("/api/span-bookmarks", params={"service": "orders-db"}).json()
+        filtered = client.get("/api/span-bookmarks", params={"service": "订单数据库"}).json()
         assert [item["span_id"] for item in filtered["bookmarks"]] == [DATABASE_SPAN]
         assert filtered["services"] == result["services"]
 

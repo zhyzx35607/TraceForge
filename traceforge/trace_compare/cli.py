@@ -51,10 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = ChineseArgumentParser(
         prog="traceforge compare", description="比较两条兼容 JSONL 链路的耗时差异"
     )
-    parser.add_argument("baseline", help="作为基准的 JSONL 链路")
-    parser.add_argument("current", help="待比较的新 JSONL 链路")
-    parser.add_argument("--html", help="写入独立的 HTML 比较报告")
-    parser.add_argument("--percentiles", type=_percentiles, default=(50, 95, 99),
+    parser.add_argument("baseline", metavar="基线链路", help="作为基准的 JSONL 链路")
+    parser.add_argument("current", metavar="当前链路", help="待比较的新 JSONL 链路")
+    parser.add_argument("--html", metavar="文件路径", help="写入独立的 HTML 比较报告")
+    parser.add_argument("--percentiles", metavar="百分位列表", type=_percentiles, default=(50, 95, 99),
                         help="服务耗时百分位，使用逗号分隔（默认：50,95,99）")
     args = parser.parse_args(argv)
     try:
