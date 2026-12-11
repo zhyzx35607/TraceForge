@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sample from '../../examples/traces/investigation-sample.json'
 import TraceWaterfall from './TraceWaterfall'
-import type { ServiceTraceSpan } from './types'
+import type { ServiceTraceSpan, SpanNote } from './types'
 
 const rawSpans = sample.resourceSpans.flatMap(resourceSpan => resourceSpan.scopeSpans.flatMap(scope => scope.spans))
 const traceId = rawSpans[0]!.traceId
@@ -30,6 +30,36 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
+
+function mockSpanNotesApi() {
+  let notes: SpanNote[] = []
+  const calls: Array<{ url: string; method: string; body?: { body: string } }> = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    const method = init?.method || 'GET'
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as { body: string } : undefined
+    calls.push({ url, method, body })
+    const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    const [, noteTraceId, noteSpanId] = url.match(/\/api\/traces\/([^/]+)\/spans\/([^/]+)\/notes/) ?? []
+    if (method === 'GET') return json({ notes })
+    if (method === 'POST') {
+      const note: SpanNote = { id: 'note-1', trace_id: noteTraceId!, span_id: noteSpanId!, body: body?.body || '', created_at: '2026-12-11T10:00:00Z', updated_at: '2026-12-11T10:00:00Z' }
+      notes = [...notes, note]
+      return json(note)
+    }
+    if (method === 'PATCH') {
+      const note = { ...notes[0]!, body: body?.body || '', updated_at: '2026-12-11T10:05:00Z' }
+      notes = [note]
+      return json(note)
+    }
+    if (method === 'DELETE') {
+      notes = []
+      return new Response(null, { status: 204 })
+    }
+    return new Response(null, { status: 404 })
+  })
+  return { calls }
+}
 
 describe('链路瀑布图 PNG 导出', () => {
   it('孤立的父子循环仍逐条展示且不会递归卡住', () => {
@@ -91,6 +121,7 @@ describe('链路瀑布图 PNG 导出', () => {
 
 describe('链路瀑布图交互', () => {
   it('筛选时保留父级上下文，点击跨度展示输入输出并能定位父级', () => {
+    mockSpanNotesApi()
     const detailSpans = spans.map((span, index) => index === 2 ? {
       ...span,
       attributes: [{ key: 'db.system', value: 'postgresql' }],
@@ -118,6 +149,33 @@ describe('链路瀑布图交互', () => {
     expect((filter as HTMLInputElement).value).toBe('')
     expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
     expect(screen.getByText('SELECT orders')).toBeTruthy()
+  })
+
+  it('读取并创建、编辑、删除步骤排查注释', async () => {
+    const { calls } = mockSpanNotesApi()
+    const span = spans[0]!
+    const collectionPath = `/api/traces/${traceId}/spans/${span.span_id}/notes`
+    render(<TraceWaterfall traceId={traceId} spans={spans} selectedSpanId={span.span_id}/> )
+
+    await screen.findByText('此步骤还没有排查注释。')
+    fireEvent.click(screen.getByRole('button', { name: '添加注释' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '观察到查询耗时偏高，检查数据库索引。' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存注释' }))
+    expect(await screen.findByText('观察到查询耗时偏高，检查数据库索引。')).toBeTruthy()
+    expect(screen.getByText(/创建于/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑第 1 条排查注释' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '已确认缺少索引，补充后复测。' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存注释' }))
+    expect(await screen.findByText('已确认缺少索引，补充后复测。')).toBeTruthy()
+    expect(screen.getByText(/更新于/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '删除第 1 条排查注释' }))
+    await screen.findByText('此步骤还没有排查注释。')
+    expect(calls.map(call => call.method)).toEqual(['GET', 'POST', 'PATCH', 'DELETE'])
+    expect(calls.map(call => call.url)).toEqual([collectionPath, collectionPath, `${collectionPath}/note-1`, `${collectionPath}/note-1`])
+    expect(calls.find(call => call.method === 'POST')?.body).toEqual({ body: '观察到查询耗时偏高，检查数据库索引。' })
+    expect(calls.find(call => call.method === 'PATCH')?.body).toEqual({ body: '已确认缺少索引，补充后复测。' })
   })
 
   it('显示并行重叠区间，并按缩放按钮改变时间轴宽度', () => {

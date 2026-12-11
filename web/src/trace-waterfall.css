@@ -145,6 +145,30 @@
 .trace-waterfall-detail-times dd { margin: 0; overflow-wrap: anywhere; color: #a9c2c8; font: 7px/1.5 var(--mono); }
 .trace-waterfall-detail-id { color: #657f89; font: 7px var(--mono); overflow-wrap: anywhere; }
 .trace-waterfall-detail-note { margin: 0; color: #c0a974; font-size: 8px; }
+.trace-waterfall-detail-notes { display: grid; gap: 8px; }
+.trace-waterfall-detail-notes-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trace-waterfall-detail-notes-heading button,
+.trace-waterfall-note-actions button,
+.trace-waterfall-note-form button { padding: 5px 8px; border: 1px solid #36544e; border-radius: 3px; color: #9bcabd; background: #142a29; font-size: 8px; cursor: pointer; }
+.trace-waterfall-detail-notes-heading button:hover,
+.trace-waterfall-note-actions button:hover,
+.trace-waterfall-note-form button:hover:not(:disabled) { border-color: #5c9281; color: #c2e3db; }
+.trace-waterfall-note-list { display: grid; gap: 6px; }
+.trace-waterfall-note-list article { display: grid; gap: 7px; padding: 9px; border: 1px solid #263d47; border-radius: 3px; background: #0c171e; }
+.trace-waterfall-note-list article > p { margin: 0; color: #bdced1; font-size: 8px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace-waterfall-note-meta { display: flex; flex-wrap: wrap; gap: 8px; color: #718b96; font: 7px/1.5 var(--mono); }
+.trace-waterfall-note-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.trace-waterfall-note-actions button { padding: 3px 7px; }
+.trace-waterfall-note-actions button:last-child { border-color: #533b3d; color: #d08e8b; background: #2b1d22; }
+.trace-waterfall-note-actions button:disabled,
+.trace-waterfall-note-form button:disabled { opacity: .5; cursor: default; }
+.trace-waterfall-note-form { display: grid; gap: 7px; padding: 9px; border: 1px solid #29464a; border-radius: 3px; background: #0d191f; }
+.trace-waterfall-note-form label { color: #84a4ad; font-size: 8px; }
+.trace-waterfall-note-form textarea { width: 100%; min-height: 58px; resize: vertical; padding: 7px; border: 1px solid #2d4655; border-radius: 3px; color: #c3d4db; background: #09141b; font: 8px/1.6 var(--mono); }
+.trace-waterfall-note-form textarea:focus-visible { border-color: #4b827f; outline: 1px solid #39736b55; }
+.trace-waterfall-note-form > div { display: flex; justify-content: flex-end; gap: 5px; }
+.trace-waterfall-note-form button:first-child { border-color: #3d645d; color: #a8d5c8; background: #163027; }
+.trace-waterfall-notes-status { margin: 0; padding: 8px; color: #8197a1; font-size: 8px; }
 .trace-waterfall-io,
 .trace-waterfall-attributes,
 .trace-waterfall-events { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 9px; }

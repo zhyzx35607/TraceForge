@@ -68,8 +68,9 @@ export type ServiceTraceSpan = {
   http_request?: Record<string, unknown> | null
   http_response?: Record<string, unknown> | null
   http_repro_available?: boolean
-  bookmarked?: boolean; labels?: string[]; note?: string; severity?: InvestigationSeverity
+  bookmarked?: boolean; labels?: string[]; note?: string; severity?: InvestigationSeverity; span_notes?: SpanNote[]
 }
+export type SpanNote = { id: string; trace_id: string; span_id: string; body: string; created_at: string; updated_at: string }
 export type TraceWaterfallProjection = {
   trace_id: string
   start_time_unix_nano: number

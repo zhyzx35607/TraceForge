@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUp, Bookmark, ChevronDown, ChevronRight, Download, LoaderCircle, Search, ZoomIn, ZoomOut } from 'lucide-react'
-import { TOKEN_KEY } from './api'
-import type { ServiceTraceSpan, TraceWaterfallProjection } from './types'
+import { api, TOKEN_KEY } from './api'
+import type { ServiceTraceSpan, SpanNote, TraceWaterfallProjection } from './types'
 import './trace-waterfall.css'
 
 type TraceWaterfallProps = {
@@ -182,6 +182,11 @@ function timeLabel(timestamp: number, origin: number) {
   return `+${((timestamp - origin) / 1_000_000).toFixed(2)} ms`
 }
 
+function noteTimeLabel(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
+}
+
 function text(value: CanvasRenderingContext2D, content: string, x: number, y: number, color = '#d8e7ec', size = 15) {
   value.fillStyle = color
   value.font = `${size}px "IBM Plex Mono", monospace`
@@ -292,6 +297,12 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
   const [filter, setFilter] = useState('')
   const [zoom, setZoom] = useState(1)
   const [focusedSpanId, setFocusedSpanId] = useState<string | null>(selectedSpanId || null)
+  const [spanNotes, setSpanNotes] = useState<Record<string, SpanNote[]>>({})
+  const [notesLoadingSpan, setNotesLoadingSpan] = useState('')
+  const [notesBusy, setNotesBusy] = useState(false)
+  const [notesError, setNotesError] = useState('')
+  const [noteEditor, setNoteEditor] = useState<string | null>(null)
+  const [noteDraft, setNoteDraft] = useState('')
   const rows = useMemo(() => visibleRows(spans, collapsed, filter.trim(), waterfall), [spans, collapsed, filter, waterfall])
   const children = useMemo(() => waterfall
     ? new Set(waterfall.rows.filter(row => row.children.length).map(row => row.span_id))
@@ -332,6 +343,28 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
     }
     if (ancestors.size) setCollapsed(previous => new Set([...previous].filter(id => !ancestors.has(id))))
   }, [selectedSpanId, spans])
+
+  useEffect(() => {
+    if (!selected) return
+    let active = true
+    const path = `/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(selected.span_id)}/notes`
+    setNotesLoadingSpan(selected.span_id)
+    setNotesError('')
+    api<{ notes: SpanNote[] }>(path).then(result => {
+      if (active) setSpanNotes(current => ({ ...current, [selected.span_id]: result.notes }))
+    }).catch(reason => {
+      if (active) setNotesError(reason instanceof Error ? reason.message : String(reason))
+    }).finally(() => {
+      if (active) setNotesLoadingSpan(current => current === selected.span_id ? '' : current)
+    })
+    return () => { active = false }
+  }, [selected?.span_id, traceId])
+
+  useEffect(() => {
+    setNoteEditor(null)
+    setNoteDraft('')
+    setNotesError('')
+  }, [selected?.span_id])
 
   useEffect(() => {
     if (!focusedSpanId) return
@@ -382,6 +415,51 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
   const request = selectedDetail?.http_request
   const response = selectedDetail?.http_response
   const attributes = selected ? attributesFor(selected) : []
+  const selectedNotes = selected ? spanNotes[selected.span_id] ?? selected.span_notes ?? [] : []
+
+  function notesPath(spanId: string, noteId?: string) {
+    const collection = `/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(spanId)}/notes`
+    return noteId ? `${collection}/${encodeURIComponent(noteId)}` : collection
+  }
+
+  async function saveSpanNote() {
+    if (!selected || !noteDraft.trim() || notesBusy) return
+    setNotesBusy(true)
+    setNotesError('')
+    try {
+      if (noteEditor && noteEditor !== 'new') {
+        const saved = await api<SpanNote>(notesPath(selected.span_id, noteEditor), { body: noteDraft.trim() }, 'PATCH')
+        setSpanNotes(current => ({ ...current, [selected.span_id]: (current[selected.span_id] ?? selected.span_notes ?? []).map(note => note.id === saved.id ? saved : note) }))
+      } else {
+        const saved = await api<SpanNote>(notesPath(selected.span_id), { body: noteDraft.trim() }, 'POST')
+        setSpanNotes(current => ({ ...current, [selected.span_id]: [...(current[selected.span_id] ?? selected.span_notes ?? []), saved] }))
+      }
+      setNoteEditor(null)
+      setNoteDraft('')
+    } catch (reason) {
+      setNotesError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setNotesBusy(false)
+    }
+  }
+
+  async function deleteSpanNote(note: SpanNote) {
+    if (!selected || notesBusy) return
+    setNotesBusy(true)
+    setNotesError('')
+    try {
+      await api<void>(notesPath(selected.span_id, note.id), undefined, 'DELETE')
+      setSpanNotes(current => ({ ...current, [selected.span_id]: (current[selected.span_id] ?? selected.span_notes ?? []).filter(item => item.id !== note.id) }))
+      if (noteEditor === note.id) {
+        setNoteEditor(null)
+        setNoteDraft('')
+      }
+    } catch (reason) {
+      setNotesError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setNotesBusy(false)
+    }
+  }
 
   async function exportPng() {
     if (!spans.length) return
@@ -447,6 +525,7 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
             <span className={`trace-waterfall-status ${span.error ? 'error' : ''}`}>{span.error ? 'ERROR' : 'OK'}</span>
             {!readOnly && <div className="trace-waterfall-row-actions">
               <button type="button" className={`trace-waterfall-bookmark${span.bookmarked ? ' bookmarked' : ''}`} aria-label={`${span.bookmarked ? '取消' : '添加'} ${span.name || span.span_id}收藏`} aria-pressed={!!span.bookmarked} onClick={() => onToggleBookmark?.(span)}><Bookmark size={11}/></button>
+              {(spanNotes[span.span_id] ?? span.span_notes ?? []).length > 0 && <button type="button" className="trace-waterfall-note-count" aria-label={`查看 ${span.name || span.span_id} 的排查注释`} onClick={() => focusSpan(span.span_id)}>{(spanNotes[span.span_id] ?? span.span_notes ?? []).length} 条</button>}
               <button type="button" className="trace-waterfall-note-toggle" aria-label={`${noteOpen.has(span.span_id) ? '关闭' : span.note ? '编辑' : '添加'} ${span.name || span.span_id}备注`} aria-expanded={noteOpen.has(span.span_id)} onClick={() => setNoteOpen(current => {
                 const next = new Set(current)
                 if (next.has(span.span_id)) next.delete(span.span_id)
@@ -471,6 +550,24 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
       <dl className="trace-waterfall-detail-times"><div><dt>开始</dt><dd>{timeLabel(selected.start_time_unix_nano, bounds.first)}</dd></div><div><dt>结束</dt><dd>{timeLabel(selected.end_time_unix_nano, bounds.first)}</dd></div><div><dt>耗时</dt><dd>{durationMs(selected).toFixed(2)} ms</dd></div><div><dt>父跨度</dt><dd>{selected.parent_span_id || '根跨度'}</dd></div></dl>
       <div className="trace-waterfall-detail-id">Span ID：{selected.span_id}</div>
       {selected.note && <p className="trace-waterfall-detail-note">备注：{selected.note}</p>}
+      <section className="trace-waterfall-detail-notes" aria-label="步骤排查注释">
+        <div className="trace-waterfall-detail-notes-heading"><h4>排查注释（{selectedNotes.length}）</h4>{!readOnly && <button type="button" onClick={() => { setNoteEditor('new'); setNoteDraft(''); setNotesError('') }}>添加注释</button>}</div>
+        {notesLoadingSpan === selected.span_id && <p className="trace-waterfall-notes-status" role="status">正在读取排查注释…</p>}
+        {notesError && <p className="trace-waterfall-error" role="alert">{notesError}</p>}
+        {selectedNotes.length ? <div className="trace-waterfall-note-list">{selectedNotes.map((note, index) => <article key={note.id}>
+          <p>{note.body}</p>
+          <div className="trace-waterfall-note-meta"><time dateTime={note.created_at}>创建于 {noteTimeLabel(note.created_at)}</time>{note.updated_at !== note.created_at && <time dateTime={note.updated_at}>更新于 {noteTimeLabel(note.updated_at)}</time>}</div>
+          {!readOnly && <div className="trace-waterfall-note-actions">
+            <button type="button" onClick={() => { setNoteEditor(note.id); setNoteDraft(note.body); setNotesError('') }} aria-label={`编辑第 ${index + 1} 条排查注释`}>编辑</button>
+            <button type="button" disabled={notesBusy} onClick={() => void deleteSpanNote(note)} aria-label={`删除第 ${index + 1} 条排查注释`}>删除</button>
+          </div>}
+        </article>)}</div> : <p className="trace-waterfall-notes-status">此步骤还没有排查注释。</p>}
+        {!readOnly && noteEditor && <div className="trace-waterfall-note-form">
+          <label htmlFor="trace-waterfall-span-note">{noteEditor === 'new' ? '新增排查注释' : '编辑排查注释'}</label>
+          <textarea id="trace-waterfall-span-note" aria-label="排查注释内容" rows={3} maxLength={4000} value={noteDraft} onChange={event => setNoteDraft(event.target.value)} placeholder="记录观察和后续处理事项…"/>
+          <div><button type="button" disabled={!noteDraft.trim() || notesBusy} onClick={() => void saveSpanNote()}>{notesBusy ? '正在保存…' : '保存注释'}</button><button type="button" disabled={notesBusy} onClick={() => { setNoteEditor(null); setNoteDraft('') }}>取消</button></div>
+        </div>}
+      </section>
       {(request || response) && <div className="trace-waterfall-io">
         {request && <div><h4>输入 / 请求</h4><pre>{displayValue(request)}</pre></div>}
         {response && <div><h4>输出 / 响应</h4><pre>{displayValue(response)}</pre></div>}

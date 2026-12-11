@@ -111,6 +111,12 @@ class Store:
                     PRIMARY KEY(trace_id,span_id),
                     FOREIGN KEY(trace_id,span_id) REFERENCES trace_spans(trace_id,span_id)
                 );
+                CREATE TABLE IF NOT EXISTS span_notes (
+                    id TEXT PRIMARY KEY, trace_id TEXT NOT NULL, span_id TEXT NOT NULL,
+                    body TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    FOREIGN KEY(trace_id,span_id) REFERENCES trace_spans(trace_id,span_id)
+                );
+                CREATE INDEX IF NOT EXISTS span_notes_span ON span_notes(trace_id,span_id,created_at,id);
                 CREATE TABLE IF NOT EXISTS investigations (
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -456,8 +462,75 @@ class Store:
             rows = db.execute("""SELECT s.data,a.data AS annotation FROM trace_spans s
                 LEFT JOIN span_annotations a USING(trace_id,span_id)
                 WHERE s.trace_id=? ORDER BY s.start_time_unix_nano,s.span_id""", (trace_id,))
-            return [{**json.loads(row["data"]), **self._annotation(json.loads(row["annotation"]) if row["annotation"] else None)}
-                    for row in rows]
+            spans = [{**json.loads(row["data"]), **self._annotation(json.loads(row["annotation"]) if row["annotation"] else None)}
+                     for row in rows]
+            notes = db.execute("""SELECT span_id,id,trace_id,body,created_at,updated_at FROM span_notes
+                WHERE trace_id=? ORDER BY created_at,id""", (trace_id,))
+            notes_by_span: dict[str, list[dict]] = {}
+            for note in notes:
+                notes_by_span.setdefault(note["span_id"], []).append(dict(note))
+            for span in spans:
+                span["span_notes"] = notes_by_span.get(span["span_id"], [])
+            return spans
+
+    def span_notes(self, trace_id: str, span_id: str) -> list[dict]:
+        with self.connect() as db:
+            if not db.execute("SELECT 1 FROM trace_spans WHERE trace_id=? AND span_id=?",
+                              (trace_id, span_id)).fetchone():
+                raise KeyError((trace_id, span_id))
+            return [dict(row) for row in db.execute(
+                "SELECT id,trace_id,span_id,body,created_at,updated_at FROM span_notes "
+                "WHERE trace_id=? AND span_id=? ORDER BY created_at,id", (trace_id, span_id))]
+
+    def create_span_note(self, trace_id: str, span_id: str, body: str) -> dict:
+        from .retrieval import redact
+
+        safe_body = redact(body).strip()
+        if not safe_body or len(safe_body) > 4000:
+            raise ValueError("注释内容必须为 1 至 4000 个字符")
+        now = utcnow()
+        note = {"id": uuid.uuid4().hex, "trace_id": trace_id, "span_id": span_id,
+                "body": safe_body, "created_at": now, "updated_at": now}
+        with self.transaction() as db:
+            if not db.execute("SELECT 1 FROM trace_spans WHERE trace_id=? AND span_id=?",
+                              (trace_id, span_id)).fetchone():
+                raise KeyError((trace_id, span_id))
+            db.execute("INSERT INTO span_notes(id,trace_id,span_id,body,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                       (note["id"], trace_id, span_id, safe_body, now, now))
+            self._investigation_event(db, "span", f"{trace_id}/{span_id}", "span.note.created", note)
+        return note
+
+    def update_span_note(self, trace_id: str, span_id: str, note_id: str, body: str) -> dict:
+        from .retrieval import redact
+
+        safe_body = redact(body).strip()
+        if not safe_body or len(safe_body) > 4000:
+            raise ValueError("注释内容必须为 1 至 4000 个字符")
+        with self.transaction() as db:
+            row = db.execute("SELECT * FROM span_notes WHERE id=? AND trace_id=? AND span_id=?",
+                             (note_id, trace_id, span_id)).fetchone()
+            if not row:
+                raise KeyError(note_id)
+            previous = dict(row)
+            if safe_body == previous["body"]:
+                return previous
+            now = utcnow()
+            db.execute("UPDATE span_notes SET body=?,updated_at=? WHERE id=?",
+                       (safe_body, now, note_id))
+            updated = {**previous, "body": safe_body, "updated_at": now}
+            self._investigation_event(db, "span", f"{trace_id}/{span_id}", "span.note.updated",
+                                      {"before": previous, "after": updated})
+        return updated
+
+    def delete_span_note(self, trace_id: str, span_id: str, note_id: str) -> None:
+        with self.transaction() as db:
+            row = db.execute("SELECT * FROM span_notes WHERE id=? AND trace_id=? AND span_id=?",
+                             (note_id, trace_id, span_id)).fetchone()
+            if not row:
+                raise KeyError(note_id)
+            previous = dict(row)
+            db.execute("DELETE FROM span_notes WHERE id=?", (note_id,))
+            self._investigation_event(db, "span", f"{trace_id}/{span_id}", "span.note.deleted", previous)
 
     def bookmarked_trace_spans(self) -> list[tuple[dict, dict]]:
         with self.connect() as db:

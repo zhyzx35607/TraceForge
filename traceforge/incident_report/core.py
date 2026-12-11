@@ -159,6 +159,7 @@ def _node(span: Span, records: list[dict[str, Any]], slow_us: float) -> dict[str
         "error_messages": errors,
         "locations": locations,
         "recorded_outcomes": outcomes,
+        "span_notes": [],
         "children": [],
     }
 
@@ -266,6 +267,7 @@ def _build_otlp_report(source: str, result: IngestResult, slow_ms: float) -> dic
             "error_messages": list(dict.fromkeys(error_messages)),
             "locations": locations,
             "recorded_outcomes": outcome_parts,
+            "span_notes": [],
             "children": [],
         }
         key = (span["trace_id"], span["span_id"])
@@ -307,6 +309,16 @@ def build_report_from_spans(trace_id: str, spans: list[dict[str, Any]], *, slow_
 
     report = _build_otlp_report(f"Trace {trace_id}", IngestResult(spans=normalized), slow_ms)
     report["trace_id"] = trace_id.lower()
+    report_nodes = {node["span_id"]: node for node, _ in _walk(report.get("timeline", []))}
+    for span in normalized:
+        node = report_nodes.get(span["span_id"])
+        notes = span.get("span_notes")
+        if node is not None and isinstance(notes, list):
+            node["span_notes"] = [
+                {key: note.get(key) for key in ("id", "body", "created_at", "updated_at")}
+                for note in notes
+                if isinstance(note, dict) and isinstance(note.get("body"), str) and note["body"].strip()
+            ]
     entry = _entry_span(normalized)
     attributes = _attribute_map(entry.get("attributes", []))
     method = _first_string(attributes, "http.request.method", "http.method")
@@ -583,12 +595,24 @@ def render_markdown(report: dict[str, Any]) -> str:
                      f"**{_md_inline(str(node.get('duration', '未知')))}**{flags}")
         for message in node.get("error_messages", []):
             lines.append(f"{'  ' * (depth + 1)}- {_md_inline(str(message))}")
+        for note in node.get("span_notes", []):
+            created_at = note.get("created_at") or "时间未知"
+            updated_at = note.get("updated_at") or "时间未知"
+            lines.append(f"{'  ' * (depth + 1)}- 排查注释（创建于 {_md_inline(str(created_at))}；更新于 {_md_inline(str(updated_at))}）：")
+            body = str(note.get("body", ""))
+            for note_line in body.splitlines() or [""]:
+                lines.append(f"{'  ' * (depth + 2)}> {_md_note_line(note_line)}")
     return "\n".join(lines).rstrip() + "\n"
 
 
 def _md_inline(value: str) -> str:
     return (value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace("\\", "\\\\").replace("`", "\\`"))
+
+
+def _md_note_line(value: str) -> str:
+    escaped = _md_inline(value)
+    return re.sub(r"([*_\[\]()#+.!|])", r"\\\1", escaped)
 
 
 def _render_item(node: dict[str, Any], counter: list[int]) -> str:

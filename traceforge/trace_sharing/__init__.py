@@ -478,6 +478,20 @@ def _timeline_item(span: dict[str, Any], by_id: dict[str, dict[str, Any]], origi
     request = _request_section(span, attributes, hidden)
     error_content = (f'<section class="error-summary"><h4>错误摘要</h4><p>{_escape(error)}</p></section>'
                      if error else "")
+    note_items = []
+    span_notes = span.get("span_notes")
+    if isinstance(span_notes, list):
+        for note in span_notes:
+            if not isinstance(note, dict) or not isinstance(note.get("body"), str) or not note["body"].strip():
+                continue
+            created_at = _escape(note.get("created_at") or "时间未知")
+            updated_at = _escape(note.get("updated_at") or "时间未知")
+            note_items.append(
+                f'<li><p class="span-note-body">{_escape(note["body"])}</p>'
+                f'<p class="span-note-meta">创建于 {created_at} · 更新于 {updated_at}</p></li>'
+            )
+    note_content = ('<section class="span-note-section"><h4>排查注释</h4>'
+                    f'<ul class="span-notes">{"".join(note_items)}</ul></section>' if note_items else "")
     return (
         f'<article class="timeline-item{error_class}" data-span-id="{_escape(span_id)}" '
         f'data-parent-span-id="{_escape(parent_id or "")}" style="--level:{level}">'
@@ -487,7 +501,7 @@ def _timeline_item(span: dict[str, Any], by_id: dict[str, dict[str, Any]], origi
         f'<p class="span-meta">{_escape(span.get("service", "Unknown service"))} · '
         f'{_escape(relative)} · {_escape(_utc_time(start))}</p>'
         f'<p class="span-link">{parent_text} · Span ID <code>{_escape(span_id)}</code></p>'
-        f'{error_content}{request}</div></article>'
+        f'{error_content}{note_content}{request}</div></article>'
     )
 
 
@@ -564,6 +578,11 @@ p {{ margin: 5px 0; overflow-wrap: anywhere; }}
 .body {{ max-height: 320px; overflow: auto; margin: 0; padding: 10px; border-radius: 5px; background: #f2f5f6; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }}
 .error-summary {{ margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: #fff0f0; color: #812f2f; font-size: 12px; }}
 .error-summary h4 {{ margin: 0 0 5px; }}
+.span-note-section {{ margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: #f0f7f6; color: #294b49; font-size: 12px; }}
+.span-note-section h4 {{ margin: 0 0 7px; }}
+.span-notes {{ display: grid; gap: 8px; margin: 0; padding-left: 18px; }}
+.span-note-body {{ white-space: pre-wrap; }}
+.span-note-meta {{ color: #617680; font-size: 11px; }}
 .redacted {{ color: #72858c; font-style: italic; font-size: 12px; }}
 .empty {{ color: #82939a; font-size: 12px; }}
 @media (max-width: 620px) {{ body {{ padding: 16px 10px 32px; }} .fields {{ grid-template-columns: 1fr; gap: 2px; }} .fields dd {{ margin-bottom: 6px; }} }}

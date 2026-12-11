@@ -55,6 +55,18 @@ class SpanAnnotation(BaseModel):
     severity: Literal["low", "medium", "high", "critical"] = "medium"
 
 
+class SpanNoteRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("body")
+    @classmethod
+    def note_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("注释内容不能为空")
+        return value
+
+
 class InvestigationMetadata(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     owner: str = Field(default="", max_length=120)
@@ -1032,6 +1044,55 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             return store.set_span_annotation(trace_id.lower(), span_id.lower(), {**data.model_dump(), "labels": labels})
         except KeyError as exc:
             raise HTTPException(404, "Span 不存在") from exc
+
+    @app.get("/api/traces/{trace_id}/spans/{span_id}/notes")
+    def get_span_notes(trace_id: str, span_id: str):
+        if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
+                or len(span_id) != 16 or any(char not in "0123456789abcdefABCDEF" for char in span_id)):
+            raise HTTPException(422, "Trace 和 span ID 必须分别是 32 位和 16 位十六进制值")
+        try:
+            return {"notes": store.span_notes(trace_id.lower(), span_id.lower())}
+        except KeyError as exc:
+            raise HTTPException(404, "Span 不存在") from exc
+
+    @app.post("/api/traces/{trace_id}/spans/{span_id}/notes", status_code=201)
+    def create_span_note(trace_id: str, span_id: str, data: SpanNoteRequest):
+        if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
+                or len(span_id) != 16 or any(char not in "0123456789abcdefABCDEF" for char in span_id)):
+            raise HTTPException(422, "Trace 和 span ID 必须分别是 32 位和 16 位十六进制值")
+        try:
+            return store.create_span_note(trace_id.lower(), span_id.lower(), data.body)
+        except KeyError as exc:
+            raise HTTPException(404, "Span 不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.patch("/api/traces/{trace_id}/spans/{span_id}/notes/{note_id}")
+    def update_span_note(trace_id: str, span_id: str, note_id: str, data: SpanNoteRequest):
+        if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
+                or len(span_id) != 16 or any(char not in "0123456789abcdefABCDEF" for char in span_id)):
+            raise HTTPException(422, "Trace 和 span ID 必须分别是 32 位和 16 位十六进制值")
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", note_id):
+            raise HTTPException(422, "注释 ID 无效")
+        try:
+            return store.update_span_note(trace_id.lower(), span_id.lower(), note_id.lower(), data.body)
+        except KeyError as exc:
+            raise HTTPException(404, "注释不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.delete("/api/traces/{trace_id}/spans/{span_id}/notes/{note_id}")
+    def delete_span_note(trace_id: str, span_id: str, note_id: str):
+        if (len(trace_id) != 32 or any(char not in "0123456789abcdefABCDEF" for char in trace_id)
+                or len(span_id) != 16 or any(char not in "0123456789abcdefABCDEF" for char in span_id)):
+            raise HTTPException(422, "Trace 和 span ID 必须分别是 32 位和 16 位十六进制值")
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", note_id):
+            raise HTTPException(422, "注释 ID 无效")
+        try:
+            store.delete_span_note(trace_id.lower(), span_id.lower(), note_id.lower())
+        except KeyError as exc:
+            raise HTTPException(404, "注释不存在") from exc
+        return {"deleted": True}
 
     @app.get("/api/span-bookmarks")
     def get_span_bookmarks(service: str | None = Query(None, max_length=256)):
