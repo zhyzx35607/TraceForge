@@ -1,4 +1,6 @@
+import html
 import json
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -9,6 +11,30 @@ from traceforge.config import Settings
 FIXTURE = Path(__file__).parents[1] / "examples/traces/investigation-sample.json"
 TRACE_ID = "a" * 32
 SPAN_ID = "2" * 16
+SPAN_NAME = "SELECT orders"
+
+
+def _markdown_span_blocks(markdown: str) -> list[tuple[str, str]]:
+    timeline = markdown.split("## 链路时间线\n", 1)[1]
+    lines = timeline.splitlines()
+    span_starts = [index for index, line in enumerate(lines)
+                   if line.lstrip().startswith("- `")]
+    return [
+        (lines[start], "\n".join(lines[start:span_starts[position + 1]
+                                  if position + 1 < len(span_starts) else len(lines)]))
+        for position, start in enumerate(span_starts)
+    ]
+
+
+def _html_span_articles(report: str) -> list[tuple[str, str]]:
+    return [
+        (match.group(1), match.group(0))
+        for match in re.finditer(
+            r'<article\b[^>]*data-span-id="([^"]+)"[^>]*>.*?</article>',
+            report,
+            flags=re.DOTALL,
+        )
+    ]
 
 
 def test_imported_span_notes_crud_and_report_exports(tmp_path):
@@ -48,9 +74,28 @@ def test_imported_span_notes_crud_and_report_exports(tmp_path):
         markdown = client.get(f"/api/traces/{TRACE_ID}/incident-report?format=markdown")
         share_report = client.get(f"/api/traces/{TRACE_ID}/share-report")
         assert markdown.status_code == share_report.status_code == 200
-        assert updated_body in markdown.text and updated.json()["created_at"] in markdown.text
-        assert updated.json()["updated_at"] in markdown.text
-        assert updated_body in share_report.text and updated.json()["created_at"] in share_report.text
+
+        markdown_blocks = _markdown_span_blocks(markdown.text)
+        target_markdown_blocks = [
+            block for title, block in markdown_blocks
+            if title.lstrip().startswith(f"- `{SPAN_NAME}`")
+        ]
+        assert len(target_markdown_blocks) == 1
+        target_markdown_block = target_markdown_blocks[0]
+        for expected in (updated_body, updated.json()["created_at"], updated.json()["updated_at"]):
+            assert expected in target_markdown_block
+            assert all(expected not in block for title, block in markdown_blocks
+                       if not title.lstrip().startswith(f"- `{SPAN_NAME}`"))
+
+        html_articles = _html_span_articles(share_report.text)
+        target_html_articles = [article for span_id, article in html_articles if span_id == SPAN_ID]
+        assert len(target_html_articles) == 1
+        target_html_article = target_html_articles[0]
+        for expected in (updated_body, updated.json()["created_at"], updated.json()["updated_at"]):
+            escaped_expected = html.escape(expected)
+            assert escaped_expected in target_html_article
+            assert all(escaped_expected not in article for span_id, article in html_articles
+                       if span_id != SPAN_ID)
 
         deleted = client.delete(f"{notes_url}/{original['id']}")
         assert deleted.status_code == 200

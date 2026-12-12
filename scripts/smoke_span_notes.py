@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+from html import escape as html_escape
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -30,6 +32,29 @@ def request(base_url: str, path: str, *, body: object | None = None,
     with urlopen(http_request, timeout=5) as response:
         headers = {name.lower(): value for name, value in response.headers.items()}
         return response.status, response.read(), headers
+
+
+def markdown_span_blocks(markdown: str) -> list[tuple[str, str]]:
+    timeline = markdown.split("## 链路时间线\n", 1)[1]
+    lines = timeline.splitlines()
+    span_starts = [index for index, line in enumerate(lines)
+                   if line.lstrip().startswith("- `")]
+    return [
+        (lines[start], "\n".join(lines[start:span_starts[position + 1]
+                                  if position + 1 < len(span_starts) else len(lines)]))
+        for position, start in enumerate(span_starts)
+    ]
+
+
+def html_span_articles(report: str) -> list[tuple[str, str]]:
+    return [
+        (match.group(1), match.group(0))
+        for match in re.finditer(
+            r'<article\b[^>]*data-span-id="([^"]+)"[^>]*>.*?</article>',
+            report,
+            flags=re.DOTALL,
+        )
+    ]
 
 
 def main() -> int:
@@ -127,9 +152,29 @@ def main() -> int:
             assert status == 200 and html_headers["content-type"].startswith("text/html"), html_headers
             html = html_bytes.decode("utf-8")
 
-            for export_name, exported in (("Markdown", markdown), ("HTML", html)):
-                for expected in (SPAN_NAME, UPDATED_BODY, updated["created_at"], updated["updated_at"]):
-                    assert expected in exported, f"{export_name} 未包含 {expected!r}"
+            markdown_blocks = markdown_span_blocks(markdown)
+            target_markdown_blocks = [
+                block for title, block in markdown_blocks
+                if title.lstrip().startswith(f"- `{SPAN_NAME}`")
+            ]
+            assert len(target_markdown_blocks) == 1, target_markdown_blocks
+            target_markdown_block = target_markdown_blocks[0]
+            for expected in (UPDATED_BODY, updated["created_at"], updated["updated_at"]):
+                assert expected in target_markdown_block, f"Markdown 目标 Span 未包含 {expected!r}"
+                assert all(expected not in block for title, block in markdown_blocks
+                           if not title.lstrip().startswith(f"- `{SPAN_NAME}`")), (
+                    f"Markdown 其他 Span 包含 {expected!r}"
+                )
+
+            html_articles = html_span_articles(html)
+            target_html_articles = [article for span_id, article in html_articles if span_id == SPAN_ID]
+            assert len(target_html_articles) == 1, target_html_articles
+            target_html_article = target_html_articles[0]
+            for expected in (UPDATED_BODY, updated["created_at"], updated["updated_at"]):
+                escaped_expected = html_escape(expected)
+                assert escaped_expected in target_html_article, f"HTML 目标 Span 未包含 {expected!r}"
+                assert all(escaped_expected not in article for span_id, article in html_articles
+                           if span_id != SPAN_ID), f"HTML 其他 Span 包含 {expected!r}"
 
             status, deleted_body, _ = request(
                 base_url, f"{notes_path}/{created['id']}", method="DELETE")

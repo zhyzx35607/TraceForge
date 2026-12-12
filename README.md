@@ -161,8 +161,7 @@ curl -sS -X DELETE "http://127.0.0.1:8710/api/traces/$trace_id/spans/$span_id/no
 页面操作和 API 使用同一份本地工作区数据；创建、编辑、删除注释以及报告导出都会保留对应的时间信息。也可运行真实 HTTP 烟测脚本：它会启动隔离的本地实例，通过 API 验证注释的新增、读取、编辑和删除，并检查 Markdown 故障报告与 HTML 分享报告中包含步骤名称、注释正文及创建、更新时间。
 
 ```sh
-mkdir -p .tmp
-TMPDIR="$PWD/.tmp" python3 scripts/smoke_span_notes.py
+TMPDIR="${TMPDIR:-/tmp}" python3 scripts/smoke_span_notes.py
 ```
 
 ### 从请求详情复制重放命令
