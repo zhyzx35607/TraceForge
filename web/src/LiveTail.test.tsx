@@ -4,19 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LiveTail from './LiveTail'
 
-let originalClipboard: PropertyDescriptor | undefined
-let clipboardWasOverridden = false
-
 afterEach(() => {
   cleanup()
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
   window.history.replaceState({}, '', '/')
-  if (clipboardWasOverridden) {
-    if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
-    else Reflect.deleteProperty(navigator, 'clipboard')
-    originalClipboard = undefined
-    clipboardWasOverridden = false
-  }
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -153,13 +145,10 @@ describe('live trace tail', () => {
       throw new Error(`Unexpected API route ${url.pathname}`)
     })
     vi.stubGlobal('fetch', request)
-    originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-    clipboardWasOverridden = true
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     window.history.replaceState({}, '', `/?view=live_tail&trace_id=${traceId}`)
 
     const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText')
     render(<LiveTail/>)
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
 
