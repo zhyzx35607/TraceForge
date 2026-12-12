@@ -468,7 +468,9 @@ class Store:
                 WHERE trace_id=? ORDER BY created_at,id""", (trace_id,))
             notes_by_span: dict[str, list[dict]] = {}
             for note in notes:
-                notes_by_span.setdefault(note["span_id"], []).append(dict(note))
+                notes_by_span.setdefault(note["span_id"], []).append({
+                    key: note[key] for key in ("id", "body", "created_at", "updated_at")
+                })
             for span in spans:
                 span["span_notes"] = notes_by_span.get(span["span_id"], [])
             return spans

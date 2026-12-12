@@ -120,13 +120,45 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
   --data-binary @examples/traces/slow-fast-db-comparison.json
 ```
 
-在“服务地图”打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，在时间线找到 `orders-db` 的 `SELECT orders`（70 ms）和 `inventory-api` 的 `GET /stock`（15 ms）。分别收藏这两个 span，在各自的备注框填写“检查订单查询计划”和“核对库存接口耗时”，然后保存标注。顶部清单应显示这两条记录及各自的服务、耗时、Trace 时间和备注。按 `orders-db` 或 `inventory-api` 筛选可单独查看对应调用。刷新浏览器后重新打开清单，逐条点击“跳转到 span”，应分别回到原 Trace 中的 `SELECT orders` 和 `GET /stock`；要移除记录时，在该行选择“取消收藏”。
+在“服务地图”打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，在时间线找到 `订单数据库` 的 `查询订单`（70 ms）和 `库存服务` 的 `GET /库存`（15 ms）。分别收藏这两个 span，在各自的备注框填写“检查订单查询计划”和“核对库存接口耗时”，然后保存标注。顶部清单应显示这两条记录及各自的服务、耗时、Trace 时间和备注。按 `订单数据库` 或 `库存服务` 筛选可单独查看对应调用。刷新浏览器后重新打开清单，逐条点击“跳转到 span”，应分别回到原 Trace 中的 `查询订单` 和 `GET /库存`；要移除记录时，在该行选择“取消收藏”。
 
 ### 为链路步骤记录排查注释
 
 打开“服务地图”中的 Trace，在时间线展开需要排查的步骤，即可新增注释记录观察和后续处理事项；已有注释可直接编辑或删除。每条注释会显示创建时间和最近更新时间，并保存在当前 TraceForge 工作区，刷新页面后仍可查看。
 
-可沿用上文导入的 `examples/traces/slow-fast-db-comparison.json`：打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，在 `SELECT orders` 步骤添加“观察：查询耗时升高；后续：检查数据库执行计划”，再修改或删除该注释确认操作生效。点击“生成故障报告”下载 Markdown，或点击“生成分享报告”导出 HTML；报告会在对应步骤旁展示注释及时间信息。HTML 文件可独立打开并分享给团队，分享前请检查报告内容。
+可沿用上文导入的 `examples/traces/slow-fast-db-comparison.json`：打开 Trace `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`，在 `查询订单` 步骤添加“观察：查询耗时升高；后续：检查数据库执行计划”，再修改或删除该注释确认操作生效。点击“生成故障报告”下载 Markdown，或点击“生成分享报告”导出 HTML；报告会在对应步骤旁展示注释及时间信息。HTML 文件可独立打开并分享给团队，分享前请检查报告内容。
+
+需要脚本化验收时，也可以直接调用注释 API。先导入上面的样例并启动服务，再用实际的 Trace ID 和 span ID 执行：
+
+```sh
+trace_id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+span_id=2121212121212121
+
+# 创建注释；响应中的 id 可用于后续编辑或删除
+curl -sS -X POST "http://127.0.0.1:8710/api/traces/$trace_id/spans/$span_id/notes" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"观察：查询耗时升高；后续：检查数据库执行计划"}'
+
+# 查看该步骤的全部注释
+curl -sS "http://127.0.0.1:8710/api/traces/$trace_id/spans/$span_id/notes"
+
+# 编辑注释：将示例 ID 替换为创建响应中的 id
+note_id=0123456789abcdef0123456789abcdef
+curl -sS -X PATCH "http://127.0.0.1:8710/api/traces/$trace_id/spans/$span_id/notes/$note_id" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"观察：确认查询计划；后续：持续监控耗时"}'
+
+# 导出包含注释和创建、更新时间的 Markdown 或 HTML 报告
+curl -sS -o traceforge-report.md \
+  "http://127.0.0.1:8710/api/traces/$trace_id/incident-report?format=markdown"
+curl -sS -o traceforge-report.html \
+  "http://127.0.0.1:8710/api/traces/$trace_id/share-report"
+
+# 确认不再需要时删除注释
+curl -sS -X DELETE "http://127.0.0.1:8710/api/traces/$trace_id/spans/$span_id/notes/$note_id"
+```
+
+页面操作和 API 使用同一份本地工作区数据；创建、编辑、删除注释以及报告导出都会保留对应的时间信息。端到端冒烟验证应检查导出的文件中同时出现步骤名称、注释正文和时间字段。
 
 ### 从请求详情复制重放命令
 
