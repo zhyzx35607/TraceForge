@@ -16,7 +16,7 @@ TRACE_ID = "a" * 32
 HTTP_SPAN_ID = "1" * 16
 
 
-def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkeypatch):
+def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkeypatch, git_bash):
     payload = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8")))
     attributes = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
     server = HTTPServer(("127.0.0.1", 0), _ReplayHandler)
@@ -54,7 +54,7 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
             assert secret not in command
 
         subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
+            [git_bash, "-c", command], check=True, capture_output=True, text=True,
             env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
         )
         assert server.observed == {

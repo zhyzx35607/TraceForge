@@ -12,7 +12,7 @@ INVENTORY_SPAN = "2415151515151515"
 
 
 def test_bookmark_list_filter_reopen_and_unbookmark_real_trace(tmp_path):
-    payload = json.loads((Path(__file__).parents[1] / "examples/traces/slow-fast-db-comparison.json").read_text())
+    payload = json.loads((Path(__file__).parents[1] / "examples/traces/slow-fast-db-comparison.json").read_text(encoding="utf-8"))
     settings = Settings(data_dir=tmp_path / "data", allowed_roots=[tmp_path])
     with TestClient(create_app(settings, start_workers=False)) as client:
         imported = client.post("/api/traces/import", json=payload)

@@ -4,15 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import TraceComparison from './TraceComparison'
 
-let restoreClipboard: (() => void) | undefined
 let restoreURL: (() => void) | undefined
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  restoreClipboard?.()
   restoreURL?.()
-  restoreClipboard = undefined
   restoreURL = undefined
   window.history.replaceState({}, '', '/')
 })
@@ -66,12 +64,6 @@ describe('链路并排比较', () => {
     vi.stubGlobal('fetch', request)
     window.history.replaceState({}, '', `/?view=trace_compare&baseline_trace_id=${baselineId}&current_trace_id=${currentId}`)
 
-    const writeText = vi.fn(async (_text: string) => {})
-    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    restoreClipboard = () => clipboardDescriptor
-      ? Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
-      : Reflect.deleteProperty(navigator, 'clipboard')
     const createObjectURL = vi.fn(() => 'blob:comparison-report')
     const urlDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
     Object.defineProperties(URL, {
@@ -89,6 +81,7 @@ describe('链路并排比较', () => {
     })
 
     const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText')
     render(<TraceComparison/>)
 
     expect(await screen.findByRole('heading', { name: '链路耗时与属性差异' })).toBeTruthy()

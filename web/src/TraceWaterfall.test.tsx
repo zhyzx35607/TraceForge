@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sample from '../../examples/traces/investigation-sample.json'
 import TraceWaterfall from './TraceWaterfall'
@@ -67,7 +67,12 @@ describe('链路瀑布图 PNG 导出', () => {
     render(<TraceWaterfall traceId={traceId} spans={cyclicSpans}/> )
 
     expect(screen.getByText(`${cyclicSpans.length}/${cyclicSpans.length} 个可见 span · 可收起父调用`)).toBeTruthy()
-    for (const span of cyclicSpans) expect(screen.getByText(`${span.service} · ${span.name}`)).toBeTruthy()
+    for (const span of cyclicSpans) {
+      const label = within(screen.getByRole('button', { name: `查看 ${span.name} 详情` }))
+      const duration = (span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000
+      expect(label.getByText(span.name)).toBeTruthy()
+      expect(label.getByText(`${span.service} · ${duration.toFixed(2)} ms`)).toBeTruthy()
+    }
   })
 
   it('从真实 OTLP 样例按当前展开状态导出包含 trace、调用、耗时、父子关系和时间刻度的 PNG', async () => {
@@ -129,9 +134,11 @@ describe('链路瀑布图交互', () => {
       http_response: { row_count: 3 },
       events: [{ name: 'query.start', time_unix_nano: span.start_time_unix_nano + 1_000_000 }],
     } : span)
-    render(<TraceWaterfall traceId={traceId} spans={detailSpans}/> )
+    const unused = { ...spans[0]!, span_id: '4444444444444444', name: 'GET /unused' }
+    const { container } = render(<TraceWaterfall traceId={traceId} spans={[...detailSpans, unused]}/> )
 
     const filter = screen.getByRole('textbox', { name: '按跨度名称筛选' })
+    expect(screen.getByText('GET /unused')).toBeTruthy()
     fireEvent.change(filter, { target: { value: 'orders query' } })
     expect(screen.getByText('POST /checkout')).toBeTruthy()
     expect(screen.getByText('SELECT orders')).toBeTruthy()
@@ -147,8 +154,10 @@ describe('链路瀑布图交互', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
     expect((filter as HTMLInputElement).value).toBe('')
-    expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    const selectedRows = container.querySelectorAll('.trace-waterfall-chart-row.selected')
+    expect(Array.from(selectedRows, row => row.id)).toEqual(['trace-waterfall-span-2222222222222222'])
+    expect(within(details).getByText('SELECT orders')).toBeTruthy()
+    expect(screen.getByText('GET /unused')).toBeTruthy()
   })
 
   it('读取并创建、编辑、删除步骤排查注释', async () => {

@@ -20,6 +20,10 @@ describe('saved trace investigations', () => {
       { trace_id: traceId, span_id: 'db-span', service: 'orders-db', name: 'SELECT orders', duration_ms: 71.25, trace_time: '2026-01-01T00:00:00Z', start_time_unix_nano: 1_000_000, end_time_unix_nano: 72_250_000, note: '慢查询', labels: ['database', 'latency'], severity: 'high', bookmarked: true as const },
       { trace_id: traceId, span_id: 'inventory-span', service: 'inventory-api', name: 'GET /stock', duration_ms: 18, trace_time: '2026-01-01T00:00:01Z', start_time_unix_nano: 2_000_000, end_time_unix_nano: 20_000_000, note: '检查库存', labels: ['inventory'], severity: 'medium', bookmarked: true as const },
     ]
+    const spans = [
+      { trace_id: traceId, span_id: 'db-span', parent_span_id: null, service: 'orders-db', name: 'SELECT orders', kind_name: 'CLIENT', start_time_unix_nano: 1_000_000, end_time_unix_nano: 72_250_000, status_code: 1, http_status_code: 500, grpc_status_code: null, error: true, bookmarked: false, labels: ['database', 'latency'], note: '慢查询', severity: 'high' },
+      { trace_id: traceId, span_id: 'inventory-span', parent_span_id: null, service: 'inventory-api', name: 'GET /stock', kind_name: 'CLIENT', start_time_unix_nano: 2_000_000, end_time_unix_nano: 20_000_000, status_code: 0, http_status_code: 200, grpc_status_code: null, error: false, bookmarked: true, labels: ['inventory'], note: '检查库存', severity: 'medium' },
+    ]
     const request = vi.fn(async (path: string, options: RequestInit = {}) => {
       if (path.startsWith('/api/span-bookmarks')) {
         const service = new URL(`http://localhost${path}`).searchParams.get('service')
@@ -33,11 +37,8 @@ describe('saved trace investigations', () => {
         bookmarks.splice(0, 1)
         return Response.json(body)
       }
-      if (path === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans: [
-        { trace_id: traceId, span_id: 'db-span', parent_span_id: null, service: 'orders-db', name: 'SELECT orders', kind_name: 'CLIENT', start_time_unix_nano: 1_000_000, end_time_unix_nano: 72_250_000, status_code: 1, http_status_code: 500, grpc_status_code: null, error: true, bookmarked: false, labels: ['database', 'latency'], note: '慢查询', severity: 'high' },
-        { trace_id: traceId, span_id: 'inventory-span', parent_span_id: null, service: 'inventory-api', name: 'GET /stock', kind_name: 'CLIENT', start_time_unix_nano: 2_000_000, end_time_unix_nano: 20_000_000, status_code: 0, http_status_code: 200, grpc_status_code: null, error: false, bookmarked: true, labels: ['inventory'], note: '检查库存', severity: 'medium' },
-      ] })
-      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: [] })
+      if (path === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans })
+      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: spans })
       throw new Error(`Unexpected request ${options.method || 'GET'} ${path}`)
     })
     vi.stubGlobal('fetch', request)
@@ -60,12 +61,14 @@ describe('saved trace investigations', () => {
     expect(new URLSearchParams(window.location.search).get('span_id')).toBe('inventory-span')
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
     expect(document.getElementById('trace-span-inventory-span')).toBeTruthy()
+    expect(scrollIntoView.mock.contexts).toContain(document.getElementById('trace-span-inventory-span'))
 
     const initialScrolls = scrollIntoView.mock.calls.length
     cleanup()
     render(<InvestigationWorkbench/>)
     await waitFor(() => expect(request.mock.calls.filter(([path]) => path === `/api/traces/${traceId}`)).toHaveLength(2))
     await waitFor(() => expect(scrollIntoView.mock.calls.length).toBeGreaterThan(initialScrolls))
+    expect(scrollIntoView.mock.contexts.slice(initialScrolls)).toContain(document.getElementById('trace-span-inventory-span'))
     expect(new URLSearchParams(window.location.search).get('span_id')).toBe('inventory-span')
   })
 
