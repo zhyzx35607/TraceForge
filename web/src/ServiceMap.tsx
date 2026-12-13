@@ -683,7 +683,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       <div className="request-search-heading"><div><h2>请求搜索</h2><span>{traceLoading ? '正在筛选请求…' : `${requestCount.toLocaleString('zh-CN')} 条请求`}</span></div></div>
       <div className="request-search-form">
         <label><span>接口路径关键词</span><input aria-label="接口路径关键词" value={requestPath} onChange={event => setRequestPath(event.target.value)} placeholder="例如：/api/orders"/></label>
-        <label><span>入口服务</span><input aria-label="入口服务" value={service} onChange={event => setService(event.target.value)} placeholder="例如：checkout"/></label>
+        <label><span>服务（精确匹配）</span><input aria-label="服务（精确匹配）" value={service} onChange={event => setService(event.target.value)} placeholder="例如：checkout"/></label>
         <label><span>HTTP 状态码</span><input aria-label="HTTP 状态码" value={requestStatusCode} onChange={event => setRequestStatusCode(event.target.value)} placeholder="例如：500 或 5xx"/></label>
         <label><span>最短耗时（ms）</span><input aria-label="最短耗时（ms）" type="number" min="0" step="any" value={requestMinDuration} onChange={event => setRequestMinDuration(event.target.value)} placeholder="不限"/></label>
         <label><span>最长耗时（ms）</span><input aria-label="最长耗时（ms）" type="number" min="0" step="any" value={requestMaxDuration} onChange={event => setRequestMaxDuration(event.target.value)} placeholder="不限"/></label>
@@ -871,7 +871,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         />}
         <div className="service-map-span-list" role="region" aria-label="请求详情">{serviceTimingLoading && selectedTimingService
           ? <p className="service-map-span-loading" role="status">正在读取所选服务的请求…</p>
-          : (matchingTiming?.requests ?? (selectedTimingService ? [] : selectedTrace.spans)).map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
+          : (selectedTimingService ? matchingTiming?.requests ?? [] : selectedTrace.spans).map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
           <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
           <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
           <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>

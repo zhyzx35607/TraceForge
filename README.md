@@ -36,10 +36,6 @@ python -m pip install -e ".[dev]"
 python -m traceforge serve
 ```
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
-
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
-
 Windows PowerShell 可这样启动：
 
 ```powershell
@@ -54,6 +50,19 @@ npm run build
 cd ..
 python -m traceforge serve
 ```
+
+打开 <http://127.0.0.1:8710> 进入 TraceForge。选择“离线演示”会运行内置的合成 Python 项目示例，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
+
+环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
+
+### 导入并查看 Trace 样例
+
+查看这个固定样例不需要启动“离线演示”，也不需要模型密钥或 Docker。
+
+1. 在侧栏打开“服务地图”，点击“导入 OTLP JSON”，选择仓库中的 `examples/traces/investigation-sample.json`。
+2. 看到“3 spans 已导入。”后，在“匹配的 traces”列表中找到 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，点击“打开”。如果没有找到，先清除已有的筛选条件。
+3. 在“链路详情”中查看“链路时间线”。`checkout-api` 的 `POST /checkout` 耗时 250 ms；`SELECT orders`（190 ms）和它的子调用 `orders query`（170 ms）均标为 `ERROR`。
+4. 点击“生成故障报告”，在预览中核对 3 个调用、2 个异常。两处错误消息都是 `database timeout`。
 
 ## 保存和分享链路查询
 
@@ -84,7 +93,7 @@ python scripts/smoke_saved_queries.py
 
 ### 按请求特征搜索链路
 
-在“服务地图”的 Trace 查询区域可以按路径关键词、服务名、HTTP 状态码和总耗时范围组合筛选已导入的请求。快捷筛选可直接查看 5xx 请求或耗时超过 1 秒的请求。结果列出请求时间、路径、状态码、总耗时和入口服务，点击“打开”会进入现有 Trace 详情和时间线。
+在“服务地图”的“请求搜索”区域可以按路径关键词、服务名、HTTP 状态码和总耗时范围组合筛选已导入的请求。快捷筛选可直接查看 5xx 请求或耗时超过 1 秒的请求。结果列出请求时间、路径、状态码、总耗时和入口服务，点击“查看时间线”会打开对应的链路详情和时间线。
 
 可以导入包含成功、失败和慢请求的固定样例来试用：
 
@@ -206,7 +215,7 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
   --data-binary @examples/traces/investigation-sample.json
 ```
 
-在“服务地图”打开 Trace `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，展开需要查看的调用后点击“导出瀑布图 PNG”。样例包含 `checkout-api` 的 `POST /checkout`（250 ms）、`orders-db` 的 `SELECT orders`（190 ms）及其子调用 `orders query`（170 ms）。下载的 PNG 会显示三层父子关系与相对时间刻度。
+在“服务地图”打开 Trace `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，展开需要查看的调用后点击“导出瀑布图 PNG”。样例中的三个 span 都属于 `checkout-api`：`POST /checkout`（250 ms）、`SELECT orders`（190 ms）及其子调用 `orders query`（170 ms）。下载的 PNG 会显示三层父子关系与相对时间刻度。
 
 不启动独立服务也可复核 PNG 导出：
 
@@ -395,7 +404,7 @@ docker compose up --build
 
 ## 验证
 
-按 CI 执行后端与前端检查：
+按 CI 执行后端与前端检查。Windows 上的两项请求回放测试需要按默认位置安装 Git for Windows，以使用 Git Bash 执行生成的 `curl` 命令，无需安装 WSL。查看样例链路不依赖 Git Bash。详见[跨平台验证与链路查看记录](docs/trace-view-validation.md)。
 
 ```sh
 python -m ruff check traceforge tests scripts
