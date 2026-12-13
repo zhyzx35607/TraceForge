@@ -1,31 +1,51 @@
 {
   "status": "passed",
-  "verified_at_utc": "2026-12-11T21:48:27.074777+00:00",
+  "verified_at_utc": "2026-12-13T18:51:32.501044+00:00",
   "trace_source": "locally measured concurrent operations exported as OTLP",
-  "trace_id": "9d76be65d8444b63a9484a98c35faa8a",
-  "imported_spans": 3,
+  "trace_id": "2364f983751741009bdcd92de41d0ecc",
+  "imported_spans": 4,
   "waterfall": {
-    "rows": 3,
-    "duration_ns": 98380119,
-    "parallel_interval_ns": 88612637,
+    "rows": 4,
+    "nested_parent_depth": 1,
+    "parallel_children_depth": 2,
+    "duration_ns": 72476980,
+    "parallel_interval_ns": 40191238,
     "overlapping_spans": 2
   },
   "browser": {
     "browser": "Chromium",
     "trace_detail_opened": true,
-    "visible_span_bars": 3,
+    "waterfall_collapsed_and_reopened": true,
+    "chart_widths_px": {
+      "initial": 730,
+      "zoomed": 1095,
+      "fitted": 730
+    },
+    "visible_span_bars": 4,
     "visible_parallel_bands": 1,
     "sibling_bar_positions_percent": {
+      "root": {
+        "left": 0.20296197634224464,
+        "end": 100
+      },
+      "parent": {
+        "left": 0.20296197634224464,
+        "end": 99.99682871911965
+      },
       "left": {
-        "left": 1.08224,
-        "end": 97.10614
+        "left": 2.359432974978594,
+        "end": 57.69828433704373
       },
       "right": {
-        "left": 1.02239,
-        "end": 91.15399000000001
+        "left": 2.134272032473916,
+        "end": 98.7473440522627
       }
     },
     "clicked_span_details_visible": true,
-    "browser_page_errors": []
+    "request_detail_focused_in_viewport": true,
+    "filtered_parent_located": true,
+    "browser_page_errors": [],
+    "browser_console_errors": [],
+    "browser_http_5xx": []
   }
 }

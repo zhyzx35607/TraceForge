@@ -194,6 +194,8 @@ try {
   const parentRow = row(spanIds.parent)
   await kindFilter.selectOption('SERVER')
   await parentRow.waitFor({ state: 'hidden' })
+  assert.equal(await bars.count(), 1)
+  await row(spanIds.root).waitFor()
   await details.getByRole('button', { name: '定位父跨度' }).click()
   assert.equal(await kindFilter.inputValue(), '')
   await parentRow.waitFor()
@@ -209,7 +211,11 @@ try {
     visible_parallel_bands: await waterfall.locator('.trace-waterfall-parallel-band').count(),
     sibling_bar_positions_percent: positions,
     clicked_span_details_visible: true,
+    clicked_span_id: selectedSpanId,
+    clicked_span_name: 'fetch inventory',
     request_detail_focused_in_viewport: true,
+    kind_filter_selected: 'SERVER',
+    visible_span_bars_after_kind_filter: 1,
     filtered_parent_located: true,
     browser_page_errors: pageErrors,
     browser_console_errors: consoleErrors,

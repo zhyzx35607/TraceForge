@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from replay_command_helpers import bash_executable
 
 from traceforge.api import create_app
 from traceforge.config import Settings
@@ -53,9 +54,20 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
         for secret in ("replay-auth-secret", "replay-cookie-secret", "replay-query-secret", "replay-body-secret"):
             assert secret not in command
 
+        environment = {
+            **os.environ,
+            "API_TOKEN": "local-replay-auth",
+            "COOKIE": "local-replay-cookie",
+            "TOKEN": "local-replay-query",
+        }
+
         subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
-            env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
+            [bash_executable(), "-c", command],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=environment,
+            timeout=10,
         )
         assert server.observed == {
             "method": "POST",
