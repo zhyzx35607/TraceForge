@@ -78,9 +78,10 @@ def main() -> int:
 
             status, markdown_bytes, headers = request(
                 base_url, f"/api/traces/{trace_id}/incident-report?format=markdown")
-            assert status == 200 and headers["Content-Type"].startswith("text/markdown"), headers
-            assert "attachment;" in headers["Content-Disposition"], headers
-            exported = Path(raw_data_dir) / headers["Content-Disposition"].split('filename="', 1)[1].rstrip('"')
+            normalized_headers = {name.casefold(): value for name, value in headers.items()}
+            assert status == 200 and normalized_headers["content-type"].startswith("text/markdown"), headers
+            assert "attachment;" in normalized_headers["content-disposition"], headers
+            exported = Path(raw_data_dir) / normalized_headers["content-disposition"].split('filename="', 1)[1].rstrip('"')
             exported.write_bytes(markdown_bytes)
             markdown = exported.read_text(encoding="utf-8")
             for expected in (trace_id, "POST /checkout", "SELECT orders", "database timeout", "250.00 ms", "190.00 ms"):
