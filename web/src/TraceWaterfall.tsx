@@ -37,7 +37,14 @@ function durationMs(span: ServiceTraceSpan) {
   return Math.max(0, span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000
 }
 
-function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>, filter = '', projection?: TraceWaterfallProjection): WaterfallRow[] {
+function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>, filter = '', kindFilter = '', projection?: TraceWaterfallProjection): WaterfallRow[] {
+  const normalizedFilter = filter.toLocaleLowerCase()
+  const hasFilter = Boolean(normalizedFilter || kindFilter)
+  const matchesFilter = (span: ServiceTraceSpan) => {
+    const matchesText = !normalizedFilter || `${span.name} ${span.service} ${span.span_id}`.toLocaleLowerCase().includes(normalizedFilter)
+    return matchesText && (!kindFilter || span.kind_name === kindFilter)
+  }
+
   if (projection) {
     const byId = new Map(spans.map(span => [span.span_id, span]))
     const projected = projection.rows.flatMap(item => {
@@ -45,7 +52,7 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>, filter =
       return span ? [{ ...span, depth: item.depth, hasChildren: item.children.length > 0 }] : []
     })
     const included = new Set<string>()
-    const matching = projected.filter(span => `${span.name} ${span.service} ${span.span_id}`.toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
+    const matching = projected.filter(matchesFilter)
     for (const span of matching) {
       included.add(span.span_id)
       let parent = span.parent_span_id
@@ -60,9 +67,9 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>, filter =
     const collapsedDepths: number[] = []
     for (const span of projected) {
       while (collapsedDepths.length && collapsedDepths[collapsedDepths.length - 1]! >= span.depth) collapsedDepths.pop()
-      if (filter ? !included.has(span.span_id) : (collapsedDepths.length > 0 && span.depth > collapsedDepths[collapsedDepths.length - 1]!)) continue
+      if (hasFilter ? !included.has(span.span_id) : (collapsedDepths.length > 0 && span.depth > collapsedDepths[collapsedDepths.length - 1]!)) continue
       result.push(span)
-      if (!filter && collapsed.has(span.span_id)) collapsedDepths.push(span.depth)
+      if (!hasFilter && collapsed.has(span.span_id)) collapsedDepths.push(span.depth)
     }
     return result
   }
@@ -77,9 +84,9 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>, filter =
   }
   for (const children of byParent.values()) children.sort((a, b) => a.start_time_unix_nano - b.start_time_unix_nano || a.span_id.localeCompare(b.span_id))
 
-  const matching = new Set(spans.filter(span => `${span.name} ${span.service} ${span.span_id}`.toLocaleLowerCase().includes(filter.toLocaleLowerCase())).map(span => span.span_id))
+  const matching = new Set(spans.filter(matchesFilter).map(span => span.span_id))
   const included = new Set(matching)
-  if (filter) {
+  if (hasFilter) {
     for (const id of matching) {
       let parent = byId.get(id)?.parent_span_id
       const seen = new Set<string>()
@@ -100,11 +107,11 @@ function visibleRows(spans: ServiceTraceSpan[], collapsed: Set<string>, filter =
       if (visited.has(current.span)) continue
       visited.add(current.span)
 
-      if (filter && !included.has(current.span.span_id)) continue
+      if (hasFilter && !included.has(current.span.span_id)) continue
 
       const children = byParent.get(current.span.span_id) || []
       if (current.visible) result.push({ ...current.span, depth: current.depth, hasChildren: children.length > 0 })
-      const showChildren = current.visible && (filter.length > 0 || !collapsed.has(current.span.span_id))
+      const showChildren = current.visible && (hasFilter || !collapsed.has(current.span.span_id))
       for (let index = children.length - 1; index >= 0; index -= 1) {
         const child = children[index]!
         if (!visited.has(child)) stack.push({ span: child, depth: current.depth + 1, visible: showChildren })
@@ -295,6 +302,7 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
+  const [kindFilter, setKindFilter] = useState('')
   const [zoom, setZoom] = useState(1)
   const [focusedSpanId, setFocusedSpanId] = useState<string | null>(selectedSpanId || null)
   const [spanNotes, setSpanNotes] = useState<Record<string, SpanNote[]>>({})
@@ -303,7 +311,9 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
   const [notesError, setNotesError] = useState('')
   const [noteEditor, setNoteEditor] = useState<string | null>(null)
   const [noteDraft, setNoteDraft] = useState('')
-  const rows = useMemo(() => visibleRows(spans, collapsed, filter.trim(), waterfall), [spans, collapsed, filter, waterfall])
+  const kindNames = useMemo(() => [...new Set(spans.map(span => span.kind_name).filter(Boolean))].sort((left, right) => left.localeCompare(right)), [spans])
+  const rows = useMemo(() => visibleRows(spans, collapsed, filter.trim(), kindFilter, waterfall), [spans, collapsed, filter, kindFilter, waterfall])
+  const filterSummary = [filter.trim() ? `名称“${filter.trim()}”` : '', kindFilter ? `类型 ${kindFilter}` : ''].filter(Boolean).join(' · ')
   const children = useMemo(() => waterfall
     ? new Set(waterfall.rows.filter(row => row.children.length).map(row => row.span_id))
     : new Set(spans.filter(span => span.parent_span_id).map(span => span.parent_span_id as string)), [spans, waterfall])
@@ -488,13 +498,14 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
 
   return <section className="trace-waterfall" aria-label="链路瀑布图">
     <header className="trace-waterfall-heading">
-      <div><strong>{title || '链路瀑布图'}</strong><span>{rows.length}/{spans.length} 个可见 span{filter.trim() ? ` · 筛选“${filter.trim()}”` : ' · 可收起父调用'}</span></div>
+      <div><strong>{title || '链路瀑布图'}</strong><span>{rows.length}/{spans.length} 个可见 span{filterSummary ? ` · 筛选 ${filterSummary}` : ' · 可收起父调用'}</span></div>
       <button className="button secondary small" onClick={() => void exportPng()} disabled={exporting || !spans.length} aria-label="导出瀑布图 PNG">
         {exporting ? <LoaderCircle size={13} className="spin"/> : <Download size={13}/>} {exporting ? '正在导出…' : '导出瀑布图 PNG'}
       </button>
     </header>
     <div className="trace-waterfall-controls">
       <label className="trace-waterfall-filter"><Search size={13}/><span className="sr-only">按跨度名称筛选</span><input aria-label="按跨度名称筛选" value={filter} onChange={event => setFilter(event.target.value)} placeholder="筛选跨度名称或服务"/></label>
+      <label className="trace-waterfall-kind-filter"><span>步骤类型</span><select aria-label="按步骤类型筛选" value={kindFilter} onChange={event => setKindFilter(event.target.value)}><option value="">全部类型</option>{kindNames.map(kind => <option key={kind} value={kind}>{kind}</option>)}</select></label>
       <div className="trace-waterfall-zoom" aria-label="时间轴缩放">
         <button type="button" aria-label="缩小时间轴" title="缩小时间轴" onClick={() => setZoom(value => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))} disabled={zoom <= 0.5}><ZoomOut size={13}/></button>
         <span>{Math.round(zoom * 100)}%</span>
@@ -542,7 +553,7 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
             <textarea id={`trace-waterfall-note-${span.span_id}`} aria-label={`${span.name || span.span_id}备注内容`} rows={2} maxLength={500} value={span.note || ''} onChange={event => onNoteChange?.(span.span_id, event.target.value)} placeholder="记录需要继续排查的线索…"/>
             <button type="button" className="trace-waterfall-save-note" disabled={!onSaveAnnotation || savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => onSaveAnnotation?.(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? '正在保存…' : '保存备注'}</button>
           </div>}
-        </div>) : <p className="trace-waterfall-empty">{filter.trim() ? '没有匹配的跨度。' : '当前链路没有可展示的 span。'}</p>}
+        </div>) : <p className="trace-waterfall-empty">{filter.trim() || kindFilter ? '没有匹配的跨度。' : '当前链路没有可展示的 span。'}</p>}
       </div>
     </div>
     {selected && <aside className="trace-waterfall-detail" aria-label="跨度详情">

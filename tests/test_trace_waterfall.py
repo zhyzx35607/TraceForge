@@ -28,6 +28,10 @@ def test_build_waterfall_keeps_tree_order_details_and_parallel_window():
     assert [(row["span_id"], row["depth"]) for row in result["rows"]] == [
         ("root", 0), ("db", 1), ("nested", 2), ("cache", 1),
     ]
+    assert [(row["start_time_unix_nano"], row["end_time_unix_nano"], row["duration_ns"])
+            for row in result["rows"]] == [
+        (0, 100, 100), (20, 70, 50), (35, 40, 5), (30, 80, 50),
+    ]
     assert result["rows"][1]["attributes"] == {"db.statement": "select 1"}
     assert [row["matches_filter"] for row in result["rows"]] == [False, False, False, True]
     assert result["rows"][0]["children"] == ["db", "cache"]

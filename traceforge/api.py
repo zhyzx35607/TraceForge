@@ -821,7 +821,8 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
             "duration_ns": projection["duration_ns"],
             "rows": [
                 {key: row[key] for key in (
-                    "span_id", "parent_span_id", "depth", "children", "duration_ns", "matches_filter"
+                    "span_id", "parent_span_id", "depth", "children", "start_time_unix_nano",
+                    "end_time_unix_nano", "duration_ns", "matches_filter"
                 )}
                 for row in projection["rows"]
             ],

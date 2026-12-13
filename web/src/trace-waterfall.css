@@ -42,6 +42,22 @@
 .trace-waterfall-filter input { width: 100%; min-width: 0; height: 30px; padding: 0; border: 0; outline: 0; color: #c3d6da; background: transparent; font: 9px var(--mono); }
 .trace-waterfall-filter input::placeholder { color: #5e7883; }
 .trace-waterfall-filter input:focus-visible { outline: 0; }
+.trace-waterfall-kind-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid #2c4551;
+  border-radius: 4px;
+  color: #688894;
+  background: #0a1319;
+  font: 8px var(--mono);
+}
+.trace-waterfall-kind-filter:focus-within { border-color: #4b827f; box-shadow: 0 0 0 2px #39736b24; }
+.trace-waterfall-kind-filter select { max-width: 150px; height: 30px; padding: 0 18px 0 0; border: 0; outline: 0; color: #c3d6da; background: transparent; font: 9px var(--mono); }
+.trace-waterfall-kind-filter select:focus-visible { outline: 0; }
+.trace-waterfall-kind-filter option { color: #c3d6da; background: #0a1319; }
 .trace-waterfall-zoom { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: #7c9aa4; font: 8px var(--mono); }
 .trace-waterfall-zoom button {
   display: inline-grid;

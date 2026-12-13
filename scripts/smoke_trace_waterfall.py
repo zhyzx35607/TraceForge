@@ -19,7 +19,10 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-PLAYWRIGHT_MODULE = ROOT / ".factory-tmp" / "node_modules" / "playwright" / "index.mjs"
+PLAYWRIGHT_MODULE = Path(os.environ.get(
+    "TRACEFORGE_PLAYWRIGHT_MODULE",
+    ROOT / ".factory-tmp" / "node_modules" / "playwright" / "index.mjs",
+)).resolve()
 PLAYWRIGHT_BROWSERS = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".factory-tmp" / "browsers"))
 
 
@@ -44,8 +47,9 @@ def choose_port() -> int:
 
 def measured_trace() -> tuple[dict, str, dict[str, str]]:
     trace_id = uuid.uuid4().hex
-    root_id, left_id, right_id = (uuid.uuid4().hex[:16] for _ in range(3))
-    started = time.time_ns()
+    root_id, parent_id, left_id, right_id = (uuid.uuid4().hex[:16] for _ in range(4))
+    root_started = time.time_ns()
+    parent_started = time.time_ns()
     barrier = threading.Barrier(2)
 
     def operation(span_id: str, name: str, delay: float) -> dict:
@@ -56,7 +60,7 @@ def measured_trace() -> tuple[dict, str, dict[str, str]]:
         return {
             "traceId": trace_id,
             "spanId": span_id,
-            "parentSpanId": root_id,
+            "parentSpanId": parent_id,
             "name": name,
             "kind": 3,
             "startTimeUnixNano": str(start),
@@ -68,22 +72,33 @@ def measured_trace() -> tuple[dict, str, dict[str, str]]:
         left = pool.submit(operation, left_id, "fetch catalog", 0.04)
         right = pool.submit(operation, right_id, "fetch inventory", 0.07)
         children = [left.result(timeout=5), right.result(timeout=5)]
-    ended = time.time_ns()
+    parent_ended = time.time_ns()
+    root_ended = time.time_ns()
     root = {
         "traceId": trace_id,
         "spanId": root_id,
         "parentSpanId": "",
         "name": "checkout request",
         "kind": 2,
-        "startTimeUnixNano": str(started),
-        "endTimeUnixNano": str(ended),
+        "startTimeUnixNano": str(root_started),
+        "endTimeUnixNano": str(root_ended),
+        "attributes": [],
+    }
+    parent = {
+        "traceId": trace_id,
+        "spanId": parent_id,
+        "parentSpanId": root_id,
+        "name": "load checkout data",
+        "kind": 1,
+        "startTimeUnixNano": str(parent_started),
+        "endTimeUnixNano": str(parent_ended),
         "attributes": [],
     }
     payload = {"resourceSpans": [{
         "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "waterfall-smoke"}}]},
-        "scopeSpans": [{"spans": [root, *children]}],
+        "scopeSpans": [{"spans": [root, parent, *children]}],
     }]}
-    return payload, trace_id, {"left": left_id, "right": right_id}
+    return payload, trace_id, {"root": root_id, "parent": parent_id, "left": left_id, "right": right_id}
 
 
 def wait_for_service(process: subprocess.Popen, base_url: str) -> dict:
@@ -109,7 +124,8 @@ const { chromium } = await import(process.env.TRACEFORGE_PLAYWRIGHT_MODULE)
 const baseUrl = process.env.TRACEFORGE_SMOKE_BASE_URL
 const traceId = process.env.TRACEFORGE_SMOKE_TRACE_ID
 const selectedSpanId = process.env.TRACEFORGE_SMOKE_SELECTED_SPAN_ID
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
+const chromiumExecutable = process.env.TRACEFORGE_CHROMIUM_EXECUTABLE
+const browser = await chromium.launch({ ...(chromiumExecutable ? { executablePath: chromiumExecutable } : {}), headless: true, args: ['--no-sandbox'] })
 const page = await browser.newPage()
 const pageErrors = []
 page.on('pageerror', error => pageErrors.push(error.message))
@@ -119,8 +135,12 @@ try {
   await waterfall.waitFor({ timeout: 30000 })
   const bars = waterfall.locator('.trace-waterfall-span-bar')
   await bars.first().waitFor()
-  assert.equal(await bars.count(), 3)
+  assert.equal(await bars.count(), 4)
   assert.equal(await waterfall.locator('.trace-waterfall-parallel-band').count(), 1)
+
+  const indent = async id => Number(await page.locator(`#trace-waterfall-span-${id} .trace-waterfall-row-label`).evaluate(node => getComputedStyle(node).paddingLeft.replace('px', '')))
+  assert.ok(await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).root) < await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).parent))
+  assert.ok(await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).parent) < await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).left))
 
   const positions = {}
   for (const [name, id] of Object.entries(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS))) {
@@ -194,12 +214,19 @@ def main() -> int:
             wait_for_service(process, base_url)
             import_status, imported_bytes = request(base_url, "/api/traces/import", method="POST", body=payload)
             imported = json.loads(imported_bytes)
-            assert import_status == 201 and imported["accepted"] == 3 and imported["rejected"] == 0, imported
+            assert import_status == 201 and imported["accepted"] == 4 and imported["rejected"] == 0, imported
 
             detail_status, detail = get_json(base_url, f"/api/traces/{trace_id}")
             assert detail_status == 200, detail
             waterfall = detail["waterfall"]
-            assert len(waterfall["rows"]) == 3, waterfall
+            assert len(waterfall["rows"]) == 4, waterfall
+            rows = {row["span_id"]: row for row in waterfall["rows"]}
+            assert rows[span_ids["root"]]["depth"] == 0, rows
+            assert rows[span_ids["parent"]]["depth"] == 1, rows
+            assert rows[span_ids["parent"]]["parent_span_id"] == span_ids["root"], rows
+            assert rows[span_ids["left"]]["depth"] == rows[span_ids["right"]]["depth"] == 2, rows
+            assert rows[span_ids["left"]]["parent_span_id"] == rows[span_ids["right"]]["parent_span_id"] == span_ids["parent"], rows
+            assert all(row["end_time_unix_nano"] > row["start_time_unix_nano"] for row in rows.values()), rows
             assert len(waterfall["parallel_intervals"]) == 1, waterfall
             overlap = waterfall["parallel_intervals"][0]
             assert set(overlap["span_ids"]) == {span_ids["left"], span_ids["right"]}, overlap
@@ -214,6 +241,8 @@ def main() -> int:
                 "imported_spans": imported["accepted"],
                 "waterfall": {
                     "rows": len(waterfall["rows"]),
+                    "nested_parent_depth": rows[span_ids["parent"]]["depth"],
+                    "parallel_children_depth": rows[span_ids["left"]]["depth"],
                     "duration_ns": waterfall["duration_ns"],
                     "parallel_interval_ns": overlap["duration_ns"],
                     "overlapping_spans": len(overlap["span_ids"]),

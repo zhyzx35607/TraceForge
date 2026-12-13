@@ -60,12 +60,13 @@ def test_trace_details_returns_compact_waterfall_with_nested_parallel_spans(tmp_
     assert (waterfall["start_time_unix_nano"], waterfall["end_time_unix_nano"],
             waterfall["duration_ns"]) == (1_000_000, 20_000_000, 19_000_000)
     rows = waterfall["rows"]
-    assert [(row["span_id"], row["parent_span_id"], row["depth"], row["duration_ns"])
+    assert [(row["span_id"], row["parent_span_id"], row["depth"], row["start_time_unix_nano"],
+             row["end_time_unix_nano"], row["duration_ns"])
             for row in rows] == [
-        ("0000000000000001", None, 0, 19_000_000),
-        ("0000000000000002", "0000000000000001", 1, 10_000_000),
-        ("0000000000000003", "0000000000000002", 2, 2_000_000),
-        ("0000000000000004", "0000000000000001", 1, 9_000_000),
+        ("0000000000000001", None, 0, 1_000_000, 20_000_000, 19_000_000),
+        ("0000000000000002", "0000000000000001", 1, 2_000_000, 12_000_000, 10_000_000),
+        ("0000000000000003", "0000000000000002", 2, 4_000_000, 6_000_000, 2_000_000),
+        ("0000000000000004", "0000000000000001", 1, 8_000_000, 17_000_000, 9_000_000),
     ]
     assert all("attributes" not in row for row in rows)
     assert waterfall["parallel_intervals"] == [{
