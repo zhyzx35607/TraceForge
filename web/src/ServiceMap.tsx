@@ -209,6 +209,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [graphZoom, setGraphZoom] = useState(1)
   const [heatMetric, setHeatMetric] = useState<HeatMetric>('calls')
   const [selectedTrace, setSelectedTrace] = useState<TraceDetails | null>(null)
+  const [waterfallOpen, setWaterfallOpen] = useState(true)
   const [flamegraphOpen, setFlamegraphOpen] = useState(false)
   const [bookmarkNote, setBookmarkNote] = useState('')
   const [bookmarkBusy, setBookmarkBusy] = useState('')
@@ -354,6 +355,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     try {
       const detail = await api<TraceDetails>(`/traces/${encodeURIComponent(traceId)}`)
       setSelectedTimingService(null)
+      setWaterfallOpen(true)
       setFlamegraphOpen(false)
       setBookmarkNote(detail.bookmark?.note || '')
       setSelectedTrace(detail)
@@ -418,8 +420,8 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     if (params.get('trace_id') !== selectedTrace.trace_id) return
     const spanId = params.get('span_id')
     const targetId = spanId ? `trace-span-${spanId}` : 'trace-detail'
-    window.requestAnimationFrame?.(() => document.getElementById(targetId)?.scrollIntoView({ block: 'center' }))
-  }, [selectedTrace])
+    window.requestAnimationFrame?.(() => document.getElementById(targetId)?.scrollIntoView?.({ block: 'center' }))
+  }, [selectedTrace?.trace_id, openTarget?.requestId])
 
   useEffect(() => {
     if (!selectedTrace) {
@@ -485,6 +487,17 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       .finally(() => { if (!disposed) setIncidentReportLoading(false) })
     return () => { disposed = true }
   }, [selectedTrace?.trace_id, incidentReportOpen])
+
+  function openRequest(spanId: string) {
+    if (selectedTimingService && (serviceTimingLoading || !matchingTiming?.requests.some(span => span.span_id === spanId))) {
+      setSelectedTimingService(null)
+    }
+    window.requestAnimationFrame(() => {
+      const request = document.getElementById(`trace-span-${spanId}`)
+      request?.focus({ preventScroll: true })
+      request?.scrollIntoView?.({ block: 'center' })
+    })
+  }
 
   function updateSpan(spanId: string, changes: Partial<ServiceTraceSpan>) {
     setSelectedTrace(current => current && ({ ...current, spans: current.spans.map(span => span.span_id === spanId ? { ...span, ...changes } : span) }))
@@ -844,7 +857,19 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         </> : null}
         {selectedTrace && <section id="trace-detail" className="service-map-trace-detail"><div><span className="eyebrow">链路详情</span><button className="link-button" onClick={() => setSelectedTrace(null)}>关闭</button></div><h3>{selectedTrace.trace_id}</h3><div className="trace-detail-actions"><a className="link-button" href={traceCompareUrl('baseline_trace_id', selectedTrace.trace_id)}>设为基线</a><a className="link-button" href={traceCompareUrl('current_trace_id', selectedTrace.trace_id)}>设为当前</a><button className="button secondary small" aria-expanded={flamegraphOpen} onClick={() => setFlamegraphOpen(current => !current)}><ZoomIn size={12}/>{flamegraphOpen ? '关闭火焰图' : '打开火焰图'}</button><button className="button secondary small" aria-expanded={incidentReportOpen} onClick={() => setIncidentReportOpen(current => !current)}><FileJson2 size={12}/>{incidentReportOpen ? '关闭故障报告' : '生成故障报告'}</button><button className="button secondary small" aria-expanded={shareReportOpen} onClick={() => setShareReportOpen(current => !current)}><Share2 size={12}/>{shareReportOpen ? '关闭分享报告' : '生成分享报告'}</button></div>
         <div className="trace-request-bookmark"><label htmlFor="trace-request-bookmark-note">请求收藏备注</label><textarea id="trace-request-bookmark-note" rows={2} maxLength={240} value={bookmarkNote} onChange={event => setBookmarkNote(event.target.value)} placeholder="写一句需要持续关注的原因"/><div><button className="button secondary small" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void saveRequestBookmark(selectedTrace.trace_id, bookmarkNote)}>{bookmarkBusy === selectedTrace.trace_id ? <LoaderCircle size={12} className="spin"/> : <Bookmark size={12}/>} {selectedTrace.bookmark ? '更新收藏' : '收藏请求'}</button>{selectedTrace.bookmark && <button className="link-button" disabled={bookmarkBusy === selectedTrace.trace_id} onClick={() => void removeRequestBookmark(selectedTrace.trace_id)}>取消收藏</button>}</div></div>
-        <TraceWaterfall traceId={selectedTrace.trace_id} spans={selectedTrace.spans} waterfall={selectedTrace.waterfall} title="链路时间线"/>
+        <button type="button" className="button secondary small" aria-expanded={waterfallOpen} onClick={() => setWaterfallOpen(open => !open)}>{waterfallOpen ? '收起瀑布图' : '打开瀑布图'}</button>
+        {waterfallOpen && <TraceWaterfall
+          key={selectedTrace.trace_id}
+          traceId={selectedTrace.trace_id}
+          spans={selectedTrace.spans}
+          waterfall={selectedTrace.waterfall}
+          title="链路时间线"
+          savingSpan={savingSpan}
+          onToggleBookmark={toggleBookmark}
+          onNoteChange={(spanId, note) => updateSpan(spanId, { note })}
+          onSaveAnnotation={saveAnnotation}
+          onOpenRequest={openRequest}
+        />}
         {incidentReportOpen && <section className="incident-report-panel" aria-label="故障分析报告">
           <div className="incident-report-heading"><strong>故障分析报告</strong><button className="button primary small" disabled={!incidentReport || incidentReportLoading || incidentReportDownloading} onClick={() => void exportIncidentReport()}>{incidentReportDownloading ? '正在下载…' : '下载 Markdown'}</button></div>
           {incidentReportError && <p className="incident-report-error-message" role="alert">{incidentReportError}</p>}
@@ -871,7 +896,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
         />}
         <div className="service-map-span-list" role="region" aria-label="请求详情">{serviceTimingLoading && selectedTimingService
           ? <p className="service-map-span-loading" role="status">正在读取所选服务的请求…</p>
-          : (matchingTiming?.requests ?? (selectedTimingService ? [] : selectedTrace.spans)).map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
+          : (selectedTimingService ? matchingTiming?.requests ?? [] : selectedTrace.spans).map(span => <article id={`trace-span-${span.span_id}`} tabIndex={-1} key={`${span.trace_id}-${span.span_id}`}>
           <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
           <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
           <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>

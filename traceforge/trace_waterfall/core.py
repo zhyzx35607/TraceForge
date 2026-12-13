@@ -7,6 +7,7 @@ this deterministic projection for ordering, hierarchy, and parallel-stage hints.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from itertools import islice
 from typing import Any
 
 MAX_WATERFALL_SPANS = 10_000
@@ -85,7 +86,7 @@ def _integer(value: object, field: str, span_id: str) -> int:
     except (TypeError, ValueError, OverflowError) as exc:
         raise WaterfallInputError(f"span {span_id!r} 的 {field} 必须是整数") from exc
     # int(1.5) silently truncates and would make the visual misleading.
-    if isinstance(value, float) and value != result:
+    if not isinstance(value, str) and value != result:
         raise WaterfallInputError(f"span {span_id!r} 的 {field} 必须是整数")
     return result
 
@@ -217,7 +218,8 @@ def build_waterfall_rows(
 ) -> dict[str, Any]:
     """Return a deterministic tree/timeline projection for one trace.
 
-    Rows are ordered by start time, then span ID, with parents before children.
+    Roots and siblings are ordered by start time, then span ID; each subtree is
+    emitted depth-first so parents always precede their children.
     Each row retains the source fields (including attributes used by the detail
     drawer) and adds ``depth``, ``children`` and ``duration_ns``. ``name_filter``
     is a case-insensitive substring marker; it does not remove ancestors, so a
@@ -228,7 +230,7 @@ def build_waterfall_rows(
     if isinstance(spans, (str, bytes)):
         raise WaterfallInputError("spans 必须是 span 对象序列")
 
-    source = list(spans)
+    source = list(islice(spans, max_spans + 1))
     if not source:
         return {
             "trace_id": None,

@@ -1,5 +1,7 @@
 """Functional projection checks for trace-detail waterfall data."""
 
+from decimal import Decimal
+
 import pytest
 
 from traceforge.trace_waterfall import WaterfallInputError, build_waterfall_rows
@@ -68,6 +70,26 @@ def test_waterfall_rejects_invalid_or_mixed_trace_records_and_keeps_cycles_visib
     assert len(cyclic["rows"]) == 2
     assert sum(row["parent_span_id"] is None for row in cyclic["rows"]) == 1
     assert {row["span_id"] for row in cyclic["rows"]} == {"a", "b"}
+
+
+def test_waterfall_rejects_fractional_decimal_timestamps():
+    with pytest.raises(WaterfallInputError, match="必须是整数"):
+        build_waterfall_rows([span("fractional", Decimal("1.5"), 2)])
+
+
+def test_waterfall_stops_consuming_iterables_at_the_span_limit():
+    consumed = 0
+
+    def spans():
+        nonlocal consumed
+        for index in range(10):
+            consumed += 1
+            yield span(str(index), index, index + 1)
+
+    with pytest.raises(WaterfallInputError, match="最多支持 2 个 span"):
+        build_waterfall_rows(spans(), max_spans=2)
+
+    assert consumed == 3
 
 
 def test_waterfall_handles_maximum_deeply_nested_trace():

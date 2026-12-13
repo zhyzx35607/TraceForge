@@ -42,6 +42,7 @@ describe('链路服务耗时汇总', () => {
       }
       if (path === '/api/service-map') return Response.json({ nodes: [], edges: [], span_count: spans.length })
       if (path === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans })
+      if (path === `/api/traces/${traceId}/spans/worker-first/notes`) return Response.json({ notes: [] })
       if (path === `/api/traces/${traceId}/service-timing`) return Response.json(serviceTiming)
       if (path === `/api/traces/${traceId}/service-timing?service=database`) {
         return Response.json({ ...serviceTiming, selected_service: 'database', requests: spans.filter(span => span.service === 'database') })
@@ -67,19 +68,25 @@ describe('链路服务耗时汇总', () => {
     ])
     expect(serviceButtons[0].textContent).toContain('调用 1 次 · 累计 15.00 ms · 平均 15.00 ms')
     expect(serviceButtons[1].textContent).toContain('调用 2 次 · 累计 12.00 ms · 平均 6.00 ms')
-    await screen.findByText(/SELECT orders/)
-    expect(screen.getByText(/process order/)).toBeTruthy()
-    expect(screen.getByText(/publish event/)).toBeTruthy()
+    const details = within(screen.getByRole('region', { name: '请求详情' }))
+    await details.findByText(/SELECT orders/)
+    expect(details.getByText(/process order/)).toBeTruthy()
+    expect(details.getByText(/publish event/)).toBeTruthy()
 
     await user.click(serviceButtons[0])
     await waitFor(() => expect(request).toHaveBeenCalledWith(
       `/api/traces/${traceId}/service-timing?service=database`,
       expect.any(Object),
     ))
-    expect(await screen.findByText(/SELECT orders/)).toBeTruthy()
+    expect(await details.findByText(/SELECT orders/)).toBeTruthy()
     expect(scrollToRequest).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
     expect(document.getElementById('trace-span-database-query')).toBeTruthy()
-    expect(screen.queryByText(/process order/)).toBeNull()
-    expect(screen.queryByText(/publish event/)).toBeNull()
+    expect(details.queryByText(/process order/)).toBeNull()
+    expect(details.queryByText(/publish event/)).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '查看 process order 详情' }))
+    await user.click(screen.getByRole('button', { name: '查看请求详情' }))
+    expect(await details.findByText(/process order/)).toBeTruthy()
+    await waitFor(() => expect(document.activeElement?.id).toBe('trace-span-worker-first'))
   }, 20_000)
 })

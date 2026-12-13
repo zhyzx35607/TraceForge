@@ -123,50 +123,102 @@ def run_browser_smoke(base_url: str, trace_id: str, span_ids: dict[str, str]) ->
 const { chromium } = await import(process.env.TRACEFORGE_PLAYWRIGHT_MODULE)
 const baseUrl = process.env.TRACEFORGE_SMOKE_BASE_URL
 const traceId = process.env.TRACEFORGE_SMOKE_TRACE_ID
+const spanIds = JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS)
 const selectedSpanId = process.env.TRACEFORGE_SMOKE_SELECTED_SPAN_ID
 const chromiumExecutable = process.env.TRACEFORGE_CHROMIUM_EXECUTABLE
 const browser = await chromium.launch({ ...(chromiumExecutable ? { executablePath: chromiumExecutable } : {}), headless: true, args: ['--no-sandbox'] })
-const page = await browser.newPage()
+const page = await browser.newPage({ viewport: { width: 1000, height: 850 } })
 const pageErrors = []
+const consoleErrors = []
+const serverErrors = []
 page.on('pageerror', error => pageErrors.push(error.message))
+page.on('console', message => {
+  if (message.type() === 'error') consoleErrors.push(message.text())
+})
+page.on('response', response => {
+  if (response.status() >= 500) serverErrors.push({ status: response.status(), path: new URL(response.url()).pathname })
+})
 try {
   await page.goto(`${baseUrl}/?view=service_map&trace_id=${encodeURIComponent(traceId)}`, { waitUntil: 'domcontentloaded' })
   const waterfall = page.locator('section[aria-label="链路瀑布图"]')
-  await waterfall.waitFor({ timeout: 30000 })
+  await waterfall.waitFor()
+  await page.getByRole('button', { name: '收起瀑布图' }).click()
+  await waterfall.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: '打开瀑布图' }).click()
+  await waterfall.waitFor()
   const bars = waterfall.locator('.trace-waterfall-span-bar')
   await bars.first().waitFor()
   assert.equal(await bars.count(), 4)
   assert.equal(await waterfall.locator('.trace-waterfall-parallel-band').count(), 1)
 
-  const indent = async id => Number(await page.locator(`#trace-waterfall-span-${id} .trace-waterfall-row-label`).evaluate(node => getComputedStyle(node).paddingLeft.replace('px', '')))
-  assert.ok(await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).root) < await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).parent))
-  assert.ok(await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).parent) < await indent(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS).left))
+  const chartWidth = () => waterfall.locator('.trace-waterfall-chart').evaluate(async chart => {
+    await Promise.all(chart.getAnimations().map(animation => animation.finished))
+    return chart.getBoundingClientRect().width
+  })
+  const initialWidth = await chartWidth()
+  await waterfall.getByRole('button', { name: '放大时间轴' }).dblclick()
+  const zoomedWidth = await chartWidth()
+  assert.ok(zoomedWidth > initialWidth)
+  await waterfall.getByRole('button', { name: '适合宽度' }).click()
+  const fittedWidth = await chartWidth()
+  assert.equal(fittedWidth, initialWidth)
 
+  const row = id => waterfall.locator(`#trace-waterfall-span-${id}`)
+  const indent = id => row(id).locator('.trace-waterfall-row-label').evaluate(node => parseFloat(getComputedStyle(node).paddingLeft))
+  assert.ok(await indent(spanIds.root) < await indent(spanIds.parent))
+  assert.ok(await indent(spanIds.parent) < await indent(spanIds.left))
+
+  const bar = id => row(id).locator('.trace-waterfall-span-bar')
+  const track = await waterfall.locator('.trace-waterfall-span-track').first().boundingBox()
+  const percent = position => (position - track.x) * 100 / track.width
   const positions = {}
-  for (const [name, id] of Object.entries(JSON.parse(process.env.TRACEFORGE_SMOKE_SPAN_IDS))) {
-    const bar = page.locator(`#trace-waterfall-span-${id} .trace-waterfall-span-bar`)
-    const style = await bar.getAttribute('style')
-    const left = Number(style.match(/left:\s*([\d.]+)%/)[1])
-    const width = Number(style.match(/width:\s*([\d.]+)%/)[1])
-    positions[name] = { left, end: left + width }
+  for (const [name, id] of Object.entries(spanIds)) {
+    const bounds = await bar(id).boundingBox()
+    positions[name] = { left: percent(bounds.x), end: percent(bounds.x + bounds.width) }
   }
   assert.ok(Math.max(positions.left.left, positions.right.left) < Math.min(positions.left.end, positions.right.end), positions)
 
-  await page.locator(`#trace-waterfall-span-${selectedSpanId} .trace-waterfall-span-bar`).click()
-  const details = page.locator('aside[aria-label="跨度详情"]')
-  await details.waitFor()
+  await bar(selectedSpanId).click()
+  const details = waterfall.locator('aside[aria-label="跨度详情"]')
+  await details.getByText(`Span ID：${selectedSpanId}`, { exact: true }).waitFor()
   assert.match(await details.innerText(), /fetch inventory/)
-  assert.match(await details.innerText(), /Span ID：/)
-  assert.deepEqual(pageErrors, [])
-  console.log(JSON.stringify({
+  await details.getByRole('button', { name: '查看请求详情' }).click()
+  await page.waitForFunction(id => {
+    const target = document.getElementById(id)
+    if (!target || document.activeElement !== target) return false
+    const rect = target.getBoundingClientRect()
+    return target.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+  }, `trace-span-${selectedSpanId}`)
+
+  const kindFilter = waterfall.getByRole('combobox', { name: '按步骤类型筛选' })
+  const parentRow = row(spanIds.parent)
+  await kindFilter.selectOption('SERVER')
+  await parentRow.waitFor({ state: 'hidden' })
+  await details.getByRole('button', { name: '定位父跨度' }).click()
+  assert.equal(await kindFilter.inputValue(), '')
+  await parentRow.waitFor()
+  assert.match(await parentRow.getAttribute('class'), /\bselected\b/)
+  await details.getByText(`Span ID：${spanIds.parent}`, { exact: true }).waitFor()
+
+  const report = {
     browser: 'Chromium',
     trace_detail_opened: true,
+    waterfall_collapsed_and_reopened: true,
+    chart_widths_px: { initial: initialWidth, zoomed: zoomedWidth, fitted: fittedWidth },
     visible_span_bars: await bars.count(),
     visible_parallel_bands: await waterfall.locator('.trace-waterfall-parallel-band').count(),
     sibling_bar_positions_percent: positions,
     clicked_span_details_visible: true,
+    request_detail_focused_in_viewport: true,
+    filtered_parent_located: true,
     browser_page_errors: pageErrors,
-  }))
+    browser_console_errors: consoleErrors,
+    browser_http_5xx: serverErrors,
+  }
+  assert.deepEqual(pageErrors, [])
+  assert.deepEqual(consoleErrors, [])
+  assert.deepEqual(serverErrors, [])
+  console.log(JSON.stringify(report))
 } finally {
   await browser.close()
 }

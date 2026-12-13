@@ -163,13 +163,13 @@
 .incident-report-message { margin: 3px 0 0; color: #d49b94; overflow-wrap: anywhere; }
 .incident-report-status, .incident-report-error-message { margin: 0; color: #8aa0aa; font-size: 8px; }
 .incident-report-error-message { color: #f19a91; }
-.service-map-span-list { display: grid; gap: 7px; max-height: 290px; overflow: auto; }
+.service-map-trace-detail>.service-map-span-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; max-height: 540px; overflow: auto; }
 .service-map-span-list article { display: grid; gap: 5px; padding: 9px; border: 1px solid #283640; border-radius: 4px; font-size: 8px; }
 .service-map-span-list article>div { display: flex; justify-content: space-between; align-items: center; }
 .service-map-span-list article strong { color: #8ecbc4; font-size: 9px; font-weight: 500; }
 .service-map-span-list article>span { color: #b9c7d2; overflow-wrap: anywhere; }
 .service-map-span-list code { color: #738b9c; font-size: 7px; overflow-wrap: anywhere; }
-.service-map-span-list { max-height: 540px; }
+.service-map-span-list article:focus { outline: 2px solid #66d7c4; outline-offset: -2px; }
 .service-map-span-loading { margin: 4px 0; color: #8fa8b2; font-size: 8px; }
 .service-map-span-list .service-map-span-heading { justify-content: flex-start; gap: 9px; flex-wrap: wrap; }
 .service-map-span-heading .span-select { display: inline-flex; align-items: center; gap: 5px; color: #8ba3ad; font-size: 8px; cursor: pointer; }

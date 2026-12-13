@@ -68,6 +68,7 @@ describe('链路并排比较', () => {
 
     const writeText = vi.fn(async (_text: string) => {})
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const user = userEvent.setup()
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     restoreClipboard = () => clipboardDescriptor
       ? Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
@@ -88,7 +89,6 @@ describe('链路并排比较', () => {
       downloads.push({ href: this.href, filename: this.download })
     })
 
-    const user = userEvent.setup()
     render(<TraceComparison/>)
 
     expect(await screen.findByRole('heading', { name: '链路耗时与属性差异' })).toBeTruthy()

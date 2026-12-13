@@ -129,7 +129,7 @@ describe('链路瀑布图交互', () => {
       http_response: { row_count: 3 },
       events: [{ name: 'query.start', time_unix_nano: span.start_time_unix_nano + 1_000_000 }],
     } : span)
-    const unrelatedSpan: ServiceTraceSpan = { ...detailSpans[0]!, span_id: '4444444444444444', parent_span_id: null, name: 'GET /unused', kind_name: 'CLIENT' }
+    const unrelatedSpan: ServiceTraceSpan = { ...detailSpans[0]!, span_id: '4444444444444444', parent_span_id: null, name: 'GET /unused', kind_name: 'INTERNAL' }
     render(<TraceWaterfall traceId={traceId} spans={[...detailSpans, unrelatedSpan]}/> )
 
     const filter = screen.getByRole('textbox', { name: '按跨度名称筛选' })
@@ -149,10 +149,14 @@ describe('链路瀑布图交互', () => {
     expect(details.textContent).toContain('query.start')
     expect(details.textContent).toContain('db.system')
 
+    fireEvent.change(filter, { target: { value: 'no matching span' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '按步骤类型筛选' }), { target: { value: 'INTERNAL' } })
+    expect(screen.getByText('没有匹配的跨度。')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
     expect((filter as HTMLInputElement).value).toBe('')
+    expect((screen.getByRole('combobox', { name: '按步骤类型筛选' }) as HTMLSelectElement).value).toBe('')
     expect(document.getElementById('trace-waterfall-span-2222222222222222')?.className).toContain('selected')
-    expect(parentRow?.querySelector('.trace-waterfall-span-select strong')?.textContent).toBe('SELECT orders')
+    expect(screen.getByRole('button', { name: '查看 SELECT orders 详情' })).toBeTruthy()
 
     fireEvent.change(filter, { target: { value: 'orders query' } })
     fireEvent.change(screen.getByRole('combobox', { name: '按步骤类型筛选' }), { target: { value: 'CLIENT' } })

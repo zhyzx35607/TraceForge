@@ -1,5 +1,7 @@
 .trace-waterfall {
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   min-width: 0;
   margin: 11px 0;
@@ -78,12 +80,12 @@
 .trace-waterfall-zoom .trace-waterfall-fit { min-width: auto; color: #8ca7ad; font: 8px var(--mono); }
 
 .trace-waterfall-chart-scroll { min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: #35505b #101a21; }
-.trace-waterfall-chart { min-width: 700px; transition: width 120ms ease; }
+.trace-waterfall-chart { transition: width 120ms ease; }
 .trace-waterfall-axis-row,
 .trace-waterfall-parallel-row,
 .trace-waterfall-chart-row {
   display: grid;
-  grid-template-columns: minmax(225px, 31%) minmax(400px, 1fr);
+  grid-template-columns: max(225px, 31cqi) minmax(0, 1fr);
   min-height: 39px;
 }
 .trace-waterfall-axis-row { min-height: 43px; background: #14232c; }
@@ -92,9 +94,16 @@
 .trace-waterfall-row-label { display: flex; min-width: 0; align-items: center; gap: 5px; padding: 5px 8px; }
 .trace-waterfall-axis-label { color: #7895a0; font-size: 8px; }
 .trace-waterfall-track { position: relative; min-width: 0; margin-right: 11px; }
-.trace-waterfall-axis { border-left: 1px solid #34505c; }
-.trace-waterfall-axis > span { position: absolute; top: 7px; color: #7595a0; font: 7px var(--mono); transform: translateX(4px); white-space: nowrap; }
+.trace-waterfall-axis { container-type: inline-size; border-left: 1px solid #34505c; }
+.trace-waterfall-axis > span { position: absolute; top: 7px; color: #7595a0; font: 7px var(--mono); transform: translateX(-50%); white-space: nowrap; }
+.trace-waterfall-axis > span:first-child { transform: translateX(4px); }
 .trace-waterfall-axis > span:last-child { transform: translateX(calc(-100% - 4px)); }
+@container (max-width: 360px) {
+  .trace-waterfall-axis > span:nth-child(even) { display: none; }
+}
+@container (max-width: 180px) {
+  .trace-waterfall-axis > span:nth-child(3) { display: none; }
+}
 .trace-waterfall-parallel-track { height: 20px; align-self: center; border-left: 1px solid #34505c; background: repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), #253c46 calc(25% - 1px), #253c46 25%); }
 .trace-waterfall-parallel-band { position: absolute; top: 5px; height: 10px; min-width: 3px; border: 1px solid #57a89a; border-radius: 3px; background: #55b9af66; box-shadow: 0 0 8px #4db7a226; }
 
@@ -127,6 +136,7 @@
 .trace-waterfall-span-select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trace-waterfall-span-select strong { color: #b9cbd2; font: 8px var(--mono); font-weight: 500; }
 .trace-waterfall-span-select span { color: #718b98; font: 7px var(--mono); }
+.trace-waterfall-span-select .trace-waterfall-row-times { color: #92b8bd; white-space: normal; overflow-wrap: anywhere; }
 .trace-waterfall-status { flex: 0 0 auto; color: #75bca4; font: 7px var(--mono); }
 .trace-waterfall-status.error { color: #e78682; }
 .trace-waterfall-row-actions { display: flex; align-items: center; gap: 3px; }
@@ -148,8 +158,9 @@
 .trace-waterfall-save-note:disabled { opacity: .5; cursor: default; }
 
 .trace-waterfall-detail { display: grid; gap: 11px; padding: 12px; border-top: 1px solid #2a414d; background: #101c24; }
-.trace-waterfall-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.trace-waterfall-detail-heading > div { display: grid; min-width: 0; gap: 4px; }
+.trace-waterfall-detail-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.trace-waterfall-detail-heading > div:first-child { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.trace-waterfall-detail-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .trace-waterfall-detail-heading strong { overflow-wrap: anywhere; color: #b9ded6; font: 9px/1.5 var(--mono); }
 .trace-waterfall-detail-heading span { color: #748e99; font: 8px var(--mono); }
 .trace-waterfall-parent-link { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 5px 7px; border: 1px solid #36544e; border-radius: 3px; color: #9bcabd; background: #1d463a3b; font-size: 8px; cursor: pointer; }
@@ -204,13 +215,14 @@
 .trace-waterfall-error { grid-column: 1 / -1; margin: 0; padding: 11px; color: #8197a1; font-size: 8px; }
 .trace-waterfall-error { border-top: 1px solid #50383c; color: #f19a91; overflow-wrap: anywhere; }
 
-@media (max-width: 640px) {
+@container (max-width: 700px) {
   .trace-waterfall-heading { align-items: flex-start; }
   .trace-waterfall-heading > button { white-space: nowrap; }
   .trace-waterfall-zoom { margin-left: 0; }
   .trace-waterfall-detail-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .trace-waterfall-chart { min-width: 620px; }
   .trace-waterfall-axis-row,
   .trace-waterfall-parallel-row,
-  .trace-waterfall-chart-row { grid-template-columns: 225px minmax(395px, 1fr); }
+  .trace-waterfall-chart-row { grid-template-columns: minmax(0, 1fr); }
+  .trace-waterfall-row-label { position: sticky; left: 0; width: 100cqi; }
+  .trace-waterfall-track { margin-left: 11px; min-height: 24px; }
 }
