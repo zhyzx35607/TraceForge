@@ -405,6 +405,12 @@ npm test
 npm run build
 ```
 
+冷环境也可在仓库根目录复制执行以下单条命令。需要 Python 3.11+、Node.js 22+ 和 npm；该命令在临时目录创建虚拟环境，安装项目开发依赖，再执行后端 lint/测试、离线评测及前端测试/构建：
+
+```sh
+set -eu; tmp="$(mktemp -d "${TMPDIR:-/tmp}/traceforge-check.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT; python3 -m venv "$tmp/venv"; . "$tmp/venv/bin/activate"; python -m pip install -e ".[dev]"; python -m ruff check traceforge tests scripts; PYTEST_ADDOPTS="--junitxml=$tmp/pytest-results.xml" python -m pytest -q; python scripts/ci_pytest_summary.py "$tmp/pytest-results.xml"; python -m traceforge evaluate; (cd web && npm ci && npm test && npm run build)
+```
+
 其他离线评测命令：
 
 ```sh

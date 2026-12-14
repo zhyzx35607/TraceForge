@@ -334,12 +334,12 @@ def main() -> int:
                 and screenshot_exists,
                 {**browser, "screenshot_exists": screenshot_exists},
             )
-    except Exception as exc:
+    except (SmokeFailure, OSError, subprocess.SubprocessError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         error = f"{type(exc).__name__}: {exc}"
     finally:
         try:
             stop_service(process)
-        except Exception as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             if error is None:
                 error = f"Service shutdown failed: {type(exc).__name__}: {exc}"
         service_log.close()
