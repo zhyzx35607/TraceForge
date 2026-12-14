@@ -25,7 +25,7 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+ 和 Node.js 22+，并在启动服务前构建前端。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
@@ -40,7 +40,7 @@ python -m traceforge serve
 
 环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
 
-Windows PowerShell 可这样启动：
+Windows PowerShell 可按以下步骤创建虚拟环境、安装依赖、构建前端并启动服务：
 
 ```powershell
 if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
@@ -54,6 +54,8 @@ npm run build
 cd ..
 python -m traceforge serve
 ```
+
+启动服务后，在浏览器打开 <http://127.0.0.1:8710>。查看已导入的追踪链路时，从侧栏进入“服务地图”，通过“导入 OTLP JSON”载入文件，再打开目标 Trace 查看链路详情和“链路时间线”。若实例已接收到新 Trace，可从侧栏进入“实时 Trace”，在“到达记录”中选择一条记录，或点击该记录的“时间线”打开详情；选中后可在右侧时间线查看 spans。
 
 ## 保存和分享链路查询
 
@@ -98,7 +100,7 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 ### 分享链路和调用链接
 
-从侧栏打开“实时 Trace”，在“到达记录”中选择目标链路。在右侧“Trace 详情”标题栏点击“复制链路链接”，即可复制该链路的分享链接；在时间线中找到具体调用，点击对应的“复制调用链接”可复制定位到该调用的链接。
+从侧栏打开“实时 Trace”，在“到达记录”中选择目标链路，右侧会显示“Trace 详情”和时间线。在右侧“Trace 详情”标题栏点击“复制链路链接”，即可复制该链路的分享链接；在时间线中找到具体调用，点击对应的“复制调用链接”可复制定位到该调用的链接。
 
 在新页面打开链接后，TraceForge 会切换到“服务地图”，读取同一工作台中已导入的链路并打开链路详情。调用链接还会定位到指定 span。链接只包含链路和调用标识，不包含 Trace 数据；接收者需要访问同一工作台，并且目标链路已导入。链路链接的 URL 含 `view=service_map`、`trace_id` 和 `#trace-detail`，调用链接还含 `span_id`。
 
