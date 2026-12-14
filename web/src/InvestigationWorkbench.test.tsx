@@ -5,12 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import InvestigationWorkbench from './InvestigationWorkbench'
 
 const originalLocation = window.location.href
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
 
 afterEach(() => {
   cleanup()
   window.history.replaceState({}, '', originalLocation)
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
+  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
 })
 
 describe('saved trace investigations', () => {
@@ -58,8 +61,12 @@ describe('saved trace investigations', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/traces/${traceId}`, expect.any(Object)))
     await waitFor(() => expect(window.location.search).toContain(`trace_id=${traceId}`))
     expect(new URLSearchParams(window.location.search).get('span_id')).toBe('inventory-span')
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
-    expect(document.getElementById('trace-span-inventory-span')).toBeTruthy()
+    await waitFor(() => {
+      const target = document.getElementById('trace-waterfall-span-inventory-span')
+      expect(target?.classList.contains('selected')).toBe(true)
+      expect(scrollIntoView.mock.instances).toContain(target)
+    })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
 
     const initialScrolls = scrollIntoView.mock.calls.length
     cleanup()
@@ -67,6 +74,9 @@ describe('saved trace investigations', () => {
     await waitFor(() => expect(request.mock.calls.filter(([path]) => path === `/api/traces/${traceId}`)).toHaveLength(2))
     await waitFor(() => expect(scrollIntoView.mock.calls.length).toBeGreaterThan(initialScrolls))
     expect(new URLSearchParams(window.location.search).get('span_id')).toBe('inventory-span')
+    const restoredTarget = document.getElementById('trace-waterfall-span-inventory-span')
+    expect(restoredTarget?.classList.contains('selected')).toBe(true)
+    expect(scrollIntoView.mock.instances).toContain(restoredTarget)
   })
 
   it('annotates spans, creates and reopens a workspace, shares it and downloads an export', async () => {
