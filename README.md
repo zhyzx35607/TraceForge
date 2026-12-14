@@ -40,6 +40,8 @@ python -m traceforge serve
 
 环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
 
+源码仓库默认将本地数据保存在仓库根目录的 `.traceforge/`。如设置了 `TRACEFORGE_DATA_DIR`，每次启动和重启都应使用同一路径；更换路径会打开另一份数据。
+
 Windows PowerShell 可这样启动：
 
 ```powershell
@@ -301,6 +303,8 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 ```
 
 导入后在“服务地图”打开链路 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，展开“链路瀑布图”中的 `POST /checkout`，再点击 `SELECT orders` 或 `orders query` 检查父级定位和耗时详情。若导入的 Trace 含有同一父级下的多个子跨度，时间轴会显示它们的并行重叠。
+
+运行 `python3 scripts/smoke_trace_waterfall.py` 可自动生成并行跨度，在临时实例中检查瀑布图 API，并通过 Chromium 打开时间线、点击跨度查看详情。运行环境需有 Node.js、`.factory-tmp/node_modules/playwright` 中的 Playwright，以及 `.factory-tmp/browsers` 中的 Chromium；浏览器目录可用 `PLAYWRIGHT_BROWSERS_PATH` 指定。脚本结束后会清理临时数据，不验证服务重启后的数据恢复；保存查询的重启持久化由前文的 `python scripts/smoke_saved_queries.py` 检查。
 
 ### 比较两次已导入的追踪链路
 
