@@ -25,28 +25,29 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+，并在启动服务前构建前端。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+、Node.js 22+ 和 npm。先将终端切换到仓库根目录（包含 `pyproject.toml` 和 `web/` 的目录），再按所用系统安装依赖、构建前端并启动服务。
 
-```sh
-export TMPDIR="${TMPDIR:-/tmp}"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
-python -m pip install -e ".[dev]"
-(cd web && npm ci && npm run build)
-python -m traceforge serve
-```
+### Windows PowerShell
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
-
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
-
-Windows PowerShell 可按以下步骤创建虚拟环境、安装依赖、构建前端并启动服务：
+直接调用虚拟环境中的 Python 和 `npm.cmd`，无需运行 PowerShell 激活脚本：
 
 ```powershell
-if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
-python -m venv $traceforgeVenv
-& "$traceforgeVenv\Scripts\Activate.ps1"
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+cd web
+npm.cmd ci
+npm.cmd run build
+cd ..
+.\.venv\Scripts\python.exe -m traceforge serve
+```
+
+后续从仓库根目录运行 `.\.venv\Scripts\python.exe -m traceforge serve` 即可启动；下文的 `python` 命令在此环境中也应使用 `.\.venv\Scripts\python.exe`。
+
+### macOS/Linux
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
 python -m pip install -e ".[dev]"
 cd web
 npm ci
@@ -55,7 +56,19 @@ cd ..
 python -m traceforge serve
 ```
 
-启动服务后，在浏览器打开 <http://127.0.0.1:8710>。查看已导入的追踪链路时，从侧栏进入“服务地图”，通过“导入 OTLP JSON”载入文件，再打开目标 Trace 查看链路详情和“链路时间线”。若实例已接收到新 Trace，可从侧栏进入“实时 Trace”，在“到达记录”中选择一条记录，或点击该记录的“时间线”打开详情；选中后可在右侧时间线查看 spans。
+后续从仓库根目录激活 `.venv`，再运行 `python -m traceforge serve` 即可启动。
+
+服务默认监听 `127.0.0.1:8710`。保持终端中的服务运行，在浏览器打开 <http://127.0.0.1:8710>。源码启动使用构建后的前端，更新 `web/` 后需重新执行前端构建并重启服务。
+
+## 查看追踪链路
+
+1. 从侧栏进入“服务地图”，点击“导入 OTLP JSON”，选择自己的导出文件，或使用仓库中的 `examples/traces/investigation-sample.json`。
+2. 导入后，在“请求搜索”结果中找到目标 Trace，点击“查看时间线”。上述样例的 Trace ID 为 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`。
+3. 在“链路详情”的“链路时间线”中展开 `POST /checkout`，选择 `SELECT orders` 或 `orders query`，查看调用耗时、父子关系和错误信息。
+
+也可从侧栏进入“实时 Trace”，在“到达记录”中选择已接收或导入的链路，右侧即显示 spans 时间线；点击记录上的“时间线”可打开完整详情。列表为空时，先按上面的步骤导入样例。
+
+若要体验代码调查与修复审批，可选择“离线演示”。它使用仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。这是明确标记的离线回放，不代表真实模型运行。
 
 ## 保存和分享链路查询
 
@@ -86,7 +99,7 @@ python scripts/smoke_saved_queries.py
 
 ### 按请求特征搜索链路
 
-在“服务地图”的 Trace 查询区域可以按路径关键词、服务名、HTTP 状态码和总耗时范围组合筛选已导入的请求。快捷筛选可直接查看 5xx 请求或耗时超过 1 秒的请求。结果列出请求时间、路径、状态码、总耗时和入口服务，点击“打开”会进入现有 Trace 详情和时间线。
+在“服务地图”的 Trace 查询区域可以按路径关键词、服务名、HTTP 状态码和总耗时范围组合筛选已导入的请求。快捷筛选可直接查看 5xx 请求或耗时超过 1 秒的请求。结果列出请求时间、路径、状态码、总耗时和入口服务，点击“查看时间线”会进入现有 Trace 详情和时间线。
 
 可以导入包含成功、失败和慢请求的固定样例来试用：
 
@@ -281,7 +294,7 @@ python3 examples/service_calls/run.py --service-map | curl -sS -X POST http://12
 
 ```sh
 curl -sS 'http://127.0.0.1:8710/api/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/flamegraph.svg' \
-  -o "$TMPDIR/trace-flamegraph.svg"
+  -o "${TMPDIR:-/tmp}/trace-flamegraph.svg"
 ```
 
 火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。完整浏览器验收、依赖安装方式和实跑记录见[火焰图验证](docs/flamegraph-validation.md)。
@@ -312,7 +325,7 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 ```sh
 curl -sS 'http://127.0.0.1:8710/api/traces/compare/report?baseline_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&current_trace_id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
-  -o "$TMPDIR/trace-comparison.html"
+  -o "${TMPDIR:-/tmp}/trace-comparison.html"
 ```
 
 #### 用慢、快样例核对差异

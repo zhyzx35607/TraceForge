@@ -81,6 +81,8 @@ exit_codes = []
 phase = "初始化"
 failure = None
 browser_report = None
+interrupted_signal = None
+tmp_dir_fd = None
 started_at = stamp()
 
 
@@ -123,6 +125,8 @@ def record_exit(name, process, **values):
 
 
 def interrupted(signum, _frame):
+    global interrupted_signal
+    interrupted_signal = signum
     raise SmokeFailure(f"收到信号 {signum}，终止验证并清理自身服务")
 
 
@@ -134,16 +138,23 @@ try:
     begin("检查工具与已缓存浏览器")
     tools = {name: shutil.which(name) for name in ("python3", "node", "npm")}
     require(all(tools.values()), "缺少 python3、node 或 npm；不会跳过验证")
-    browser_cache = Path("/root/.cache/ms-playwright")
+    browser_cache = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or
+                         Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ms-playwright").resolve()
     browsers = sorted(browser_cache.glob("chromium-*/chrome-linux*/chrome"),
                       key=lambda path: int(path.parts[-3].split("-")[-1]), reverse=True)
     browsers = [path for path in browsers if path.is_file() and os.access(path, os.X_OK)]
-    require(bool(browsers), "未找到 /root/.cache/ms-playwright 中的 Chromium；禁止下载浏览器，请先准备缓存")
+    require(bool(browsers), f"未找到 {browser_cache} 中的 Chromium；禁止下载浏览器，请先准备缓存或设置 PLAYWRIGHT_BROWSERS_PATH")
     browser_executable = browsers[0]
     for name in ("home", "tmp", "cache", "config", "state", "data", "empty", "empty-env", "wheels", "browser-runner"):
         (work / name).mkdir()
     for name in ("pip.conf", "npm-user.conf", "npm-global.conf"):
         (work / name).write_text("", encoding="utf-8")
+    pip_config = os.environ.get("PIP_CONFIG_FILE")
+    if pip_config is None:
+        for candidate in (Path.home() / ".pip/pip.conf",
+                          Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pip/pip.conf"):
+            if candidate.is_file():
+                pip_config = str(candidate)
     executable_paths = [str(Path(value).parent) for value in tools.values()]
     environment = {
         "PATH": os.pathsep.join(dict.fromkeys([*executable_paths, "/usr/local/bin", "/usr/bin", "/bin"])),
@@ -151,7 +162,7 @@ try:
         "TMPDIR": str(work / "tmp"), "TMP": str(work / "tmp"), "TEMP": str(work / "tmp"),
         "XDG_CACHE_HOME": str(work / "cache"), "XDG_CONFIG_HOME": str(work / "config"),
         "XDG_DATA_HOME": str(work / "data"), "XDG_STATE_HOME": str(work / "state"),
-        "PIP_CACHE_DIR": str(work / "cache" / "pip"), "PIP_CONFIG_FILE": str(work / "pip.conf"),
+        "PIP_CACHE_DIR": str(work / "cache" / "pip"), "PIP_CONFIG_FILE": pip_config or str(work / "pip.conf"),
         "PIP_NO_INPUT": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1",
         "NPM_CONFIG_CACHE": str(work / "cache" / "npm"),
         "NPM_CONFIG_USERCONFIG": str(work / "npm-user.conf"),
@@ -163,6 +174,18 @@ try:
         "TRACEFORGE_DATA_DIR": str(work / "backend-data"), "TRACEFORGE_ALLOWED_ROOTS": "[]",
         "TRACEFORGE_DEMO_ONLY": "1",
     }
+    # Chromium's AF_UNIX singleton socket exceeds the Linux path limit when
+    # TMPDIR inherits the long factory workspace path. Keep the directory
+    # under work/tmp, but give child processes its short procfs fd spelling.
+    tmp_dir_fd = os.open(work / "tmp", os.O_RDONLY | os.O_DIRECTORY)
+    short_tmp = f"/proc/{os.getpid()}/fd/{tmp_dir_fd}"
+    environment.update({"TMPDIR": short_tmp, "TMP": short_tmp, "TEMP": short_tmp})
+    for name in ("PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST", "PIP_FIND_LINKS", "PIP_NO_INDEX",
+                 "PIP_CERT", "PIP_CLIENT_CERT", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
+                 "https_proxy", "http_proxy", "all_proxy", "no_proxy", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+                 "SSL_CERT_FILE"):
+        if name in os.environ:
+            environment[name] = os.environ[name]
 
     def command(name, arguments, cwd=None, timeout=600):
         log_path = evidence / "logs" / f"{name}.log"
@@ -207,6 +230,7 @@ try:
         ("web/src", {".ts", ".tsx", ".js", ".jsx", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".woff", ".woff2"}),
         ("web/public", {".svg", ".png", ".jpg", ".jpeg", ".ico", ".woff", ".woff2"}),
         ("examples", {".py", ".md", ".jsonl"}),
+        ("examples/traces", {".json"}),
         ("benchmarks/cases", {".py", ".md", ".json", ".log", ".lock"}),
         ("benchmarks/incidents_60", {".py", ".md", ".json", ".log", ".lock", ".go", ".rs", ".ts", ".js", ".mjs", ".toml", ".mod"}),
     ]
@@ -362,6 +386,7 @@ try:
     begin("真实 Chromium：列表→详情→步骤切换→关闭后重新打开")
     browser_source = r'''
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
@@ -370,6 +395,8 @@ const config = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
 const output = config.output
 const violations = []
 const steps = []
+const requiredResponses = []
+const screenshots = []
 const pending = new Set()
 let browser
 let context
@@ -379,7 +406,22 @@ let responseNumber = 0
 const log = (kind, values) => fs.appendFileSync(path.join(output, 'events.jsonl'), JSON.stringify({ at: new Date().toISOString(), kind, ...values }) + '\n')
 const completed = name => { steps.push(name); log('step-completed', { name }) }
 const drain = async () => { while (pending.size) await Promise.all([...pending]) }
-const screenshot = name => page.screenshot({ path: path.join(output, name + '.png'), fullPage: true })
+const sha256 = content => createHash('sha256').update(content).digest('hex')
+const screenshot = async name => {
+  const filename = name + '.png'
+  const content = await page.screenshot({ path: path.join(output, filename), fullPage: true })
+  screenshots.push({ file: filename, bytes: content.length, sha256: sha256(content) })
+}
+const apiJson = async (response, name) => {
+  const content = await response.body()
+  const filename = 'required-' + name + '.json'
+  const metadata = { at: new Date().toISOString(), url: response.url(), method: response.request().method(),
+    status: response.status(), file: filename, bytes: content.length, sha256: sha256(content) }
+  fs.writeFileSync(path.join(output, filename), content)
+  fs.writeFileSync(path.join(output, 'required-' + name + '.http.json'), JSON.stringify(metadata, null, 2) + '\n')
+  requiredResponses.push(metadata)
+  return JSON.parse(content.toString('utf8'))
+}
 
 try {
   browser = await chromium.launch({ executablePath: config.executable, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
@@ -408,7 +450,7 @@ try {
       try {
         const content = await response.body()
         fs.writeFileSync(path.join(output, filename + '.body'), content)
-        fs.writeFileSync(path.join(output, filename + '.http.json'), JSON.stringify({ ...row, bytes: content.length }, null, 2) + '\n')
+        fs.writeFileSync(path.join(output, filename + '.http.json'), JSON.stringify({ ...row, bytes: content.length, sha256: sha256(content) }, null, 2) + '\n')
       } catch (error) {
         log('response-body-unavailable', { ...row, message: error.message })
       }
@@ -419,7 +461,7 @@ try {
   const waitApi = pathname => page.waitForResponse(response => new URL(response.url()).pathname === pathname && response.request().method() === 'GET')
   const [listResponse] = await Promise.all([waitApi('/api/traces/search'), page.goto(config.url + '/?view=service_map', { waitUntil: 'domcontentloaded' })])
   assert.equal(listResponse.status(), 200)
-  assert.equal((await listResponse.json()).traces[0].trace_id, config.traceId)
+  assert.equal((await apiJson(listResponse, '01-trace-list')).traces[0].trace_id, config.traceId)
   assert.equal(new URL(page.url()).searchParams.has('trace_id'), false)
   const list = page.locator('section.trace-search-results[aria-label="匹配的 trace"]')
   await list.waitFor({ state: 'visible' })
@@ -428,10 +470,10 @@ try {
   assert.match(await item.innerText(), /3 spans/)
   await screenshot('01-trace-list')
   completed('真实列表可见，未使用 trace 深链接')
-  const open = async () => {
+  const open = async name => {
     const [response] = await Promise.all([waitApi('/api/traces/' + config.traceId), item.getByRole('button', { name: '打开', exact: true }).click()])
     assert.equal(response.status(), 200)
-    assert.equal((await response.json()).spans.length, 3)
+    assert.equal((await apiJson(response, name)).spans.length, 3)
     const detail = page.locator('#trace-detail')
     await detail.waitFor({ state: 'visible' })
     assert.equal(await detail.locator('h3').innerText(), config.traceId)
@@ -441,16 +483,16 @@ try {
     assert.equal(await waterfall.locator('.trace-waterfall-span-select').count(), 3)
     return { detail, waterfall }
   }
-  let { detail, waterfall } = await open()
+  let { detail, waterfall } = await open('02-trace-detail')
   await screenshot('02-trace-detail')
   completed('点击真实列表进入详情，三个 span 已显示')
-  const selectSpan = async (spanId, name) => {
+  const selectSpan = async (spanId, name, responseName) => {
     const [response] = await Promise.all([
       waitApi('/api/traces/' + config.traceId + '/spans/' + spanId + '/notes'),
       waterfall.locator('#trace-waterfall-span-' + spanId).getByRole('button', { name: '查看 ' + name + ' 详情', exact: true }).click(),
     ])
     assert.equal(response.status(), 200)
-    assert.deepEqual(await response.json(), { notes: [] })
+    assert.deepEqual(await apiJson(response, responseName), { notes: [] })
     const selected = waterfall.locator('aside[aria-label="跨度详情"]')
     await selected.waitFor({ state: 'visible' })
     assert.match(await selected.innerText(), new RegExp('Span ID：' + spanId))
@@ -461,22 +503,24 @@ try {
     assert.equal(await notes.getByRole('alert').count(), 0)
     return selected
   }
-  await selectSpan(config.spanIds[1], 'SELECT orders')
+  await selectSpan(config.spanIds[1], 'SELECT orders', '03-step-select-orders')
   await screenshot('03-step-select-orders')
   completed('点击第二步并读取真实注释接口')
-  const selected = await selectSpan(config.spanIds[2], 'orders query')
+  const selected = await selectSpan(config.spanIds[2], 'orders query', '04-step-orders-query')
   await selected.getByText('db.system', { exact: true }).waitFor({ state: 'visible' })
   await selected.getByText('postgresql', { exact: true }).waitFor({ state: 'visible' })
   await screenshot('04-step-orders-query')
   completed('切换第三步，跨度属性与选择保持一致')
   await detail.getByRole('button', { name: '关闭', exact: true }).click()
   await page.locator('#trace-detail').waitFor({ state: 'detached' })
-  ;({ detail, waterfall } = await open())
-  await selectSpan(config.spanIds[2], 'orders query')
+  ;({ detail, waterfall } = await open('05-reopened-detail'))
+  await selectSpan(config.spanIds[2], 'orders query', '05-reopened-step')
   await screenshot('05-reopened-step')
   completed('关闭后从列表重新打开，并再次选中步骤')
   await page.waitForLoadState('networkidle', { timeout: 15000 })
   await drain()
+  assert.equal(requiredResponses.length, 6, '必须保存六次被断言的真实 API 响应')
+  assert.equal(screenshots.length, 5, '必须保存五张真实页面截图')
   assert.deepEqual(violations, [], '检测到 console.error、pageerror 或 HTTP 5xx')
 } catch (error) {
   failure = { message: error.message, stack: error.stack }
@@ -493,13 +537,15 @@ try {
     catch (error) { failure ??= { message: error.message, stack: error.stack } }
   }
   if (violations.length) failure ??= { message: '检测到禁止的浏览器错误或 HTTP 5xx' }
-  const report = { passed: !failure, synthetic: true, llm_called: false, browser: browser?.version(), steps, violations, failure: failure ?? null }
+  const report = { passed: !failure, synthetic: true, llm_called: false, browser: browser?.version(), steps,
+    required_responses: requiredResponses, screenshots, violations, failure: failure ?? null }
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n')
   console.log(JSON.stringify(report))
   if (failure) process.exitCode = 1
 }
 '''
     (runner / "browser.mjs").write_text(browser_source, encoding="utf-8")
+    (evidence / "browser/driver.mjs").write_text(browser_source, encoding="utf-8")
     write_json(runner / "config.json", {"url": frontend_url, "traceId": trace_id, "spanIds": span_ids,
                                         "output": str(evidence / "browser"), "executable": str(browser_executable)})
     command("browser", [tools["node"], runner / "browser.mjs", runner / "config.json"], cwd=runner, timeout=180)
@@ -516,6 +562,11 @@ except BaseException as error:
 finally:
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    if browser_report is None and (evidence / "browser/report.json").is_file():
+        try:
+            browser_report = json.loads((evidence / "browser/report.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            failure = failure or {"phase": "读取浏览器证据", "message": str(error)}
     for name, process in reversed(services):
         unexpected = process.poll() is not None
         try:
@@ -525,21 +576,30 @@ finally:
                 failure = {"phase": "清理服务", "message": f"{name} 已提前退出：{process.returncode}"}
         except BaseException as error:
             failure = failure or {"phase": "清理服务", "message": str(error)}
+    if tmp_dir_fd is not None:
+        try:
+            os.close(tmp_dir_fd)
+            tmp_dir_fd = None
+        except OSError as error:
+            failure = failure or {"phase": "关闭临时目录句柄", "message": str(error)}
     try:
         shutil.rmtree(work)
     except OSError as error:
         failure = failure or {"phase": "删除临时安装与数据", "message": str(error)}
     if failure:
         write_json(evidence / "failure.json", failure)
-    write_json(evidence / "report.json", {"passed": failure is None, "started_at": started_at, "finished_at": stamp(),
+    exit_code = 128 + interrupted_signal if interrupted_signal else (1 if failure else 0)
+    write_json(evidence / "report.json", {"passed": failure is None, "exit_code": exit_code,
+               "started_at": started_at, "finished_at": stamp(),
                "synthetic": True, "llm_called": False, "replay_llm_run": False, "browser": browser_report,
                "temporary_work_removed": not work.exists(), "failure": failure})
-    event("finished", passed=failure is None, temporary_work_removed=not work.exists())
+    (evidence / "exit-code.txt").write_text(f"{exit_code}\n", encoding="utf-8")
+    event("finished", passed=failure is None, exit_code=exit_code, temporary_work_removed=not work.exists())
     if failure:
         print(f"[冒烟验证] 失败：{failure['message']}\n证据目录：{evidence}", file=sys.stderr, flush=True)
     else:
         print(f"[冒烟验证] 通过：真实列表、详情、步骤切换与重新打开；仅合成数据，未调用 LLM。\n证据目录：{evidence}", flush=True)
-sys.exit(1 if failure else 0)
+sys.exit(exit_code)
 PYTHON
 SMOKE_PID=$!
 wait "$SMOKE_PID"
