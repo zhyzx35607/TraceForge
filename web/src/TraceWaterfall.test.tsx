@@ -61,15 +61,23 @@ function mockSpanNotesApi() {
   return { calls }
 }
 
+function durationMsForTest(span: ServiceTraceSpan) {
+  return (span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000
+}
+
 describe('链路瀑布图 PNG 导出', () => {
   it('孤立的父子循环仍逐条展示且不会递归卡住', () => {
     const cyclicSpans = spans.map((span, index) => ({ ...span, parent_span_id: spans[(index + spans.length - 1) % spans.length]!.span_id }))
     render(<TraceWaterfall traceId={traceId} spans={cyclicSpans}/> )
 
     expect(screen.getByText(`${cyclicSpans.length}/${cyclicSpans.length} 个可见 span · 可收起父调用`)).toBeTruthy()
-    for (const span of cyclicSpans) {
+    for (const [index, span] of cyclicSpans.entries()) {
       const spanButton = screen.getByRole('button', { name: `查看 ${span.name} 详情` })
-      expect(spanButton.closest('.trace-waterfall-chart-row')?.textContent).toContain(span.service)
+      const row = spanButton.closest('.trace-waterfall-chart-row')
+      expect(row?.textContent).toContain(span.name)
+      expect(row?.textContent).toContain(span.service)
+      expect(row?.textContent).toContain(`${durationMsForTest(span).toFixed(2)} ms`)
+      expect((row?.querySelector('.trace-waterfall-row-label') as HTMLElement | null)?.style.paddingLeft).toBe(`${index * 14 + 5}px`)
     }
   })
 
@@ -140,9 +148,19 @@ describe('链路瀑布图交互', () => {
     expect(screen.getByText('SELECT orders')).toBeTruthy()
     expect(screen.getByText('orders query')).toBeTruthy()
     expect(screen.queryByText('GET /unused')).toBeNull()
+    expect(screen.getByRole('button', { name: '查看 POST /checkout 详情' }).closest('.trace-waterfall-chart-row')?.textContent).toContain('250.00 ms')
+    expect(screen.getByRole('button', { name: '查看 SELECT orders 详情' }).closest('.trace-waterfall-chart-row')?.textContent).toContain('190.00 ms')
+    expect(screen.getByRole('button', { name: '查看 orders query 详情' }).closest('.trace-waterfall-chart-row')?.textContent).toContain('170.00 ms')
+    expect((screen.getByRole('button', { name: '查看 SELECT orders 详情' }).closest('.trace-waterfall-row-label') as HTMLElement | null)?.style.paddingLeft).toBe('19px')
+    expect((screen.getByRole('button', { name: '查看 orders query 详情' }).closest('.trace-waterfall-row-label') as HTMLElement | null)?.style.paddingLeft).toBe('33px')
 
     fireEvent.click(screen.getByRole('button', { name: '查看 orders query 详情' }))
     const details = screen.getByRole('complementary', { name: '跨度详情' })
+    expect(details.textContent).toContain('orders query')
+    expect(details.textContent).toContain('checkout-api · 170.00 ms')
+    expect(details.textContent).toContain('170.00 ms')
+    expect(details.textContent).toContain('父跨度')
+    expect(details.textContent).toContain('2222222222222222')
     expect(details.textContent).toContain('SELECT id FROM orders')
     expect(details.textContent).toContain('row_count')
     expect(details.textContent).toContain('query.start')
@@ -152,6 +170,11 @@ describe('链路瀑布图交互', () => {
     expect((filter as HTMLInputElement).value).toBe('')
     expect(document.getElementById('trace-waterfall-span-2222222222222222')?.className).toContain('selected')
     expect(screen.getByRole('button', { name: '查看 SELECT orders 详情' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '查看 SELECT orders 详情' }).closest('.trace-waterfall-chart-row')?.textContent).toContain('190.00 ms')
+    const parentDetails = screen.getByRole('complementary', { name: '跨度详情' })
+    expect(parentDetails.textContent).toContain('SELECT orders')
+    expect(parentDetails.textContent).toContain('checkout-api · 190.00 ms')
+    expect(parentDetails.textContent).toContain('1111111111111111')
   })
 
   it('读取并创建、编辑、删除步骤排查注释', async () => {
