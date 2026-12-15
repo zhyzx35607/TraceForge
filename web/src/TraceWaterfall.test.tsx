@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sample from '../../examples/traces/investigation-sample.json'
 import TraceWaterfall from './TraceWaterfall'
@@ -67,7 +67,13 @@ describe('链路瀑布图 PNG 导出', () => {
     render(<TraceWaterfall traceId={traceId} spans={cyclicSpans}/> )
 
     expect(screen.getByText(`${cyclicSpans.length}/${cyclicSpans.length} 个可见 span · 可收起父调用`)).toBeTruthy()
-    for (const span of cyclicSpans) expect(screen.getByText(`${span.service} · ${span.name}`)).toBeTruthy()
+    for (const span of cyclicSpans) {
+      const row = document.getElementById(`trace-waterfall-span-${span.span_id}`)
+      expect(row).toBeTruthy()
+      const label = within(row as HTMLElement).getByRole('button', { name: `查看 ${span.name} 详情` })
+      expect(within(label).getByText(span.name)).toBeTruthy()
+      expect(within(label).getByText(text => text.startsWith(`${span.service} · `))).toBeTruthy()
+    }
   })
 
   it('从真实 OTLP 样例按当前展开状态导出包含 trace、调用、耗时、父子关系和时间刻度的 PNG', async () => {
@@ -90,9 +96,12 @@ describe('链路瀑布图 PNG 导出', () => {
     })
 
     render(<TraceWaterfall traceId={traceId} title="样例订单链路" spans={spans}/> )
-    fireEvent.click(screen.getByRole('button', { name: '收起 POST /checkout' }))
-    fireEvent.click(screen.getByRole('button', { name: '导出瀑布图 PNG' }))
-    await waitFor(() => expect(downloads).toHaveLength(1))
+    const exportButton = screen.getByLabelText('导出瀑布图 PNG')
+    fireEvent.click(screen.getByLabelText('收起 POST /checkout'))
+    await act(async () => {
+      fireEvent.click(exportButton)
+    })
+    expect(downloads).toHaveLength(1)
     expect(labels).toEqual(expect.arrayContaining([
       '样例订单链路', `Trace ${traceId}`, '3 个 span · 250.00 ms',
       'checkout-api · POST /checkout', '父 根 · 250.00 ms',
@@ -102,9 +111,11 @@ describe('链路瀑布图 PNG 导出', () => {
     expect(labels).not.toContain('checkout-api · SELECT orders')
 
     labels.length = 0
-    fireEvent.click(screen.getByRole('button', { name: '展开 POST /checkout' }))
-    fireEvent.click(screen.getByRole('button', { name: '导出瀑布图 PNG' }))
-    await waitFor(() => expect(downloads).toHaveLength(2))
+    fireEvent.click(screen.getByLabelText('展开 POST /checkout'))
+    await act(async () => {
+      fireEvent.click(exportButton)
+    })
+    expect(downloads).toHaveLength(2)
     expect(labels).toEqual(expect.arrayContaining([
       `Trace ${traceId}`, 'checkout-api · POST /checkout', '父 根 · 250.00 ms',
       'checkout-api · SELECT orders', '父 1111111111111111 · 190.00 ms',
@@ -145,33 +156,43 @@ describe('链路瀑布图交互', () => {
     expect(details.textContent).toContain('query.start')
     expect(details.textContent).toContain('db.system')
 
-    fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
+    fireEvent.click(within(details).getByRole('button', { name: '定位父跨度' }))
     expect((filter as HTMLInputElement).value).toBe('')
-    expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    const parentRow = document.getElementById('trace-waterfall-span-2222222222222222')
+    expect(parentRow?.classList.contains('selected')).toBe(true)
+    expect(within(details).getByText('SELECT orders')).toBeTruthy()
   })
 
   it('读取并创建、编辑、删除步骤排查注释', async () => {
     const { calls } = mockSpanNotesApi()
     const span = spans[0]!
     const collectionPath = `/api/traces/${traceId}/spans/${span.span_id}/notes`
-    render(<TraceWaterfall traceId={traceId} spans={spans} selectedSpanId={span.span_id}/> )
+    await act(async () => {
+      render(<TraceWaterfall traceId={traceId} spans={spans} selectedSpanId={span.span_id}/> )
+    })
+    const notes = within(screen.getByRole('region', { name: '步骤排查注释' }))
 
-    await screen.findByText('此步骤还没有排查注释。')
-    fireEvent.click(screen.getByRole('button', { name: '添加注释' }))
-    fireEvent.change(screen.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '观察到查询耗时偏高，检查数据库索引。' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存注释' }))
-    expect(await screen.findByText('观察到查询耗时偏高，检查数据库索引。')).toBeTruthy()
-    expect(screen.getByText(/创建于/)).toBeTruthy()
+    expect(notes.getByText('此步骤还没有排查注释。')).toBeTruthy()
+    fireEvent.click(notes.getByRole('button', { name: '添加注释' }))
+    fireEvent.change(notes.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '观察到查询耗时偏高，检查数据库索引。' } })
+    await act(async () => {
+      fireEvent.click(notes.getByRole('button', { name: '保存注释' }))
+    })
+    expect(notes.getByText('观察到查询耗时偏高，检查数据库索引。')).toBeTruthy()
+    expect(notes.getByText(/创建于/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '编辑第 1 条排查注释' }))
-    fireEvent.change(screen.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '已确认缺少索引，补充后复测。' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存注释' }))
-    expect(await screen.findByText('已确认缺少索引，补充后复测。')).toBeTruthy()
-    expect(screen.getByText(/更新于/)).toBeTruthy()
+    fireEvent.click(notes.getByRole('button', { name: '编辑第 1 条排查注释' }))
+    fireEvent.change(notes.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '已确认缺少索引，补充后复测。' } })
+    await act(async () => {
+      fireEvent.click(notes.getByRole('button', { name: '保存注释' }))
+    })
+    expect(notes.getByText('已确认缺少索引，补充后复测。')).toBeTruthy()
+    expect(notes.getByText(/更新于/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '删除第 1 条排查注释' }))
-    await screen.findByText('此步骤还没有排查注释。')
+    await act(async () => {
+      fireEvent.click(notes.getByRole('button', { name: '删除第 1 条排查注释' }))
+    })
+    expect(notes.getByText('此步骤还没有排查注释。')).toBeTruthy()
     expect(calls.map(call => call.method)).toEqual(['GET', 'POST', 'PATCH', 'DELETE'])
     expect(calls.map(call => call.url)).toEqual([collectionPath, collectionPath, `${collectionPath}/note-1`, `${collectionPath}/note-1`])
     expect(calls.find(call => call.method === 'POST')?.body).toEqual({ body: '观察到查询耗时偏高，检查数据库索引。' })

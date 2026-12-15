@@ -25,35 +25,63 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+、Node.js 22.22.2 或更新的受支持版本，以及 npm。以下命令从仓库根目录执行，并把 Python 虚拟环境和安装缓存放在系统临时目录中。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
-python -m pip install -e ".[dev]"
-(cd web && npm ci && npm run build)
-python -m traceforge serve
+TRACEFORGE_TMP_DIR="${TMPDIR%/}/traceforge-${PWD##*/}"
+mkdir -p "$TRACEFORGE_TMP_DIR"
+export PIP_CACHE_DIR="$TRACEFORGE_TMP_DIR/pip-cache"
+export npm_config_cache="$TRACEFORGE_TMP_DIR/npm-cache"
+python3 -m venv "$TRACEFORGE_TMP_DIR/venv"
+TRACEFORGE_PYTHON="$TRACEFORGE_TMP_DIR/venv/bin/python"
+"$TRACEFORGE_PYTHON" -m pip install --cache-dir "$PIP_CACHE_DIR" -e ".[dev]"
+cd web
+npm ci --cache "$npm_config_cache"
+npm run build
+cd ..
+"$TRACEFORGE_PYTHON" -m traceforge serve
 ```
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
+打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。按 `Ctrl+C` 可停止服务。默认工作区数据保存在仓库根目录的 `.traceforge/` 中，该目录已加入忽略规则。
 
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
+后续在新的终端启动后端时，在仓库根目录重新设置 Python 路径并运行服务：
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+TRACEFORGE_TMP_DIR="${TMPDIR%/}/traceforge-${PWD##*/}"
+TRACEFORGE_PYTHON="$TRACEFORGE_TMP_DIR/venv/bin/python"
+"$TRACEFORGE_PYTHON" -m traceforge serve
+```
+
+前端源码开发时，先在一个终端启动后端，再在另一个终端运行 Vite；浏览器打开 Vite 地址，API 请求会转发到本地后端：
+
+```sh
+cd web
+npm run dev
+```
 
 Windows PowerShell 可这样启动：
 
 ```powershell
-if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
+$traceforgeRepo = Split-Path -Leaf (Get-Location)
+$traceforgeTemp = Join-Path ([System.IO.Path]::GetTempPath()) "traceforge-$traceforgeRepo"
+New-Item -ItemType Directory -Force -Path $traceforgeTemp | Out-Null
+$env:TMPDIR = $traceforgeTemp
+$env:PIP_CACHE_DIR = Join-Path $traceforgeTemp 'pip-cache'
+$env:npm_config_cache = Join-Path $traceforgeTemp 'npm-cache'
+$traceforgeVenv = Join-Path $traceforgeTemp 'venv'
+$traceforgePython = Join-Path $traceforgeVenv 'Scripts\python.exe'
 python -m venv $traceforgeVenv
-& "$traceforgeVenv\Scripts\Activate.ps1"
-python -m pip install -e ".[dev]"
-cd web
-npm ci
+& $traceforgePython -m pip install --cache-dir $env:PIP_CACHE_DIR -e '.[dev]'
+Push-Location web
+npm ci --cache $env:npm_config_cache
 npm run build
-cd ..
-python -m traceforge serve
+Pop-Location
+& $traceforgePython -m traceforge serve
 ```
+
+PowerShell 前端开发时，在另一个终端运行 `Push-Location web`、`npm run dev`，再打开终端显示的本地地址。停止后端服务可按 `Ctrl+C`。
 
 ## 保存和分享链路查询
 
@@ -279,7 +307,7 @@ python3 examples/service_calls/run.py --service-map | curl -sS -X POST http://12
 
 ```sh
 curl -sS 'http://127.0.0.1:8710/api/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/flamegraph.svg' \
-  -o "$TMPDIR/trace-flamegraph.svg"
+  -o "${TMPDIR:-/tmp}/trace-flamegraph.svg"
 ```
 
 火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。完整浏览器验收、依赖安装方式和实跑记录见[火焰图验证](docs/flamegraph-validation.md)。
@@ -310,7 +338,7 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 ```sh
 curl -sS 'http://127.0.0.1:8710/api/traces/compare/report?baseline_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&current_trace_id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
-  -o "$TMPDIR/trace-comparison.html"
+  -o "${TMPDIR:-/tmp}/trace-comparison.html"
 ```
 
 #### 用慢、快样例核对差异
@@ -395,23 +423,69 @@ docker compose up --build
 
 ## 验证
 
-按 CI 执行后端与前端检查：
+完成上面的依赖安装后，可从仓库根目录运行与 CI 对应的检查。先设置 Python 虚拟环境和 npm 缓存路径：
 
 ```sh
-python -m ruff check traceforge tests scripts
-python -m pytest -q
+export TMPDIR="${TMPDIR:-/tmp}"
+TRACEFORGE_TMP_DIR="${TMPDIR%/}/traceforge-${PWD##*/}"
+TRACEFORGE_PYTHON="$TRACEFORGE_TMP_DIR/venv/bin/python"
+export PIP_CACHE_DIR="$TRACEFORGE_TMP_DIR/pip-cache"
+export npm_config_cache="$TRACEFORGE_TMP_DIR/npm-cache"
+"$TRACEFORGE_PYTHON" -m ruff check traceforge tests scripts
+"$TRACEFORGE_PYTHON" -m pytest
+"$TRACEFORGE_PYTHON" -m traceforge evaluate
 cd web
+npm ci --cache "$npm_config_cache"
 npm test
 npm run build
+cd ..
+```
+
+`npm test` 运行前端测试，`npm run build` 会先执行 TypeScript 类型检查，再构建生产版前端。前端依赖已经安装且未修改锁文件时，可以省略验证流程中的 `npm ci`。
+
+Windows PowerShell 可运行相同的后端和前端检查：
+
+```powershell
+$traceforgeRepo = Split-Path -Leaf (Get-Location)
+$traceforgeTemp = Join-Path ([System.IO.Path]::GetTempPath()) "traceforge-$traceforgeRepo"
+$traceforgePython = Join-Path $traceforgeTemp 'venv\Scripts\python.exe'
+$env:PIP_CACHE_DIR = Join-Path $traceforgeTemp 'pip-cache'
+$env:npm_config_cache = Join-Path $traceforgeTemp 'npm-cache'
+& $traceforgePython -m ruff check traceforge tests scripts
+& $traceforgePython -m pytest
+& $traceforgePython -m traceforge evaluate
+Push-Location web
+npm ci --cache $env:npm_config_cache
+npm test
+npm run build
+Pop-Location
+```
+
+运行 Live Tail 浏览器 smoke 验收时，需要在该临时虚拟环境中安装 Python Playwright，并使用本机已有的 Chromium 浏览器（不会下载浏览器）。报告与截图保存在临时目录，脚本通过 Vite 代理导入固定 OTLP 样例，检查 Live Tail 页面与实际 API 响应；这是夹具回放，不代表真实模型调用：
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/root/.cache/ms-playwright}"
+"$TRACEFORGE_PYTHON" -m pip install --cache-dir "$PIP_CACHE_DIR" playwright
+"$TRACEFORGE_PYTHON" scripts/smoke_local_trace_viewer.py \
+  --report "$TMPDIR/local-trace-viewer-smoke.json" \
+  --screenshot "$TMPDIR/local-trace-viewer-smoke.png"
+```
+
+Windows PowerShell 可运行同一验收；请确保 Playwright 已能找到本机已有的 Chromium：
+
+```powershell
+& $traceforgePython -m pip install --cache-dir $env:PIP_CACHE_DIR playwright
+& $traceforgePython scripts/smoke_local_trace_viewer.py `
+  --report (Join-Path $traceforgeTemp 'local-trace-viewer-smoke.json') `
+  --screenshot (Join-Path $traceforgeTemp 'local-trace-viewer-smoke.png')
 ```
 
 其他离线评测命令：
 
 ```sh
-python -m traceforge evaluate
-python -m traceforge retrieval-evaluate
-python -m traceforge benchmark --mode oracle
-python -m traceforge incidents-verify --report docs/benchmark-60.md
+"$TRACEFORGE_PYTHON" -m traceforge retrieval-evaluate
+"$TRACEFORGE_PYTHON" -m traceforge benchmark --mode oracle
+"$TRACEFORGE_PYTHON" -m traceforge incidents-verify --report docs/benchmark-60.md
 ```
 
 `evaluate` 检查证据校验、审批、权限边界和验证流程等机制，不是模型准确率测试。60 案例多语言基准是固定夹具回放，不代表真实模型调查成功率。模型和 Docker 可用时，可用 `python -m traceforge benchmark --mode live --case unit_conversion` 运行单个真实模型案例。

@@ -153,13 +153,13 @@ describe('live trace tail', () => {
       throw new Error(`Unexpected API route ${url.pathname}`)
     })
     vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
     originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     clipboardWasOverridden = true
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     window.history.replaceState({}, '', `/?view=live_tail&trace_id=${traceId}`)
 
-    const user = userEvent.setup()
     render(<LiveTail/>)
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
 
