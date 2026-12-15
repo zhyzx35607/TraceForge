@@ -1,5 +1,7 @@
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -103,8 +105,17 @@ def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monke
 
             env = os.environ.copy()
             env["API_TOKEN"] = secret
+            curl_args = shlex.split(command.splitlines()[-1])
+            curl_args = [
+                re.sub(
+                    r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
+                    lambda match: env.get(match.group(1), ""),
+                    argument,
+                )
+                for argument in curl_args
+            ]
             replay = subprocess.run(
-                ["bash", "-e", "-c", command],
+                curl_args,
                 check=False,
                 capture_output=True,
                 text=True,

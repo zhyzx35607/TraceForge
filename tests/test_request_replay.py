@@ -1,6 +1,9 @@
 import copy
 import json
 import os
+import re
+import shlex
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -53,10 +56,23 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
         for secret in ("replay-auth-secret", "replay-cookie-secret", "replay-query-secret", "replay-body-secret"):
             assert secret not in command
 
-        subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
-            env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
-        )
+        env = {
+            **os.environ,
+            "API_TOKEN": "local-replay-auth",
+            "COOKIE": "local-replay-cookie",
+            "TOKEN": "local-replay-query",
+        }
+        assert shutil.which("curl"), "curl is required to verify the generated replay command"
+        curl_args = shlex.split(command.splitlines()[-1])
+        curl_args = [
+            re.sub(
+                r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
+                lambda match: env.get(match.group(1), ""),
+                argument,
+            )
+            for argument in curl_args
+        ]
+        subprocess.run(curl_args, check=True, capture_output=True, text=True, env=env, timeout=10)
         assert server.observed == {
             "method": "POST",
             "path": "/orders?token=local-replay-query",

@@ -304,7 +304,36 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 导入后在“服务地图”打开链路 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，展开“链路瀑布图”中的 `POST /checkout`，再点击 `SELECT orders` 或 `orders query` 检查父级定位和耗时详情。若导入的 Trace 含有同一父级下的多个子跨度，时间轴会显示它们的并行重叠。
 
-运行 `python3 scripts/smoke_trace_waterfall.py` 可自动生成并行跨度，在临时实例中检查瀑布图 API，并通过 Chromium 打开时间线、点击跨度查看详情。运行环境需有 Node.js、`.factory-tmp/node_modules/playwright` 中的 Playwright，以及 `.factory-tmp/browsers` 中的 Chromium；浏览器目录可用 `PLAYWRIGHT_BROWSERS_PATH` 指定。脚本结束后会清理临时数据，不验证服务重启后的数据恢复；保存查询的重启持久化由前文的 `python scripts/smoke_saved_queries.py` 检查。
+#### 冷启动与重启恢复
+
+要从空工作区复现固定夹具并确认导入的 Trace 在服务重启后仍可查看，可先创建一个新的临时数据目录，再启动服务：
+
+```sh
+export TRACEFORGE_DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/traceforge-waterfall.XXXXXX")"
+python -m traceforge serve
+```
+
+保持服务运行，在另一个终端导入上面的 `examples/traces/investigation-sample.json`。打开 `http://127.0.0.1:8710/?view=service_map&trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#trace-detail`，确认链路和瀑布图可见。回到服务终端按 `Ctrl+C` 停止，再用同一终端中的命令重新启动服务：
+
+```sh
+python -m traceforge serve
+```
+
+刷新相同页面，确认同一 Trace 仍可打开。重启时必须复用原来的 `TRACEFORGE_DATA_DIR`；若未设置该变量，源码仓库默认使用 `.traceforge/`。不要把使用临时数据目录的浏览器 smoke 当作重启恢复验证。
+
+运行以下命令可用 Chromium 自动导入固定的 `investigation-sample.json` 并查看瀑布图。脚本会在 `.factory-tmp/` 中创建隔离的 uv 环境、Playwright 工具和浏览器缓存，不使用主机 Chromium；运行环境需有 `uv`、Node.js、npm 和网络连接以安装固定版本的 Playwright 与 Chromium。
+
+```sh
+mkdir -p .factory-tmp
+TMPDIR="$PWD/.factory-tmp" \
+UV_PROJECT_ENVIRONMENT="$PWD/.factory-tmp/venv" \
+UV_CACHE_DIR="$PWD/.factory-tmp/uv-cache" \
+uv run --locked python scripts/smoke_current_trace_view.py
+```
+
+脚本在临时数据目录中检查三层 span 的行顺序、父级和深度，根节点与子节点的折叠/展开、选中跨度的详情及页面错误，并保存截图到 `.factory-tmp/trace-waterfall-smoke.png`；日志和报告位于 `.factory-tmp/trace-waterfall-smoke-<timestamp>-<pid>/`。运行结束后会清理临时数据，不覆盖重启恢复验证或并行跨度验证。
+
+运行 `python3 scripts/smoke_trace_waterfall.py` 可自动生成并行跨度，在临时实例中检查瀑布图 API，并通过 Chromium 打开时间线、点击跨度查看详情。它检查并行重叠区间，不覆盖上一个脚本对固定三层夹具的折叠/展开检查，也不验证服务重启后的 Trace 恢复。前文的 `python scripts/smoke_saved_queries.py` 会重启服务后重新应用已保存查询，并核对导入样例的链路结果和导出；它覆盖数据持久化，但不是瀑布图浏览器验收。若要确认这条固定 Trace 重启后仍能在页面打开，请按上面的同一数据目录步骤手动确认。
 
 ### 比较两次已导入的追踪链路
 
