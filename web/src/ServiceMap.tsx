@@ -253,7 +253,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
     maxDuration: requestMaxDuration,
   }
   const selectedTiming = serviceTiming?.trace_id === selectedTrace?.trace_id ? serviceTiming : null
-  const matchingTiming = selectedTiming?.selected_service === selectedTimingService ? selectedTiming : null
+  const matchingTiming = selectedTimingService && selectedTiming?.selected_service === selectedTimingService ? selectedTiming : null
   const serviceMapFilters = serviceMapQuery(from, until, selectedTraceIds, scopeGraphToSelectedTraces)
 
   useEffect(() => {
