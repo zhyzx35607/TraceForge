@@ -461,17 +461,20 @@ npm run build
 Pop-Location
 ```
 
-运行 Live Tail 浏览器 smoke 验收时，需要在该临时虚拟环境中安装 Python Playwright，并使用本机已有的 Chromium 浏览器（不会下载浏览器）。报告与截图保存在临时目录，脚本通过 Vite 代理导入固定 OTLP 样例，检查 Live Tail 页面与实际 API 响应；这是夹具回放，不代表真实模型调用：
+Live Tail 浏览器冒烟使用 Python Playwright 和本机已有的 Chromium。下面的安装命令只安装 Python 包，不执行浏览器下载；Chromium 存放在自定义 Playwright 缓存时，在当前终端设置 `PLAYWRIGHT_BROWSERS_PATH` 指向已有缓存目录。
+
+在仓库根目录运行脚本。脚本会启动隔离的本地后端和 Vite，通过代理导入固定 OTLP 样例，然后从“新到达 Trace”列表点击样例，检查实际 Trace 详情、3 个 spans 和 `database timeout`，再检查直链定位的目标 span 以及本地 API 响应。后端和 Vite 的就绪等待上限为 90 秒。
 
 ```sh
-export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/root/.cache/ms-playwright}"
 "$TRACEFORGE_PYTHON" -m pip install --cache-dir "$PIP_CACHE_DIR" playwright
+TRACEFORGE_REPORT_DIR="${TRACEFORGE_TMP_DIR:-${TMPDIR:-/tmp}/traceforge-smoke}"
+mkdir -p "$TRACEFORGE_REPORT_DIR"
 "$TRACEFORGE_PYTHON" scripts/smoke_local_trace_viewer.py \
-  --report "$TMPDIR/local-trace-viewer-smoke.json" \
-  --screenshot "$TMPDIR/local-trace-viewer-smoke.png"
+  --report "$TRACEFORGE_REPORT_DIR/local-trace-viewer-smoke.json" \
+  --screenshot "$TRACEFORGE_REPORT_DIR/local-trace-viewer-smoke.png"
 ```
 
-Windows PowerShell 可运行同一验收；请确保 Playwright 已能找到本机已有的 Chromium：
+Windows PowerShell 可运行同一验收。
 
 ```powershell
 & $traceforgePython -m pip install --cache-dir $env:PIP_CACHE_DIR playwright
@@ -479,6 +482,8 @@ Windows PowerShell 可运行同一验收；请确保 Playwright 已能找到本�
   --report (Join-Path $traceforgeTemp 'local-trace-viewer-smoke.json') `
   --screenshot (Join-Path $traceforgeTemp 'local-trace-viewer-smoke.png')
 ```
+
+通过时命令退出码为 `0`，临时目录下的 `local-trace-viewer-smoke.json` 中 `status` 为 `passed`，页面截图保存在同一目录的 `local-trace-viewer-smoke.png`。报告会记录 `clicked_trace_id` 和 `selected_trace_detail`，其 `span_ids` 为样例的 3 个跨度。报告的 `source.kind` 为 `offline fixture replay`，`source.llm_called` 为 `false`。
 
 其他离线评测命令：
 

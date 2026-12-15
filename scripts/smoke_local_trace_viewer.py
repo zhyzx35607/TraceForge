@@ -27,6 +27,7 @@ WEB = ROOT / "web"
 FIXTURE = ROOT / "examples" / "traces" / "investigation-sample.json"
 TRACE_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 TARGET_SPAN_ID = "2222222222222222"
+READY_TIMEOUT_SECONDS = 90
 
 
 class SmokeArgumentParser(argparse.ArgumentParser):
@@ -56,7 +57,7 @@ def request_json(base_url: str, path: str, *, method: str = "GET", body: object 
 
 
 def wait_for_ready(process: subprocess.Popen, base_url: str, path: str, label: str) -> None:
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"{label} 启动时退出（退出码 {process.returncode}）。")
@@ -68,7 +69,7 @@ def wait_for_ready(process: subprocess.Popen, base_url: str, path: str, label: s
         except (OSError, URLError, TimeoutError):
             pass
         time.sleep(0.2)
-    raise TimeoutError(f"{label} 未在 45 秒内就绪。")
+    raise TimeoutError(f"{label} 未在 {READY_TIMEOUT_SECONDS} 秒内就绪。")
 
 
 def stop_process(process: subprocess.Popen | None) -> None:
@@ -258,6 +259,45 @@ def main() -> int:
                                     report["api_responses"].append({"status": response.status, "path": path})
 
                             page.on("response", capture_response)
+                            page.goto(
+                                f"{web_url}/?view=live_tail",
+                                wait_until="domcontentloaded",
+                                timeout=45000,
+                            )
+                            page.get_by_role("region", name="实时 Trace 流", exact=True).wait_for(timeout=30000)
+                            feed = page.get_by_role("region", name="新到达 Trace", exact=True)
+                            trace_button = feed.locator("button.live-tail-item-main").filter(has_text=TRACE_ID)
+                            trace_button.wait_for(state="visible", timeout=30000)
+                            with page.expect_response(
+                                lambda response: (
+                                    urlsplit(response.url).path == f"/api/traces/{TRACE_ID}"
+                                    and response.request.method == "GET"
+                                    and response.status == 200
+                                ),
+                                timeout=30000,
+                            ):
+                                trace_button.click()
+                            detail_region = page.get_by_role("region", name="选中 Trace 详情", exact=True)
+                            detail_region.get_by_role("heading", name=TRACE_ID, exact=True).wait_for(
+                                state="visible", timeout=30000
+                            )
+                            selected_timeline = detail_region.locator(".live-tail-timeline > article")
+                            selected_timeline.nth(2).wait_for(state="visible", timeout=30000)
+                            assert selected_timeline.count() == 3
+                            assert detail_region.get_by_text("database timeout", exact=True).count() >= 1
+                            for span_id in ("1111111111111111", TARGET_SPAN_ID, "3333333333333333"):
+                                assert detail_region.locator(f"#live-tail-span-{span_id}").count() == 1
+                            report["clicked_trace_id"] = TRACE_ID
+                            report["selected_trace_detail"] = {
+                                "trace_id": TRACE_ID,
+                                "span_ids": [
+                                    "1111111111111111",
+                                    TARGET_SPAN_ID,
+                                    "3333333333333333",
+                                ],
+                                "error_message": "database timeout",
+                            }
+
                             page.goto(
                                 f"{web_url}/?view=live_tail&trace_id={TRACE_ID}&span_id={TARGET_SPAN_ID}"
                                 f"#live-tail-span-{TARGET_SPAN_ID}",
