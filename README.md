@@ -76,6 +76,14 @@ curl -fsS -X POST http://127.0.0.1:8710/api/traces/import \
 
 打开“服务地图”，应看到四条 Trace、十二个 spans：`gateway → billing` 调用三次，其中一次失败；`gateway → catalog` 调用一次，处理等待约一秒。选择服务关系，再点击“查看实际 spans”进入链路时间线，核对请求、状态和服务耗时。这些是真实执行的本地示例请求，不是生产流量，也不是模型调用。更多筛选操作见[服务调用关系与热度](#查看服务调用关系与热度)。PowerShell 请使用 `curl.exe` 并将上面的导入命令写在同一行。
 
+PowerShell 可用以下命令生成并导入同一组链路：
+
+```powershell
+New-Item -ItemType Directory -Force .traceforge | Out-Null
+python examples/service_calls/run.py --service-map --output .traceforge/service-map.json
+curl.exe -fsS -X POST http://127.0.0.1:8710/api/traces/import -H "Content-Type: application/json" --data-binary "@.traceforge/service-map.json"
+```
+
 自动检查同一生成与导入路径，并保存本次验收证据：
 
 ```sh

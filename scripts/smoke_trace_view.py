@@ -320,9 +320,13 @@ def main() -> int:
         require(probe.returncode == 0, f"Installed-wheel probe failed: {probe.stderr[-1000:]}")
         installed = json.loads(probe.stdout)
         module_path = Path(installed["module"])
+        prefix_path = Path(installed["prefix"]).resolve()
+        checkout_package = (source_root / "traceforge").resolve()
         require(installed["isolated"] and installed["prefix"] != installed["base_prefix"],
                 "Target interpreter is not an isolated virtualenv")
-        require(not module_path.is_relative_to(source_root),
+        require(module_path.is_relative_to(prefix_path),
+                f"TraceForge imported outside the target virtualenv: {module_path}")
+        require(not module_path.is_relative_to(checkout_package),
                 f"TraceForge imported from the checkout instead of the installed wheel: {module_path}")
         report["installed_module"] = str(module_path)
         with tempfile.TemporaryDirectory(prefix="trace-view-smoke-") as tempdir:

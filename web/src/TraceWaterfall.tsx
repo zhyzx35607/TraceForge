@@ -502,8 +502,9 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
         <button type="button" className="trace-waterfall-fit" onClick={() => setZoom(1)}>适合宽度</button>
       </div>
     </div>
-    <div className="trace-waterfall-chart-scroll">
-      <div className="trace-waterfall-chart" style={{ width: `${zoom * 100}%` }}>
+    <aside className="trace-waterfall-inspector" aria-label="跨度详情">
+      <div className="trace-waterfall-chart-scroll">
+        <div className="trace-waterfall-chart" style={{ width: `${zoom * 100}%` }}>
         <div className="trace-waterfall-axis-row">
           <div className="trace-waterfall-axis-label">跨度 / 服务</div>
           <div className="trace-waterfall-track trace-waterfall-axis">
@@ -520,7 +521,7 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
           <div className="trace-waterfall-row-label" style={{ paddingLeft: `${span.depth * 14 + 5}px` }}>
             {span.hasChildren && children.has(span.span_id) ? <button type="button" className="trace-waterfall-toggle" aria-label={`${collapsed.has(span.span_id) ? '展开' : '收起'} ${span.name || span.span_id}`} aria-expanded={!collapsed.has(span.span_id)} onClick={() => toggle(span.span_id)}>{collapsed.has(span.span_id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="trace-waterfall-toggle-placeholder"/>}
             <button type="button" className="trace-waterfall-span-select" onClick={() => focusSpan(span.span_id)} aria-label={`查看 ${span.name || span.span_id} 详情`}>
-              <strong>{span.name || span.span_id}</strong><span>{span.service} · {durationMs(span).toFixed(2)} ms</span>
+              <strong>{span.service} · {span.name || span.span_id}</strong><span>{durationMs(span).toFixed(2)} ms</span>
             </button>
             <span className={`trace-waterfall-status ${span.error ? 'error' : ''}`}>{span.error ? 'ERROR' : 'OK'}</span>
             {!readOnly && <div className="trace-waterfall-row-actions">
@@ -543,9 +544,9 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
             <button type="button" className="trace-waterfall-save-note" disabled={!onSaveAnnotation || savingSpan === `${span.trace_id}/${span.span_id}`} onClick={() => onSaveAnnotation?.(span)}>{savingSpan === `${span.trace_id}/${span.span_id}` ? '正在保存…' : '保存备注'}</button>
           </div>}
         </div>) : <p className="trace-waterfall-empty">{filter.trim() ? '没有匹配的跨度。' : '当前链路没有可展示的 span。'}</p>}
+        </div>
       </div>
-    </div>
-    {selected && <aside className="trace-waterfall-detail" aria-label="跨度详情">
+      {selected && <div className="trace-waterfall-detail">
       <div className="trace-waterfall-detail-heading"><div><strong>{selected.name || selected.span_id}</strong><span>{selected.service} · {durationMs(selected).toFixed(2)} ms</span></div>{selected.parent_span_id && <button type="button" className="trace-waterfall-parent-link" onClick={() => locateParent(selected)}><ArrowUp size={12}/>定位父跨度</button>}</div>
       <dl className="trace-waterfall-detail-times"><div><dt>开始</dt><dd>{timeLabel(selected.start_time_unix_nano, bounds.first)}</dd></div><div><dt>结束</dt><dd>{timeLabel(selected.end_time_unix_nano, bounds.first)}</dd></div><div><dt>耗时</dt><dd>{durationMs(selected).toFixed(2)} ms</dd></div><div><dt>父跨度</dt><dd>{selected.parent_span_id || '根跨度'}</dd></div></dl>
       <div className="trace-waterfall-detail-id">Span ID：{selected.span_id}</div>
@@ -575,7 +576,8 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
       {attributes.length > 0 && <div className="trace-waterfall-attributes"><h4>跨度属性</h4><dl>{attributes.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{displayValue(value)}</dd></div>)}</dl></div>}
       {selectedDetail?.events?.length ? <div className="trace-waterfall-events"><h4>事件</h4>{selectedDetail.events.map((event, index) => <div key={`${event.name || 'event'}-${index}`}><strong>{event.name || `事件 ${index + 1}`}</strong>{event.time_unix_nano && <span>{timeLabel(event.time_unix_nano, bounds.first)}</span>}{event.attributes !== undefined && event.attributes !== null && <pre>{displayValue(event.attributes)}</pre>}</div>)}</div> : null}
       {!request && !response && attributes.length === 0 && !selectedDetail?.events?.length && <p className="trace-waterfall-empty">此跨度没有输入输出或属性记录。</p>}
-    </aside>}
+      </div>}
+    </aside>
     {error && <p className="trace-waterfall-error" role="alert">{error}</p>}
   </section>
 }
