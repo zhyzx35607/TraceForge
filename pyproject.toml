@@ -32,6 +32,10 @@ asyncio_default_fixture_loop_scope = "function"
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+extend-exclude = [
+    "benchmarks/incidents_60/*/workspace",
+    "examples/checkout-service",
+]
 
 [tool.ruff.lint]
 ignore = ["B008"]

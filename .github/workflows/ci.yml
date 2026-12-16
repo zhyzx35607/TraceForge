@@ -1,7 +1,9 @@
 name: TraceForge verification
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 jobs:
   backend:
     runs-on: ${{ matrix.os }}
@@ -91,9 +93,11 @@ jobs:
       - run: python -m venv .wheel-smoke
       - run: .wheel-smoke/bin/python -m pip install dist/*.whl
       - run: python scripts/smoke_release.py --python .wheel-smoke/bin/python --report release-report.json
+      - run: python scripts/smoke_trace_view.py --python .wheel-smoke/bin/python --report trace-view-report.json
       - uses: actions/upload-artifact@v4
         with:
           name: installed-release
           path: |
             dist/*
             release-report.json
+            trace-view-report.json

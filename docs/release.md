@@ -38,7 +38,7 @@ uv build
 
 ```powershell
 uv venv .venv
-uv pip install --python .venv/Scripts/python.exe ./traceforge_agent-0.1.0-py3-none-any.whl
+uv pip install --python .venv/Scripts/python.exe ./traceforge_agent-1.0.0-py3-none-any.whl
 .venv/Scripts/python.exe -m traceforge serve
 ```
 

@@ -27,6 +27,8 @@
 
 从源码运行需要 Git、Python 3.11+、Node.js 22+ 和 npm；导入链路的命令还使用 cURL。首次安装需要联网下载依赖；“离线演示”指不调用模型，并不代表免安装或离线安装。以下命令从克隆仓库开始，适用于 macOS/Linux；虚拟环境放在临时目录中。
 
+如果只需运行已构建的发行版，可安装 wheel，无需源码目录、Git 或 Node.js；仍需 Python 3.11+。首次安装通常要联网下载 Python 依赖，因此仅有 wheel 不代表可以离线安装。独立安装步骤见[本地发布与独立安装](docs/release.md)。
+
 ```sh
 git clone https://github.com/zhyzx35607/TraceForge.git
 cd TraceForge
@@ -81,6 +83,45 @@ python scripts/smoke_service_map.py --report .traceforge/service-map-smoke.json
 ```
 
 脚本使用独立临时数据目录和随机端口，重新生成真实 HTTP 请求并检查服务关系、筛选与链路详情；结束后清理临时服务和数据，只保留指定的 JSON 报告。它验证 API 路径，不替代手动查看 UI，也不证明模型调查成功。
+
+### 复现 CI 与追踪查看恢复验收
+
+`TraceForge verification` 使用真实后端、前端和已安装发行版进行验证。冷机器完成上述依赖安装后，可按工作流原始命令复现主要门禁：
+
+```sh
+python -m ruff check traceforge tests scripts
+python -m pytest -q
+python -m traceforge evaluate
+(cd web && npm test && npm run build)
+python -m traceforge incidents-verify --report benchmark-60.md
+diff -u docs/benchmark-60.md benchmark-60.md
+```
+
+发行版追踪查看使用构建后的 wheel，而不是源码目录中的可编辑安装。下面的命令覆盖构建、独立安装、真实本地 HTTP 链路生成、CLI/API 导入、搜索、详情、分享链接、故障报告和异常输入；报告只记录脱敏后的验收结果，不把离线回放描述为模型成功：
+
+```sh
+(cd web && npm ci && npm run build)
+python -m pip install build
+python -m build
+python -m venv "$TMPDIR/traceforge-wheel-smoke"
+"$TMPDIR/traceforge-wheel-smoke/bin/python" -m pip install dist/*.whl
+python scripts/smoke_release.py \
+  --python "$TMPDIR/traceforge-wheel-smoke/bin/python" \
+  --report .traceforge/release-report.json
+python scripts/smoke_trace_view.py \
+  --python "$TMPDIR/traceforge-wheel-smoke/bin/python" \
+  --report .traceforge/trace-view-report.json
+```
+
+若需要复现本轮曾出现的前端红灯，直接在 `web/` 运行 `npm test`；修复后仍必须运行完整测试与构建，不能跳过失败测试。仓库级最终检查为：
+
+```sh
+python -m pytest -q
+ruff check .
+git diff --check
+```
+
+`ruff check .` 会检查产品代码、测试和脚本，但明确排除 `benchmarks/incidents_60/*/workspace` 与 `examples/checkout-service`：两者是为验证修复能力而故意包含缺陷/非规范代码的输入夹具，修改这些夹具会改变基准或离线演示语义。CI 原有的 `traceforge tests scripts` 扫描范围保持不变。
 
 ## 保存和分享链路查询
 
@@ -489,20 +530,21 @@ cd web && npm ci && npm run build
 cd ..
 python -m pip install build
 python -m build
-python -m venv .wheel-smoke
-.wheel-smoke/bin/python -m pip install dist/*.whl
-python scripts/smoke_release.py --python .wheel-smoke/bin/python --report release-report.json
+python -m venv "$TMPDIR/traceforge-wheel-smoke"
+"$TMPDIR/traceforge-wheel-smoke/bin/python" -m pip install dist/*.whl
+python scripts/smoke_release.py --python "$TMPDIR/traceforge-wheel-smoke/bin/python" --report release-report.json
+python scripts/smoke_trace_view.py --python "$TMPDIR/traceforge-wheel-smoke/bin/python" --report trace-view-report.json
 ```
 
 ### 安装版 Trace-view 冒烟
 
-在上一步构建并安装 wheel 后，可额外运行隔离的 trace-view 端到端冒烟：
+`TraceForge verification` 的 installed-release job 会在上一步发布冒烟后运行隔离的 trace-view 端到端冒烟：
 
 ```sh
 python scripts/smoke_trace_view.py --python .wheel-smoke/bin/python --report trace-view-report.json
 ```
 
-脚本确认目标解释器从独立虚拟环境导入已安装 wheel，而非源码检出；随后生成本地 HTTP 服务调用并导出 OTLP，检查已安装 CLI 的导入与独立 HTML 报告，以及本地 API 的导入、搜索、Trace 详情/瀑布图、分享链接、JSON/Markdown/HTML 事故报告和无效请求响应。结果写入 `trace-view-report.json`，成功状态为 `passed`；脚本使用临时数据目录和随机 loopback 端口并在结束时清理。此检查不运行浏览器 UI，也不测量模型能力；当前 `ci.yml` 的 installed-release job 运行 `smoke_release.py`，未调用本脚本，因此手动运行它不能作为 CI 已覆盖或全绿的证据。
+脚本确认目标解释器从独立虚拟环境导入已安装 wheel，而非源码检出；随后生成本地 HTTP 服务调用并导出 OTLP，检查已安装 CLI 的导入与独立 HTML 报告，以及本地 API 的导入、搜索、Trace 详情/瀑布图、分享链接、JSON/Markdown/HTML 事故报告和无效请求响应。结果写入 `trace-view-report.json`，成功状态为 `passed`；脚本使用临时数据目录和随机 loopback 端口并在结束时清理。此检查不运行浏览器 UI，也不测量模型能力；该 job 会将追踪查看验收报告与发行版一并上传为 artifact。
 
 其他离线评测命令：
 
