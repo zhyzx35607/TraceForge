@@ -36,11 +36,11 @@ python -m pip install -e ".[dev]"
 python -m traceforge serve
 ```
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
+打开 <http://127.0.0.1:8710>，选择“离线演示”即可复现内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker。工作流会明确标记为 `replay`，审批后验证器在副本中运行测试。这是离线回放，不代表真实模型调用。
 
 环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
 
-Windows PowerShell 可这样启动：
+Windows PowerShell 同样将虚拟环境放在临时目录中，从仓库根目录执行以下命令。
 
 ```powershell
 if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
@@ -48,12 +48,14 @@ $traceforgeVenv = Join-Path $env:TMPDIR 'venv'
 python -m venv $traceforgeVenv
 & "$traceforgeVenv\Scripts\Activate.ps1"
 python -m pip install -e ".[dev]"
-cd web
+Push-Location web
 npm ci
 npm run build
-cd ..
+Pop-Location
 python -m traceforge serve
 ```
+
+开发前端时，先保持后端运行，再在另一个终端执行 `Set-Location web` 和 `npm run dev`，然后打开 <http://127.0.0.1:5173>。Vite 会将 `/api` 请求代理到本机 8710 端口。
 
 ## 保存和分享链路查询
 
@@ -395,7 +397,7 @@ docker compose up --build
 
 ## 验证
 
-按 CI 执行后端与前端检查：
+按 CI 执行后端与前端检查。
 
 ```sh
 python -m ruff check traceforge tests scripts
@@ -404,6 +406,20 @@ cd web
 npm test
 npm run build
 ```
+
+CI 在 Ubuntu 和 Windows 上使用 Python 3.11、3.12 运行后端 lint、pytest 和 `evaluate`。前端 `npm test` 与 `npm run build` 在 Ubuntu job 运行。
+
+Windows PowerShell 可运行 Live Tail 浏览器验收。需要已准备好的 Python 开发环境、Node.js 22+，以及本机已安装的 Chromium、Chrome 或 Edge。以下命令从仓库根目录执行，将 Playwright 包安装在系统临时目录中；脚本使用本机浏览器，不会下载浏览器。
+
+```powershell
+$playwrightDir = Join-Path ([System.IO.Path]::GetTempPath()) 'traceforge-playwright'
+New-Item -ItemType Directory -Force -Path $playwrightDir | Out-Null
+npm install --prefix $playwrightDir --no-save --no-package-lock --ignore-scripts playwright@1.66.0
+$playwrightModule = Join-Path $playwrightDir 'node_modules\playwright\index.mjs'
+python scripts/smoke_trace_ci_recovery.py --playwright-module $playwrightModule
+```
+
+脚本会动态选择本地端口，默认将 `result.json`、脱敏日志和截图保存在系统临时目录下的 `traceforge-ci-recovery-smoke-*` 目录。可用 `--output-dir <目录>` 指定产物位置；未自动找到浏览器时，可用 `--chromium-executable <可执行文件路径>` 指定已安装的浏览器。只有报告状态为 `passed` 且进程退出码为 0 才表示验收通过，`incomplete` 和 `failed` 都不能作为通过结果。
 
 其他离线评测命令：
 
