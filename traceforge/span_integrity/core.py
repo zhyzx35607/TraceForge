@@ -165,9 +165,12 @@ def ingest_jsonl(stream: TextIO, *, limits: IntegrityLimits = IntegrityLimits())
                 raise TypeError("record must be an object")
             kind = record.get("type", "span")
             record["_source"] = {"line": line_no}
-            if kind == "span": spans.append(record)
-            elif kind == "link": links.append(record)
-            else: raise ValueError("type must be span or link")
+            if kind == "span":
+                spans.append(record)
+            elif kind == "link":
+                links.append(record)
+            else:
+                raise ValueError("type must be span or link")
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             ingestion.append(_diag("malformed_jsonl", source={"line": line_no}, detail=str(exc)[:160]))
     result = validate(spans, links, limits=limits)

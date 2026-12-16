@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import tempfile
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
 from traceforge.api import create_app
 from traceforge.config import Settings
 
+ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples" / "error-groups" / "repeated-errors.json"
 TRACE_ID = "a" * 32
 EXPECTED_ERROR_SPAN = "0000000000000003"

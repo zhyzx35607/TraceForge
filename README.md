@@ -25,14 +25,17 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Git、Python 3.11+、Node.js 22+ 和 npm；导入链路的命令还使用 cURL。首次安装需要联网下载依赖；“离线演示”指不调用模型，并不代表免安装或离线安装。以下命令从克隆仓库开始，适用于 macOS/Linux；虚拟环境放在临时目录中。
 
 ```sh
+git clone https://github.com/zhyzx35607/TraceForge.git
+cd TraceForge
 export TMPDIR="${TMPDIR:-/tmp}"
 python3 -m venv "$TMPDIR/venv"
 . "$TMPDIR/venv/bin/activate"
 python -m pip install -e ".[dev]"
 (cd web && npm ci && npm run build)
+export TRACEFORGE_DATA_DIR="$PWD/.traceforge"
 python -m traceforge serve
 ```
 
@@ -43,6 +46,8 @@ python -m traceforge serve
 Windows PowerShell 可这样启动：
 
 ```powershell
+git clone https://github.com/zhyzx35607/TraceForge.git
+cd TraceForge
 if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
 $traceforgeVenv = Join-Path $env:TMPDIR 'venv'
 python -m venv $traceforgeVenv
@@ -52,8 +57,30 @@ cd web
 npm ci
 npm run build
 cd ..
+$env:TRACEFORGE_DATA_DIR = Join-Path (Get-Location) '.traceforge'
 python -m traceforge serve
 ```
+
+### 首次运行：生成、查看并验证真实链路
+
+保持服务运行，在另一终端进入同一仓库并激活上面的虚拟环境。以下 Bash 命令启动临时的本地 HTTP 服务，实际发送请求，将产生的 OTLP JSON 保存在已忽略的 `.traceforge/` 目录，再导入工作台；不需要模型密钥或 Docker。
+
+```sh
+mkdir -p .traceforge
+python examples/service_calls/run.py --service-map --output .traceforge/service-map.json
+curl -fsS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' --data-binary @.traceforge/service-map.json
+```
+
+打开“服务地图”，应看到四条 Trace、十二个 spans：`gateway → billing` 调用三次，其中一次失败；`gateway → catalog` 调用一次，处理等待约一秒。选择服务关系，再点击“查看实际 spans”进入链路时间线，核对请求、状态和服务耗时。这些是真实执行的本地示例请求，不是生产流量，也不是模型调用。更多筛选操作见[服务调用关系与热度](#查看服务调用关系与热度)。PowerShell 请使用 `curl.exe` 并将上面的导入命令写在同一行。
+
+自动检查同一生成与导入路径，并保存本次验收证据：
+
+```sh
+python scripts/smoke_service_map.py --report .traceforge/service-map-smoke.json
+```
+
+脚本使用独立临时数据目录和随机端口，重新生成真实 HTTP 请求并检查服务关系、筛选与链路详情；结束后清理临时服务和数据，只保留指定的 JSON 报告。它验证 API 路径，不替代手动查看 UI，也不证明模型调查成功。
 
 ## 保存和分享链路查询
 
@@ -372,6 +399,8 @@ python -m traceforge serve
 
 可先运行 `python -m traceforge doctor` 检查依赖和模型列表；添加 `--smoke` 会发送最小生成请求，可能产生费用。模型服务必须支持 Function Calling。Agent 只提供 `search`、`read`、`finish` 工具，不接受模型指定任意执行命令。仓库材料和输入日志会发送到所配置的模型服务，请先确认符合你的数据处理要求。
 
+注册项目后，在“新建调查”选择“模型调查”（`live`），提交症状或日志。待审批时审阅实际检索到的证据和补丁，再点击“批准并验证”；查看“验证结果”和“执行轨迹”，不要把 `doctor --smoke` 连通、调查完成或进程退出码为 0 当作已验证修复。
+
 模型名称是请求配置，不证明上游实际使用的模型。拒绝、超时或失败的请求不会记作模型成功；离线回放也不会计作模型调用。
 
 ## Docker 演示
@@ -393,17 +422,87 @@ docker compose up --build
 
 只有基线测试确实失败、应用补丁后通过、测试集合没有减少且原先执行的测试没有被跳过，才会记作已验证修复。固定夹具基准、离线回放和机制评测必须与真实模型结果分开报告。
 
-## 验证
+## 故障复现与重启恢复
 
-按 CI 执行后端与前端检查：
+内置 Checkout 是明确可信的合成故障仓库，可直接复现其基线失败：
 
 ```sh
+(cd examples/checkout-service && python -m unittest discover -v)
+```
+
+预期退出码为 `1`，八项测试中四项失败、四项通过；这是故意保留的业务回归，不是 TraceForge 自身测试失败。然后在工作台点击“离线演示”，等待“待审批”，审阅证据和补丁并批准验证；应看到基线四项失败、快照修复后八项通过，源文件不变。候选补丁来自固定 `replay` 夹具，只有测试实际执行，不是一次真实 LLM 修复。
+
+服务停止后，在相同仓库和已激活的虚拟环境中保留原来的数据目录，使用相同命令重新启动：
+
+```sh
+export TRACEFORGE_DATA_DIR="$PWD/.traceforge"
+python -m traceforge serve
+```
+
+不要删除数据库或换成空目录来“恢复”。项目白名单、runner 和真实模型配置也应保持一致；`live` 恢复会核对原模型、API 风格和端点。持久队列与租约可恢复未完成阶段，待审批记录仍需按原补丁摘要批准，不会绕过审批；恢复是至少一次处理，不保证模型请求或测试只执行一次。已失败的任务不会因重启自动变成成功，超过恢复次数限制时应检查错误后创建新任务。Compose 演示使用临时数据卷，不适用于这一持久恢复流程。
+
+用隔离测试复现实际服务进程的终止与重启，不必杀掉正在使用的工作台：
+
+```sh
+python -m pytest -q tests/test_process_recovery.py
+```
+
+该用例验证待审批记录和补丁摘要跨进程保留，随后显式批准、执行基线与修复后测试，并核对源文件哈希不变；它不测试真实模型服务中断后的可用性。更细的审批冲突和观察器失败复现见[现场演示流程](docs/demo-script.md)。
+
+## 验证
+
+### 复现 CI 检查
+
+以下命令对应 `.github/workflows/ci.yml` 中各 job 的检查步骤。后端 CI 矩阵为 Ubuntu/Windows 与 Python 3.11/3.12；本机复现只验证当前操作系统和 Python 环境，不等同于整个 CI 矩阵通过。应按步骤检查实际退出码和报告，不要仅凭 README 命令或状态徽章宣称 CI 全绿。
+
+后端 job：
+
+```sh
+python -m pip install -e ".[dev]"
 python -m ruff check traceforge tests scripts
-python -m pytest -q
+PYTEST_ADDOPTS=--junitxml=pytest-results.xml python -m pytest -q
+python scripts/ci_pytest_summary.py pytest-results.xml
+python -m traceforge evaluate
+```
+
+前端 job：
+
+```sh
 cd web
+npm ci
 npm test
 npm run build
 ```
+
+多语言回放 job：
+
+```sh
+python -m pip install -e "."
+python -m traceforge incidents-verify --report benchmark-60.md
+diff -u docs/benchmark-60.md benchmark-60.md
+```
+
+installed-release job（以下路径对应 Ubuntu runner）：
+
+```sh
+cd web && npm ci && npm run build
+cd ..
+python -m pip install build
+python -m build
+python -m venv .wheel-smoke
+.wheel-smoke/bin/python -m pip install dist/*.whl
+python scripts/smoke_release.py --python .wheel-smoke/bin/python --report release-report.json
+```
+
+### 安装版 Trace-view 冒烟
+
+在上一步构建并安装 wheel 后，可额外运行隔离的 trace-view 端到端冒烟：
+
+```sh
+python scripts/smoke_trace_view.py --python .wheel-smoke/bin/python --report trace-view-report.json
+```
+
+脚本确认目标解释器从独立虚拟环境导入已安装 wheel，而非源码检出；随后生成本地 HTTP 服务调用并导出 OTLP，检查已安装 CLI 的导入与独立 HTML 报告，以及本地 API 的导入、搜索、Trace 详情/瀑布图、分享链接、JSON/Markdown/HTML 事故报告和无效请求响应。结果写入 `trace-view-report.json`，成功状态为 `passed`；脚本使用临时数据目录和随机 loopback 端口并在结束时清理。此检查不运行浏览器 UI，也不测量模型能力；当前 `ci.yml` 的 installed-release job 运行 `smoke_release.py`，未调用本脚本，因此手动运行它不能作为 CI 已覆盖或全绿的证据。
 
 其他离线评测命令：
 

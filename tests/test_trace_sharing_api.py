@@ -124,6 +124,39 @@ def test_report_redacts_credentials_and_hidden_queries_in_span_names_and_errors(
     assert "${COOKIE}" in report
 
 
+def test_trace_report_applies_hidden_fields_to_persisted_span_notes(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    notes_url = f"/api/traces/{TRACE_ID}/spans/{'2' * 16}/notes"
+    body = (
+        "排查记录：https://shop.example/orders?customer=note-query-private\n"
+        "client.address=203.0.113.9\n"
+        "User-Agent: note-agent-private"
+    )
+
+    with TestClient(app) as client:
+        imported = client.post("/api/traces/import", json=_fixture_with_request_data())
+        assert imported.status_code == 201
+        created = client.post(notes_url, json={"body": body})
+        assert created.status_code == 201
+        assert created.json()["body"] == body
+
+        preview = client.get(f"/api/traces/{TRACE_ID}/share-report", params={"hidden_fields": ""})
+        assert preview.status_code == 200
+        for value in ("note-query-private", "203.0.113.9", "note-agent-private"):
+            assert value in preview.text
+
+        hidden = client.get(
+            f"/api/traces/{TRACE_ID}/share-report",
+            params={"hidden_fields": "query,client_address,user_agent"},
+        )
+        assert hidden.status_code == 200
+        assert "排查记录：https://shop.example/orders" in hidden.text
+        for value in ("note-query-private", "203.0.113.9", "note-agent-private"):
+            assert value not in hidden.text
+
+        assert client.get(notes_url).json()["notes"][0]["body"] == body
+
+
 def test_report_applies_hidden_field_options_to_error_summaries():
     span = {
         "name": "GET /checkout",

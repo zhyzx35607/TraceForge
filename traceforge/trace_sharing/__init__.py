@@ -487,7 +487,7 @@ def _timeline_item(span: dict[str, Any], by_id: dict[str, dict[str, Any]], origi
             created_at = _escape(note.get("created_at") or "时间未知")
             updated_at = _escape(note.get("updated_at") or "时间未知")
             note_items.append(
-                f'<li><p class="span-note-body">{_escape(note["body"])}</p>'
+                f'<li><p class="span-note-body">{_escape(_redact_error_message(note["body"], hidden))}</p>'
                 f'<p class="span-note-meta">创建于 {created_at} · 更新于 {updated_at}</p></li>'
             )
     note_content = ('<section class="span-note-section"><h4>排查注释</h4>'

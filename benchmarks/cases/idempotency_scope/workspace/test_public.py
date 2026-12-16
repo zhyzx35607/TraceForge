@@ -6,7 +6,8 @@ from payments import Payments
 
 class PublicTests(unittest.TestCase):
     def test_tenant_isolation(self):
-        ledger = Ledger(); service = Payments(ledger)
+        ledger = Ledger()
+        service = Payments(ledger)
         north = service.charge('north', 'order-1', 10)
         south = service.charge('south', 'order-1', 20)
         self.assertEqual((north['tenant'], south['tenant']), ('north', 'south'))

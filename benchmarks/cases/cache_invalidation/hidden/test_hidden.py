@@ -8,7 +8,8 @@ class HiddenTests(unittest.TestCase):
     def test_only_changed_item_invalidated(self):
         store = CatalogStore({'a': 1, 'b': 2})
         service = CatalogService(store)
-        service.get_price('a'); service.get_price('b')
+        service.get_price('a')
+        service.get_price('b')
         service.set_price('a', 0)
         self.assertEqual(service.get_price('a'), 0)
         self.assertEqual(service.get_price('b'), 2)

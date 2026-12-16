@@ -1,4 +1,4 @@
-from rules import RECOVERABLE
+from rules import RECOVERABLE as RECOVERABLE
 
 def restore(checkpoint):
     status = checkpoint["status"]
