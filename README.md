@@ -395,17 +395,19 @@ docker compose up --build
 
 ## 验证
 
-按 CI 执行后端与前端检查：
+按 CI 顺序执行后端与前端检查；除明确标注外，每条命令都必须以退出码 `0` 完成。pytest 允许平台相关的 `skipped`，但不能通过减少测试集合或跳过原先执行的测试来制造修复成功：
 
 ```sh
 python -m ruff check traceforge tests scripts
 python -m pytest -q
-cd web
-npm test
-npm run build
+(
+  cd web
+  npm test
+  npm run build
+)
 ```
 
-其他离线评测命令：
+其他离线评测命令（同样要求退出码为 `0`）：
 
 ```sh
 python -m traceforge evaluate
@@ -414,7 +416,23 @@ python -m traceforge benchmark --mode oracle
 python -m traceforge incidents-verify --report docs/benchmark-60.md
 ```
 
-`evaluate` 检查证据校验、审批、权限边界和验证流程等机制，不是模型准确率测试。60 案例多语言基准是固定夹具回放，不代表真实模型调查成功率。模型和 Docker 可用时，可用 `python -m traceforge benchmark --mode live --case unit_conversion` 运行单个真实模型案例。
+这些命令使用固定输入、离线回放或 Oracle，不调用真实语言模型；它们可以证明证据校验、审批、权限边界、检索和验证流程在这些输入上的行为，但不是模型准确率、生产容量或真实调查成功率。`evaluate` 的通过结果也不等于模型调用成功。模型和 Docker 可用时，可用 `python -m traceforge benchmark --mode live --case unit_conversion` 运行单个真实模型案例，并将其结果与离线评测分开报告。
+
+### 进程恢复冒烟
+
+以下用例启动真正的 API 服务进程，而不是只重建 TestClient；pytest 会在临时数据目录中启动服务，创建待审批调查，停止并重启服务，再使用同一数据目录继续审批和验证：
+
+```sh
+python -m pytest -q tests/test_process_recovery.py
+```
+
+退出码必须为 `0`。通过时应观察到审批摘要的 `patch_digest` 在重启后保持一致，批准后基线 8 项中 4 项失败、补丁后 8 项全部通过，并且 `regression_fixed` 为真；测试还会用 SHA-256 确认内置样例源文件在整个流程前后不变。持久租约和接管路径可用下面的筛选命令单独检查：
+
+```sh
+python -m pytest -q tests/test_store.py -k 'lease or recovery'
+```
+
+该冒烟用例和离线回放只证明当前夹具的恢复、审批绑定和验证契约，不证明真实模型能力、生产容量或 exactly-once 语义。
 
 ## 架构与安全边界
 

@@ -66,6 +66,7 @@ class Store:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS projects (
                     id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at TEXT NOT NULL
@@ -143,7 +144,6 @@ class Store:
     def connect(self):
         db = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
-        db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA busy_timeout=10000")
         db.execute("PRAGMA foreign_keys=ON")
         try:
@@ -339,19 +339,26 @@ class Store:
             return self._run(db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
 
     def claim_job(self, owner: str, lease_seconds: float = 30) -> dict | None:
-        now = time.time()
-        with self.transaction() as db:
-            # Terminal runs cannot execute orphaned pending work.
-            db.execute("""UPDATE jobs SET status='done' WHERE status!='done' AND run_id IN
-                       (SELECT id FROM runs WHERE status IN ('completed','failed','cancelled','rejected'))""")
-            row = db.execute("""SELECT jobs.* FROM jobs JOIN runs ON runs.id=jobs.run_id
+        def find_job(db, now):
+            return db.execute("""SELECT jobs.* FROM jobs JOIN runs ON runs.id=jobs.run_id
                               WHERE (jobs.status='pending' OR (jobs.status='running' AND jobs.lease_until<?))
                               AND ((jobs.phase='investigate' AND runs.status IN ('queued','investigating'))
                                    OR (jobs.phase='verify' AND runs.status='verifying'))
                               ORDER BY runs.created_at LIMIT 1""", (now,)).fetchone()
+
+        with self.connect() as db:
+            if find_job(db, time.time()) is None:
+                return None
+
+        with self.transaction() as db:
+            # Terminal runs cannot execute orphaned pending work.
+            db.execute("""UPDATE jobs SET status='done' WHERE status!='done' AND run_id IN
+                       (SELECT id FROM runs WHERE status IN ('completed','failed','cancelled','rejected'))""")
+            row = find_job(db, time.time())
             if row is None:
                 return None
             result = dict(row)
+            now = time.time()
             db.execute("UPDATE jobs SET status='running',owner=?,lease_until=?,attempts=attempts+1 WHERE run_id=? AND phase=?",
                        (owner, now + lease_seconds, row["run_id"], row["phase"]))
             if result["attempts"]:

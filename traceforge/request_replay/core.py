@@ -345,11 +345,21 @@ def _curl_expression(value: str) -> str:
     offset = 0
     for match in _PLACEHOLDER.finditer(value):
         if match.start() > offset:
-            pieces.append(shlex.quote(value[offset:match.start()]))
+            static = value[offset:match.start()]
+            escaped = (static.replace("\\", "\\\\")
+                       .replace('"', '\\"')
+                       .replace("$", "\\$")
+                       .replace("`", "\\`"))
+            pieces.append(f'"{escaped}"')
         pieces.append("\"${" + match.group(1) + "}\"")
         offset = match.end()
     if offset < len(value) or not pieces:
-        pieces.append(shlex.quote(value[offset:]))
+        static = value[offset:]
+        escaped = (static.replace("\\", "\\\\")
+                   .replace('"', '\\"')
+                   .replace("$", "\\$")
+                   .replace("`", "\\`"))
+        pieces.append(f'"{escaped}"')
     return "".join(pieces)
 
 
