@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sample from '../../examples/traces/investigation-sample.json'
 import TraceWaterfall from './TraceWaterfall'
@@ -67,7 +67,12 @@ describe('链路瀑布图 PNG 导出', () => {
     render(<TraceWaterfall traceId={traceId} spans={cyclicSpans}/> )
 
     expect(screen.getByText(`${cyclicSpans.length}/${cyclicSpans.length} 个可见 span · 可收起父调用`)).toBeTruthy()
-    for (const span of cyclicSpans) expect(screen.getByText(`${span.service} · ${span.name}`)).toBeTruthy()
+    for (const span of cyclicSpans) {
+      const row = screen.getByRole('button', { name: `查看 ${span.name} 详情` })
+      const duration = (span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000
+      expect(within(row).getByText(span.name)).toBeTruthy()
+      expect(within(row).getByText(`${span.service} · ${duration.toFixed(2)} ms`)).toBeTruthy()
+    }
   })
 
   it('从真实 OTLP 样例按当前展开状态导出包含 trace、调用、耗时、父子关系和时间刻度的 PNG', async () => {
@@ -129,8 +134,12 @@ describe('链路瀑布图交互', () => {
       http_response: { row_count: 3 },
       events: [{ name: 'query.start', time_unix_nano: span.start_time_unix_nano + 1_000_000 }],
     } : span)
-    render(<TraceWaterfall traceId={traceId} spans={detailSpans}/> )
+    const unrelatedSpan: ServiceTraceSpan = { ...spans[0]!, span_id: '4444444444444444', name: 'GET /unused' }
+    render(<TraceWaterfall traceId={traceId} spans={[...detailSpans, unrelatedSpan]}/> )
 
+    expect(screen.getByText('GET /unused')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '收起 POST /checkout' }))
+    expect(screen.queryByText('orders query')).toBeNull()
     const filter = screen.getByRole('textbox', { name: '按跨度名称筛选' })
     fireEvent.change(filter, { target: { value: 'orders query' } })
     expect(screen.getByText('POST /checkout')).toBeTruthy()
@@ -147,8 +156,11 @@ describe('链路瀑布图交互', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
     expect((filter as HTMLInputElement).value).toBe('')
-    expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    const parentRow = screen.getByRole('button', { name: '查看 SELECT orders 详情' }).closest('.trace-waterfall-chart-row')
+    expect(parentRow?.id).toBe('trace-waterfall-span-2222222222222222')
+    expect(parentRow?.classList.contains('selected')).toBe(true)
+    expect(within(details).getByText('SELECT orders')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '收起 POST /checkout' }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('读取并创建、编辑、删除步骤排查注释', async () => {
@@ -158,17 +170,19 @@ describe('链路瀑布图交互', () => {
     render(<TraceWaterfall traceId={traceId} spans={spans} selectedSpanId={span.span_id}/> )
 
     await screen.findByText('此步骤还没有排查注释。')
+    await waitFor(() => expect(screen.queryByText('正在读取排查注释…')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: '添加注释' }))
     fireEvent.change(screen.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '观察到查询耗时偏高，检查数据库索引。' } })
     fireEvent.click(screen.getByRole('button', { name: '保存注释' }))
-    expect(await screen.findByText('观察到查询耗时偏高，检查数据库索引。')).toBeTruthy()
-    expect(screen.getByText(/创建于/)).toBeTruthy()
+    const note = await screen.findByRole('article')
+    expect(within(note).getByText('观察到查询耗时偏高，检查数据库索引。')).toBeTruthy()
+    expect(within(note).getByText(/创建于/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '编辑第 1 条排查注释' }))
     fireEvent.change(screen.getByRole('textbox', { name: '排查注释内容' }), { target: { value: '已确认缺少索引，补充后复测。' } })
     fireEvent.click(screen.getByRole('button', { name: '保存注释' }))
-    expect(await screen.findByText('已确认缺少索引，补充后复测。')).toBeTruthy()
-    expect(screen.getByText(/更新于/)).toBeTruthy()
+    expect(await within(note).findByText('已确认缺少索引，补充后复测。')).toBeTruthy()
+    expect(within(note).getByText(/更新于/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '删除第 1 条排查注释' }))
     await screen.findByText('此步骤还没有排查注释。')

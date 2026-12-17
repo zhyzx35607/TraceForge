@@ -1,7 +1,9 @@
 name: TraceForge verification
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 jobs:
   backend:
     runs-on: ${{ matrix.os }}
@@ -30,6 +32,9 @@ jobs:
           PYTEST_ADDOPTS: --junitxml=pytest-results.xml
       - if: always()
         run: python scripts/ci_pytest_summary.py pytest-results.xml
+      - name: Smoke current-head CI recovery
+        if: matrix.python == '3.12'
+        run: python scripts/smoke_current_head_ci_recovery.py
       - run: python -m traceforge evaluate
       - uses: actions/upload-artifact@v4
         with:

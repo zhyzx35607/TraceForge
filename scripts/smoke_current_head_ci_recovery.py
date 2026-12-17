@@ -8,11 +8,13 @@ import re
 import shlex
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from contextlib import closing
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -31,9 +33,9 @@ REPRO_SPAN_ID = "a" * 16
 class _ReplayHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.observed_path = self.path
-        body = b'{"replayed":true}'
+        body = '{"replayed":true,"message":"回放成功"}'.encode()
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -43,7 +45,7 @@ class _ReplayHandler(BaseHTTPRequestHandler):
 
 
 def request(base_url: str, path: str, *, method: str = "GET", body: object | None = None):
-    encoded = json.dumps(body).encode("utf-8") if body is not None else None
+    encoded = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = Request(base_url + path, data=encoded, method=method,
                   headers={"Content-Type": "application/json"} if encoded is not None else {})
     try:
@@ -71,6 +73,7 @@ def require(condition: bool, detail: str) -> None:
 
 
 def curl_argv(command: str, env: dict[str, str]) -> list[str]:
+    """Convert generated POSIX quoting to argv for the platform's cURL executable."""
     executable = shutil.which("curl")
     require(executable is not None, "curl is required to replay the generated request")
     arguments = shlex.split(command, comments=True)
@@ -161,7 +164,7 @@ def main() -> int:
                     annotation = {
                         "bookmarked": True,
                         "labels": ["database"],
-                        "note": "CI recovery smoke bookmark",
+                        "note": "CI recovery smoke 检查数据库查询耗时",
                         "severity": "high",
                     }
                     annotation_status, annotation_bytes = request(
@@ -182,6 +185,8 @@ def main() -> int:
                     require(len(matching_bookmarks) == 1, f"Expected exactly one saved bookmark: {bookmarks}")
                     saved_bookmark = matching_bookmarks[0]
                     require(saved_bookmark.get("duration_ms") == 70
+                            and saved_bookmark.get("service") == "订单数据库"
+                            and saved_bookmark.get("name") == "查询订单"
                             and saved_bookmark.get("note") == annotation["note"]
                             and saved_bookmark.get("severity") == "high",
                             f"Saved bookmark fields did not match the fixture: {saved_bookmark}")
@@ -225,14 +230,36 @@ def main() -> int:
                     replay_env = {**os.environ, "TRACEFORGE_REPLAY_SMOKE": "1"}
                     replay = subprocess.run(
                         curl_argv(curl_command, replay_env), check=False, capture_output=True, text=True,
-                        env=replay_env, timeout=10,
+                        encoding="utf-8", env=replay_env, timeout=10,
                     )
                     require(replay.returncode == 0,
                             f"Generated cURL failed ({replay.returncode}): {replay.stderr}")
                     require("HTTP 200" in replay.stdout,
                             f"Generated cURL did not report HTTP 200: {replay.stdout}")
+                    require("回放成功" in replay.stdout,
+                            f"Generated cURL did not preserve the UTF-8 response: {replay.stdout}")
                     require(replay_server.observed_path == "/api/health?source=trace_fixture",
                             f"Replay target received an unexpected request: {replay_server.observed_path}")
+
+                    db_uri = (data_dir / "state" / "traceforge.db").as_uri() + "?mode=ro"
+                    with closing(sqlite3.connect(db_uri, uri=True)) as db:
+                        import_audits = db.execute(
+                            "SELECT id,kind,accepted,rejected FROM trace_imports"
+                        ).fetchall()
+                        annotation_audits = db.execute(
+                            "SELECT payload FROM investigation_events "
+                            "WHERE object_type='span' AND object_id=? AND kind='span.annotation.updated'",
+                            (f"{BOOKMARK_TRACE_ID}/{BOOKMARK_SPAN_ID}",),
+                        ).fetchall()
+                    expected_import_audits = {
+                        result["import_id"]: ("trace.imported", result["accepted"], result["rejected"])
+                        for result in (imported, repro_imported)
+                    }
+                    require({row[0]: row[1:] for row in import_audits} == expected_import_audits,
+                            "Fixture imports did not persist their matching audit summaries")
+                    require(len(annotation_audits) == 1
+                            and json.loads(annotation_audits[0][0]).get("after") == annotation,
+                            "Bookmark update did not persist its matching UTF-8 annotation audit event")
 
                     report = {
                         "status": "passed",
@@ -246,8 +273,11 @@ def main() -> int:
                             "fixture": str(BOOKMARK_FIXTURE.relative_to(ROOT)),
                             "trace_id": BOOKMARK_TRACE_ID,
                             "span_id": BOOKMARK_SPAN_ID,
+                            "service": saved_bookmark["service"],
                             "duration_ms": saved_bookmark["duration_ms"],
+                            "utf8_roundtrip_verified": True,
                             "service_filter_verified": True,
+                            "audit_event_verified": True,
                         },
                         "request_replay": {
                             "fixture": str(REPRO_FIXTURE.relative_to(ROOT)),
@@ -259,9 +289,11 @@ def main() -> int:
                             "generated_curl_verified": True,
                             "executed": True,
                             "http_status": 200,
+                            "utf8_response_verified": True,
                         },
+                        "import_audits_verified": len(import_audits),
                     }
-                    print(json.dumps(report, ensure_ascii=False, indent=2))
+                    print(json.dumps(report, ensure_ascii=True, indent=2))
                 finally:
                     stop_process(process)
     finally:
