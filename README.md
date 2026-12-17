@@ -421,9 +421,12 @@ python -m ruff check traceforge tests scripts
 python -m pytest -q
 python -m traceforge evaluate
 (cd web && npm test && npm run build)
+python scripts/smoke_local.py
 ```
 
-PowerShell 中最后一行可改为依次执行 `Push-Location web`、`npm test`、`npm run build`、`Pop-Location`。CI 仍保留 Ubuntu/Windows × Python 3.11/3.12 后端矩阵、Ruff、完整 pytest 与 JUnit 汇总、离线机制评测、多语言回放报告对比、前端测试/类型检查/构建及安装后的 wheel 验收；本地单平台通过不等于整个矩阵通过。
+`smoke_local.py` 需在前端构建后运行。它启动隔离的本机服务，使用临时数据目录检查健康接口、构建后的首页和页面引用的静态资源；还会通过 HTTP 导入固定 OTLP 对比样例并核对比较结果，再执行明确标记的内置离线夹具回放，检查证据引用、摘要绑定的审批、隔离快照中的基线/补丁测试、审计事件和报告。结束时会停止服务并清理数据。该检查不调用模型、不验证 Docker，也不代表真实事故调查或一般补丁验证成功。
+
+PowerShell 中前端测试和构建步骤可改为依次执行 `Push-Location web`、`npm test`、`npm run build`、`Pop-Location`；构建完成后回到仓库根目录运行 `python scripts/smoke_local.py`。CI 仍保留 Ubuntu/Windows × Python 3.11/3.12 后端矩阵、Ruff、完整 pytest 与 JUnit 汇总、离线机制评测、多语言回放报告对比、前端测试/类型检查/构建及安装后的 wheel 验收；本地单平台通过不等于整个矩阵通过。
 
 跨平台故障排查：
 
