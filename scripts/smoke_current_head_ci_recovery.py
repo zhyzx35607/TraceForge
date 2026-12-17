@@ -88,6 +88,19 @@ def tail(path: Path, limit: int = 4000) -> str:
         return ""
 
 
+def stop_process(process: subprocess.Popen[bytes], timeout: float = 5) -> None:
+    try:
+        if process.poll() is None:
+            process.terminate()
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=timeout)
+
+
 def main() -> int:
     port = choose_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -250,13 +263,7 @@ def main() -> int:
                     }
                     print(json.dumps(report, ensure_ascii=False, indent=2))
                 finally:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
-                    process.wait(timeout=5)
+                    stop_process(process)
     finally:
         replay_server.shutdown()
         replay_server.server_close()
@@ -267,6 +274,7 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (OSError, RuntimeError, URLError, TimeoutError, json.JSONDecodeError) as error:
+    except (OSError, RuntimeError, URLError, TimeoutError, subprocess.TimeoutExpired,
+            json.JSONDecodeError) as error:
         print(f"CI recovery smoke failed: {error}", file=sys.stderr)
         raise SystemExit(1) from error

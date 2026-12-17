@@ -194,11 +194,19 @@ export API_TOKEN='在本机填写令牌'
 
 上面的 `repro-case-demo.json` 导入和执行步骤也可用于快速验证本地重放；请求详情中的生成结果应与样例记录一致。
 
-需要在当前工作树的真实 CLI 服务上进行快速回归时，可运行以下冒烟检查。它使用临时数据目录，通过真实 HTTP 请求验证 span 收藏、服务筛选，并将生成的 cURL 回放到本机临时 HTTP 接收端；整个过程不会调用 LLM：
+需要在当前工作树的真实 CLI 服务上进行快速回归时，可运行以下冒烟检查。脚本会启动临时 CLI 服务，导入慢、快链路和请求重放样例，通过真实 HTTP 请求验证 span 收藏、按服务筛选，并将生成的 cURL 回放到本机临时 HTTP 接收端；它使用临时数据目录和随机回环端口，结束后自动清理，整个过程不会调用 LLM，也不会修改样例或当前工作树：
 
 ```sh
 python scripts/smoke_current_head_ci_recovery.py
 ```
+
+Windows PowerShell 使用同一条 Python 命令即可：
+
+```powershell
+python .\scripts\smoke_current_head_ci_recovery.py
+```
+
+运行环境需要能在 `PATH` 中找到 `curl`。通过时输出的 JSON 会标记 `status` 为 `passed`，并列出收藏的 span、服务筛选和实际收到 HTTP 200 的重放请求；失败时脚本会输出服务日志片段和具体检查项。该检查适合在提交前快速复核当前 CLI，不能替代完整测试套件。
 
 ### 导出链路瀑布图 PNG
 
@@ -410,6 +418,14 @@ cd web
 npm test
 npm run build
 ```
+
+本轮请求重放和 span 收藏改动可先运行针对性回归：
+
+```sh
+python -m pytest -q tests/test_repro_cases.py tests/test_request_replay.py tests/test_span_bookmarks.py
+```
+
+这些测试直接调用 `curl` 可执行文件，不依赖 Bash；在 Windows PowerShell 中也使用同一条命令。若系统未安装或未将 `curl` 加入 `PATH`，请求重放测试和上述冒烟检查会明确失败，请先安装 `curl` 后重试。
 
 其他离线评测命令：
 
