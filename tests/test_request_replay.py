@@ -1,6 +1,9 @@
 import copy
 import json
 import os
+import re
+import shlex
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -14,6 +17,17 @@ from traceforge.config import Settings
 FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "investigation-sample.json"
 TRACE_ID = "a" * 32
 HTTP_SPAN_ID = "1" * 16
+
+
+def _curl_argv(command, env):
+    executable = shutil.which("curl")
+    assert executable, "curl is required to verify the generated replay command"
+    arguments = shlex.split(command, comments=True)
+    assert arguments.pop(0) == "curl"
+    return [executable, *(
+        re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda match: env[match.group(1)], argument)
+        for argument in arguments
+    )]
 
 
 def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkeypatch):
@@ -53,10 +67,18 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
         for secret in ("replay-auth-secret", "replay-cookie-secret", "replay-query-secret", "replay-body-secret"):
             assert secret not in command
 
-        subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
-            env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
+        env = {
+            **os.environ,
+            "API_TOKEN": "local-replay-auth",
+            "COOKIE": "local-replay-cookie",
+            "TOKEN": "local-replay-query",
+        }
+        replay = subprocess.run(
+            _curl_argv(command, env), check=False, capture_output=True, text=True,
+            env=env, timeout=10,
         )
+        assert replay.returncode == 0, replay.stderr
+        assert "HTTP 200" in replay.stdout
         assert server.observed == {
             "method": "POST",
             "path": "/orders?token=local-replay-query",

@@ -1,5 +1,7 @@
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -14,6 +16,17 @@ from traceforge.config import Settings
 from traceforge.request_replay import render_formats
 
 FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "repro-case-demo.json"
+
+
+def _curl_argv(command, env):
+    executable = shutil.which("curl")
+    assert executable, "curl is required to verify the generated replay command"
+    arguments = shlex.split(command, comments=True)
+    assert arguments.pop(0) == "curl"
+    return [executable, *(
+        re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda match: env[match.group(1)], argument)
+        for argument in arguments
+    )]
 
 
 def test_imported_http_trace_creates_runnable_case_formats(tmp_path):
@@ -104,7 +117,7 @@ def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monke
             env = os.environ.copy()
             env["API_TOKEN"] = secret
             replay = subprocess.run(
-                ["bash", "-e", "-c", command],
+                _curl_argv(command, env),
                 check=False,
                 capture_output=True,
                 text=True,
