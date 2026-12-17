@@ -25,27 +25,26 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+、Node.js 22+ 和 Git。以下示例适用于 macOS/Linux：先把 Git 已跟踪文件的当前内容复制到临时目录，再在副本中安装、构建和运行，避免在原工作树生成虚拟环境、依赖、构建产物或运行数据。未跟踪的新文件不会自动复制。
+从源码运行需要 Python 3.11+、uv、Node.js 22+、npm 和 Git。以下 macOS/Linux 示例将 Git 已跟踪文件复制到临时目录，在副本中安装、构建和运行；虚拟环境、依赖缓存、构建产物和运行数据也都保存在临时目录中。未跟踪的新文件不会自动复制。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
 TRACEFORGE_WORK="$(mktemp -d "$TMPDIR/traceforge-local.XXXXXX")"
 mkdir -p "$TRACEFORGE_WORK/source"
 git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$TRACEFORGE_WORK/source"
-export PIP_CACHE_DIR="$TRACEFORGE_WORK/pip-cache"
+export UV_CACHE_DIR="$TRACEFORGE_WORK/uv-cache"
 export npm_config_cache="$TRACEFORGE_WORK/npm-cache"
 export TRACEFORGE_DATA_DIR="$TRACEFORGE_WORK/data"
 cd "$TRACEFORGE_WORK/source"
-python3 -m venv "$TRACEFORGE_WORK/venv"
-. "$TRACEFORGE_WORK/venv/bin/activate"
-python -m pip install -e ".[dev]"
+uv sync --extra dev --locked
+source .venv/bin/activate
 (cd web && npm ci && npm run build)
 python -m traceforge serve
 ```
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
+打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要模型密钥或 Docker；验证器会在副本中运行测试，原始示例保持不变。
 
-保留这份临时目录后，后续进入该副本并激活其中的虚拟环境，再运行 `python -m traceforge serve` 即可启动。临时目录被清理时，其中的本地运行数据也会删除；不要把凭据或私有仓库内容复制进源码或提交记录。
+保留这份临时目录后，后续进入该副本并激活其中的 `.venv`，再运行 `python -m traceforge serve` 即可启动。临时目录被清理时，其中的本地运行数据也会删除；不要把凭据或私有仓库内容复制进源码或提交记录。
 
 Windows PowerShell 可这样启动：
 
@@ -59,14 +58,13 @@ git -c core.quotepath=false ls-files | ForEach-Object {
     New-Item -ItemType Directory -Force (Split-Path -Parent $destination) | Out-Null
     Copy-Item -LiteralPath $_ -Destination $destination
 }
-$env:PIP_CACHE_DIR = Join-Path $traceforgeWork 'pip-cache'
+$env:UV_CACHE_DIR = Join-Path $traceforgeWork 'uv-cache'
 $env:npm_config_cache = Join-Path $traceforgeWork 'npm-cache'
 $env:TRACEFORGE_DATA_DIR = Join-Path $traceforgeWork 'data'
 Set-Location $traceforgeSource
-$traceforgeVenv = Join-Path $traceforgeWork 'venv'
-python -m venv $traceforgeVenv
-& "$traceforgeVenv\Scripts\Activate.ps1"
-python -m pip install -e ".[dev]"
+uv sync --extra dev --locked
+if ($LASTEXITCODE -ne 0) { throw 'uv sync failed' }
+& .\.venv\Scripts\Activate.ps1
 Push-Location web
 npm ci
 npm run build
@@ -414,24 +412,35 @@ docker compose up --build
 
 ## 验证
 
-在上述临时源码副本和虚拟环境中执行当前平台的后端与前端检查；多语言测试还需要 Go 1.24 和 Rust/Cargo。Windows 需要安装 Git for Windows，其 Git Bash 用于实际执行生成的 cURL 命令。
+进入上述临时源码副本并激活 `.venv` 后，可运行基础检查。后端测试还需要 Go 1.24 和 Rust/Cargo；Windows 需要安装 Git for Windows，其 Git Bash 用于实际执行生成的 cURL 命令。
 
 ```sh
 python -m ruff check traceforge tests scripts
 python -m pytest -q
-python -m traceforge evaluate
 (cd web && npm test && npm run build)
+```
+
+`npm test` 运行前端测试，`npm run build` 同时执行 TypeScript 类型检查和生产构建。
+
+构建前端后，可运行以下扩展离线检查：
+
+```sh
+python -m traceforge evaluate
+python -m traceforge retrieval-evaluate
+python -m traceforge benchmark --mode oracle
 python scripts/smoke_local.py
 ```
 
-`smoke_local.py` 需在前端构建后运行。它启动隔离的本机服务，使用临时数据目录检查健康接口、构建后的首页和页面引用的静态资源；还会通过 HTTP 导入固定 OTLP 对比样例并核对比较结果，再执行明确标记的内置离线夹具回放，检查证据引用、摘要绑定的审批、隔离快照中的基线/补丁测试、审计事件和报告。结束时会停止服务并清理数据。该检查不调用模型、不验证 Docker，也不代表真实事故调查或一般补丁验证成功。
+`smoke_local.py` 启动隔离的本机服务，使用临时数据目录检查健康接口、构建后的首页和静态资源；还会通过 HTTP 导入固定 OTLP 对比样例并核对比较结果，再执行明确标记的内置离线夹具回放，检查证据引用、摘要绑定的审批、隔离快照中的基线/补丁测试、审计事件和报告。结束时会停止服务并清理数据。离线评测和回放不调用模型，也不证明模型能力、真实事故调查结果或一般补丁验证成功。
 
-PowerShell 中前端测试和构建步骤可改为依次执行 `Push-Location web`、`npm test`、`npm run build`、`Pop-Location`；构建完成后回到仓库根目录运行 `python scripts/smoke_local.py`。CI 仍保留 Ubuntu/Windows × Python 3.11/3.12 后端矩阵、Ruff、完整 pytest 与 JUnit 汇总、离线机制评测、多语言回放报告对比、前端测试/类型检查/构建及安装后的 wheel 验收；本地单平台通过不等于整个矩阵通过。
+PowerShell 中可运行 `& .\.venv\Scripts\python.exe -m ruff check traceforge tests scripts` 和 `& .\.venv\Scripts\python.exe -m pytest -q`，再进入 `web/` 依次执行 `npm test` 和 `npm run build`。扩展验收命令前加 `& .\.venv\Scripts\python.exe`，并从仓库根目录运行 `scripts/smoke_local.py`。CI 还覆盖 Ubuntu/Windows × Python 3.11/3.12 后端矩阵、Ruff、完整 pytest 与 JUnit 汇总、离线机制评测、多语言回放报告对比、前端测试/类型检查/构建及安装后的 wheel 验收；本地单平台通过不等于整个矩阵通过。
 
 跨平台故障排查：
 
-- **UTF-8 夹具。** 包含中文的 JSON 不能依赖平台默认编码；`test_span_bookmarks` 以 `read_text(encoding="utf-8")` 显式读取。设置全局 `PYTHONUTF8` 不能替代文件读取处的修复。
-- **Windows Bash。** PATH 中的 `bash.exe` 可能是需要 WSL 发行版的入口，而非 Git Bash。cURL 回放测试通过共享 `bash_executable` 夹具定位 Git for Windows 的 `bin/bash.exe` 或 `usr/bin/bash.exe`，找不到就明确失败，不跳过真实 HTTP 回放。可用 `& 'C:\Program Files\Git\bin\bash.exe' --version` 检查常见安装位置。
+- **Windows UTF-8 夹具。** 包含中文的 JSON 不能依赖平台默认编码；`test_span_bookmarks` 以 `read_text(encoding="utf-8")` 显式读取。设置全局 `PYTHONUTF8` 不能替代文件读取处的修复。
+- **Windows Git Bash。** PATH 中的 `bash.exe` 可能是需要 WSL 发行版的入口，而非 Git Bash。cURL 回放测试通过共享 `bash_executable` 夹具，从 Git for Windows 安装位置查找 `bin/bash.exe` 或 `usr/bin/bash.exe`，找不到时明确失败，不跳过真实 HTTP 回放。可用 `& 'C:\Program Files\Git\bin\bash.exe' --version` 检查常见安装位置。
+- **服务请求详情。** 选择服务后，详情列表只显示该服务匹配到的请求；计时数据尚未返回时不再回退到整条 Trace 的所有跨度，避免筛选结果短暂显示为未筛选内容。
+- **前端测试定位。** `userEvent.setup()` 会初始化剪贴板，因此复制功能测试先创建 user-event 实例，再替换剪贴板；重复出现的跨度文本则限定在“请求详情”区域或对应瀑布图行中断言，避免命中页面其他视图中的同名内容。
 - **前端依赖。** 若提示 `tsc: not found`，先在临时副本的 `web/` 中执行 `npm ci`；不要删除类型检查、构建或测试门禁来规避失败。
 
 如需验证构建并安装后的 wheel，可从原仓库根目录运行以下 macOS/Linux 命令。它复制当前已跟踪的源码，包含 `setup.py`、`MANIFEST.in`、许可证、演示和基准夹具，再在临时副本构建前端、sdist 和 wheel；所有依赖、缓存、构建产物与报告都位于临时目录。安装后的验收使用 CI 同一份 `scripts/smoke_release.py`，而不是从源码目录导入后端。
