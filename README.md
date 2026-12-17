@@ -25,12 +25,19 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+、Node.js 22+ 和 Git。以下示例适用于 macOS/Linux：先把 Git 已跟踪文件的当前内容复制到临时目录，再在副本中安装、构建和运行，避免在原工作树生成虚拟环境、依赖、构建产物或运行数据。未跟踪的新文件不会自动复制。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
+TRACEFORGE_WORK="$(mktemp -d "$TMPDIR/traceforge-local.XXXXXX")"
+mkdir -p "$TRACEFORGE_WORK/source"
+git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$TRACEFORGE_WORK/source"
+export PIP_CACHE_DIR="$TRACEFORGE_WORK/pip-cache"
+export npm_config_cache="$TRACEFORGE_WORK/npm-cache"
+export TRACEFORGE_DATA_DIR="$TRACEFORGE_WORK/data"
+cd "$TRACEFORGE_WORK/source"
+python3 -m venv "$TRACEFORGE_WORK/venv"
+. "$TRACEFORGE_WORK/venv/bin/activate"
 python -m pip install -e ".[dev]"
 (cd web && npm ci && npm run build)
 python -m traceforge serve
@@ -38,20 +45,32 @@ python -m traceforge serve
 
 打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
 
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
+保留这份临时目录后，后续进入该副本并激活其中的虚拟环境，再运行 `python -m traceforge serve` 即可启动。临时目录被清理时，其中的本地运行数据也会删除；不要把凭据或私有仓库内容复制进源码或提交记录。
 
 Windows PowerShell 可这样启动：
 
 ```powershell
 if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
+$traceforgeWork = Join-Path $env:TMPDIR ('traceforge-local-' + [guid]::NewGuid().ToString('N'))
+$traceforgeSource = Join-Path $traceforgeWork 'source'
+New-Item -ItemType Directory -Force $traceforgeSource | Out-Null
+git -c core.quotepath=false ls-files | ForEach-Object {
+    $destination = Join-Path $traceforgeSource $_
+    New-Item -ItemType Directory -Force (Split-Path -Parent $destination) | Out-Null
+    Copy-Item -LiteralPath $_ -Destination $destination
+}
+$env:PIP_CACHE_DIR = Join-Path $traceforgeWork 'pip-cache'
+$env:npm_config_cache = Join-Path $traceforgeWork 'npm-cache'
+$env:TRACEFORGE_DATA_DIR = Join-Path $traceforgeWork 'data'
+Set-Location $traceforgeSource
+$traceforgeVenv = Join-Path $traceforgeWork 'venv'
 python -m venv $traceforgeVenv
 & "$traceforgeVenv\Scripts\Activate.ps1"
 python -m pip install -e ".[dev]"
-cd web
+Push-Location web
 npm ci
 npm run build
-cd ..
+Pop-Location
 python -m traceforge serve
 ```
 
@@ -395,23 +414,54 @@ docker compose up --build
 
 ## 验证
 
-按 CI 执行后端与前端检查：
+在上述临时源码副本和虚拟环境中执行当前平台的后端与前端检查；多语言测试还需要 Go 1.24 和 Rust/Cargo。Windows 需要安装 Git for Windows，其 Git Bash 用于实际执行生成的 cURL 命令。
 
 ```sh
 python -m ruff check traceforge tests scripts
 python -m pytest -q
-cd web
-npm test
-npm run build
+python -m traceforge evaluate
+(cd web && npm test && npm run build)
 ```
 
-其他离线评测命令：
+PowerShell 中最后一行可改为依次执行 `Push-Location web`、`npm test`、`npm run build`、`Pop-Location`。CI 仍保留 Ubuntu/Windows × Python 3.11/3.12 后端矩阵、Ruff、完整 pytest 与 JUnit 汇总、离线机制评测、多语言回放报告对比、前端测试/类型检查/构建及安装后的 wheel 验收；本地单平台通过不等于整个矩阵通过。
+
+跨平台故障排查：
+
+- **UTF-8 夹具。** 包含中文的 JSON 不能依赖平台默认编码；`test_span_bookmarks` 以 `read_text(encoding="utf-8")` 显式读取。设置全局 `PYTHONUTF8` 不能替代文件读取处的修复。
+- **Windows Bash。** PATH 中的 `bash.exe` 可能是需要 WSL 发行版的入口，而非 Git Bash。cURL 回放测试通过共享 `bash_executable` 夹具定位 Git for Windows 的 `bin/bash.exe` 或 `usr/bin/bash.exe`，找不到就明确失败，不跳过真实 HTTP 回放。可用 `& 'C:\Program Files\Git\bin\bash.exe' --version` 检查常见安装位置。
+- **前端依赖。** 若提示 `tsc: not found`，先在临时副本的 `web/` 中执行 `npm ci`；不要删除类型检查、构建或测试门禁来规避失败。
+
+如需验证构建并安装后的 wheel，可从原仓库根目录运行以下 macOS/Linux 命令。它复制当前已跟踪的源码，包含 `setup.py`、`MANIFEST.in`、许可证、演示和基准夹具，再在临时副本构建前端、sdist 和 wheel；所有依赖、缓存、构建产物与报告都位于临时目录。安装后的验收使用 CI 同一份 `scripts/smoke_release.py`，而不是从源码目录导入后端。
+
+```sh
+SMOKE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/traceforge-wheel-smoke.XXXXXX")"
+mkdir -p "$SMOKE_DIR/source"
+git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$SMOKE_DIR/source"
+export PIP_CACHE_DIR="$SMOKE_DIR/pip-cache"
+export npm_config_cache="$SMOKE_DIR/npm-cache"
+(cd "$SMOKE_DIR/source/web" && npm ci && npm run build)
+python -m venv "$SMOKE_DIR/build-env"
+"$SMOKE_DIR/build-env/bin/python" -m pip install build
+(
+  cd "$SMOKE_DIR/source"
+  TMPDIR="$SMOKE_DIR" "$SMOKE_DIR/build-env/bin/python" -m build --outdir "$SMOKE_DIR/dist"
+)
+python -m venv "$SMOKE_DIR/runtime-env"
+"$SMOKE_DIR/runtime-env/bin/python" -m pip install "$SMOKE_DIR"/dist/*.whl
+"$SMOKE_DIR/build-env/bin/python" "$SMOKE_DIR/source/scripts/smoke_release.py" \
+  --python "$SMOKE_DIR/runtime-env/bin/python" --report "$SMOKE_DIR/release-report.json"
+```
+
+该脚本启动真实本地 HTTP 服务，检查打包后的前端静态资源、审批门禁、基线失败与补丁后通过的测试观察、报告下载及摘要；报告保存在 `release-report.json`。其中的演示和 Oracle 都明确标记为离线回放，不代表模型能力、真实浏览器交互或 Docker 验证。
+
+其他离线评测命令（在临时源码副本中运行）：
 
 ```sh
 python -m traceforge evaluate
 python -m traceforge retrieval-evaluate
 python -m traceforge benchmark --mode oracle
-python -m traceforge incidents-verify --report docs/benchmark-60.md
+python -m traceforge incidents-verify --report "$TRACEFORGE_WORK/benchmark-60.md"
+diff -u docs/benchmark-60.md "$TRACEFORGE_WORK/benchmark-60.md"
 ```
 
 `evaluate` 检查证据校验、审批、权限边界和验证流程等机制，不是模型准确率测试。60 案例多语言基准是固定夹具回放，不代表真实模型调查成功率。模型和 Docker 可用时，可用 `python -m traceforge benchmark --mode live --case unit_conversion` 运行单个真实模型案例。
