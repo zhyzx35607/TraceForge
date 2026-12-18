@@ -25,35 +25,104 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+、Node.js 22+ 和 npm。构建前端静态文件并通过 TraceForge 服务访问，适合日常使用；前端开发时可启动 Vite 热更新服务器。以下命令均从仓库根目录执行。
 
-```sh
-export TMPDIR="${TMPDIR:-/tmp}"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
-python -m pip install -e ".[dev]"
-(cd web && npm ci && npm run build)
-python -m traceforge serve
-```
+### Windows PowerShell 安装
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
-
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
-
-Windows PowerShell 可这样启动：
+在 PowerShell 中创建并启用虚拟环境，安装后端开发依赖，随后安装前端依赖并构建：
 
 ```powershell
-if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
-python -m venv $traceforgeVenv
+$traceforgeVenv = Join-Path $env:TEMP 'traceforge-venv'
+py -3.11 -m venv $traceforgeVenv
 & "$traceforgeVenv\Scripts\Activate.ps1"
+python -m pip install -e ".[dev]"
+Push-Location web
+npm ci
+npm run build
+Pop-Location
+```
+
+如果系统尚未安装 Python Launcher，可将创建命令替换为 `python -m venv $traceforgeVenv`。如果 PowerShell 阻止激活脚本，可在当前终端为当前用户允许本地脚本后重新激活：`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`。
+
+### macOS/Linux 安装
+
+在系统临时目录创建并启用虚拟环境，安装后端和前端依赖并构建：
+
+```sh
+traceforge_venv="${TMPDIR:-/tmp}/traceforge-venv"
+python3 -m venv "$traceforge_venv"
+. "$traceforge_venv/bin/activate"
 python -m pip install -e ".[dev]"
 cd web
 npm ci
 npm run build
 cd ..
-python -m traceforge serve
 ```
+
+### 启动构建后的应用
+
+在仓库根目录和已激活的虚拟环境中运行：
+
+```sh
+python -m traceforge serve --host 127.0.0.1 --port 8710
+```
+
+浏览器访问 <http://127.0.0.1:8710>。选择“离线演示”可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
+
+### 前端开发模式
+
+开发时先在终端 A 从仓库根目录启动后端：
+
+```powershell
+python -m traceforge serve --host 127.0.0.1 --port 8710
+```
+
+再在终端 B 从仓库根目录启动前端开发服务器：
+
+```powershell
+Push-Location web
+npm run dev
+```
+
+开发服务器默认监听 `127.0.0.1:5173`，在浏览器访问 <http://127.0.0.1:5173>。Vite 会将 `/api` 请求代理到 `127.0.0.1:8710`。退出开发服务器后，在终端 B 运行 `Pop-Location` 返回仓库根目录。
+
+在 macOS/Linux 上的终端 B 使用以下命令启动 Vite：
+
+```sh
+cd web
+npm run dev
+```
+
+### 复现与修复后验证前端
+
+启动前后端后，打开 <http://127.0.0.1:5173>，使用“服务地图”导入仓库中的固定链路样例，例如 `examples/traces/investigation-sample.json`，然后按对应问题的页面操作复现。若要确认样例导入和页面加载，可在已启动的后端终端中执行：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/investigation-sample.json
+```
+
+可用真实本地服务验证导入后的 Trace 详情 API：
+
+```sh
+python scripts/smoke_trace_view_recovery.py
+```
+
+脚本在临时目录启动独立服务，将数据目录、临时文件目录都指向该临时位置，并使用随机 loopback 端口；结束时关闭服务并清理临时目录。它会导入 `examples/traces/investigation-sample.json`，断言导入返回 201、接受 3 个 spans 且拒绝数为 0，再查询 Trace 详情并确认包含 `POST /checkout`、`SELECT orders` 和 `orders query`。对 `SELECT orders` 还会检查 span ID 和父 span ID、错误状态码、错误标记，以及 `database timeout` 状态消息。一次实跑返回码为 0，输出 `status: passed`、`accepted_spans: 3`、`trace_detail_spans: 3`，并报告了失败 span 的状态码 `2` 和错误信息。
+
+前端代码修复后，在仓库根目录执行以下检查。构建用于确认 TypeScript 检查通过并生成生产静态文件，完成后可启动后端并访问 <http://127.0.0.1:8710> 检查构建版本：
+
+```powershell
+Push-Location web
+npm ci
+npm test
+npm run build
+Pop-Location
+python -m pytest -q
+```
+
+`npm test` 运行前端 Vitest 测试，`npm run build` 执行 TypeScript 检查和 Vite 生产构建，`python -m pytest -q` 运行后端测试。若仅修改前端，可至少运行前两项；交付前仍按仓库要求运行完整后端测试。
 
 ## 保存和分享链路查询
 
