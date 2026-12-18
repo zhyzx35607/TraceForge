@@ -16,6 +16,21 @@ from traceforge.request_replay import render_formats
 FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "repro-case-demo.json"
 
 
+def _bash_executable():
+    if os.name != "nt":
+        executable = shutil.which("bash")
+        assert executable, "bash is required to verify the generated replay command"
+        return executable
+
+    git_executable = shutil.which("git")
+    assert git_executable, "Git for Windows is required to verify the generated replay command"
+    for directory in Path(git_executable).resolve().parents:
+        for candidate in (directory / "bin" / "bash.exe", directory / "usr" / "bin" / "bash.exe"):
+            if candidate.is_file():
+                return str(candidate)
+    raise AssertionError("Git Bash was not found alongside the Git for Windows installation")
+
+
 def test_imported_http_trace_creates_runnable_case_formats(tmp_path):
     app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
     with TestClient(app) as client:
@@ -104,7 +119,7 @@ def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monke
             env = os.environ.copy()
             env["API_TOKEN"] = secret
             replay = subprocess.run(
-                ["bash", "-e", "-c", command],
+                [_bash_executable(), "-e", "-c", command],
                 check=False,
                 capture_output=True,
                 text=True,

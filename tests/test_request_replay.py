@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -14,6 +15,21 @@ from traceforge.config import Settings
 FIXTURE = Path(__file__).parents[1] / "examples" / "traces" / "investigation-sample.json"
 TRACE_ID = "a" * 32
 HTTP_SPAN_ID = "1" * 16
+
+
+def _bash_executable():
+    if os.name != "nt":
+        executable = shutil.which("bash")
+        assert executable, "bash is required to verify the generated replay command"
+        return executable
+
+    git_executable = shutil.which("git")
+    assert git_executable, "Git for Windows is required to verify the generated replay command"
+    for directory in Path(git_executable).resolve().parents:
+        for candidate in (directory / "bin" / "bash.exe", directory / "usr" / "bin" / "bash.exe"):
+            if candidate.is_file():
+                return str(candidate)
+    raise AssertionError("Git Bash was not found alongside the Git for Windows installation")
 
 
 def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkeypatch):
@@ -54,7 +70,7 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
             assert secret not in command
 
         subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
+            [_bash_executable(), "-c", command], check=True, capture_output=True, text=True,
             env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
         )
         assert server.observed == {

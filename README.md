@@ -93,36 +93,39 @@ cd web
 npm run dev
 ```
 
-### 复现与修复后验证前端
+### Trace 详情恢复：Windows 复现与修复验证
 
-启动前后端后，打开 <http://127.0.0.1:5173>，使用“服务地图”导入仓库中的固定链路样例，例如 `examples/traces/investigation-sample.json`，然后按对应问题的页面操作复现。若要确认样例导入和页面加载，可在已启动的后端终端中执行：
-
-```sh
-curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
-  -H 'Content-Type: application/json' \
-  --data-binary @examples/traces/investigation-sample.json
-```
-
-可用真实本地服务验证导入后的 Trace 详情 API：
-
-```sh
-python scripts/smoke_trace_view_recovery.py
-```
-
-脚本在临时目录启动独立服务，将数据目录、临时文件目录都指向该临时位置，并使用随机 loopback 端口；结束时关闭服务并清理临时目录。它会导入 `examples/traces/investigation-sample.json`，断言导入返回 201、接受 3 个 spans 且拒绝数为 0，再查询 Trace 详情并确认包含 `POST /checkout`、`SELECT orders` 和 `orders query`。对 `SELECT orders` 还会检查 span ID 和父 span ID、错误状态码、错误标记，以及 `database timeout` 状态消息。一次实跑返回码为 0，输出 `status: passed`、`accepted_spans: 3`、`trace_detail_spans: 3`，并报告了失败 span 的状态码 `2` 和错误信息。
-
-前端代码修复后，在仓库根目录执行以下检查。构建用于确认 TypeScript 检查通过并生成生产静态文件，完成后可启动后端并访问 <http://127.0.0.1:8710> 检查构建版本：
+在仓库根目录打开两个 PowerShell 终端。终端 A 启动后端，终端 B 启动前端开发服务器：
 
 ```powershell
+# 终端 A
+python -m traceforge serve --host 127.0.0.1 --port 8710
+
+# 终端 B
+Push-Location web
+npm run dev
+```
+
+打开 <http://127.0.0.1:5173>，在“服务地图”导入 `examples/traces/investigation-sample.json` 并打开 Trace；应能看到 `POST /checkout`、`SELECT orders` 和 `orders query`，其中 `SELECT orders` 带有 `database timeout` 错误详情。也可在仓库根目录运行独立 API 冒烟检查：
+
+```powershell
+python -X utf8 scripts/smoke_trace_view_recovery.py
+```
+
+该脚本会在临时目录和随机 loopback 端口启动独立服务、导入同一固定样例，并验证 Trace 详情中的 3 个 spans 及失败 span 状态；不会使用当前工作区数据，也不依赖另一个终端中启动的服务。
+
+修复后在仓库根目录验证 Windows 后端和前端：
+
+```powershell
+python -X utf8 -m pytest -q
 Push-Location web
 npm ci
 npm test
 npm run build
 Pop-Location
-python -m pytest -q
 ```
 
-`npm test` 运行前端 Vitest 测试，`npm run build` 执行 TypeScript 检查和 Vite 生产构建，`python -m pytest -q` 运行后端测试。若仅修改前端，可至少运行前两项；交付前仍按仓库要求运行完整后端测试。
+`-X utf8` 与仓库的 `scripts/verify.ps1` 一致；`npm test` 运行 Vitest，`npm run build` 执行 TypeScript 检查和 Vite 生产构建。
 
 ## 保存和分享链路查询
 
