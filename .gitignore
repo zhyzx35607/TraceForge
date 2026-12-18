@@ -17,6 +17,7 @@ pytest-results.xml
 !.env.example
 .traceforge/
 node_modules/
+/web/node_modules.*/
 web/.cache/
 web/.npm-cache/
 web/dist/
