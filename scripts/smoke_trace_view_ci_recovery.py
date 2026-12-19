@@ -65,8 +65,11 @@ def otlp_fixture() -> dict:
     }
 
 
-def request(base_url: str, path: str, *, method: str = "GET", body: object | None = None):
-    encoded = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+def request(base_url: str, path: str, *, method: str = "GET", body: object | bytes | None = None):
+    if isinstance(body, bytes):
+        encoded = body
+    else:
+        encoded = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = Request(
         base_url + path,
         data=encoded,
@@ -214,11 +217,14 @@ def main() -> int:
     base_url = f"http://127.0.0.1:{port}"
     fixture = otlp_fixture()
     with tempfile.TemporaryDirectory(prefix="TraceForge 恢复冒烟 ") as data_dir:
+        fixture_path = Path(data_dir) / "OTLP 订单链路 fixture.json"
+        fixture_path.write_text(json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
+        fixture_bytes = fixture_path.read_bytes()
         process = start_service(data_dir, port)
         try:
             wait_for_service(process, base_url)
             import_status, import_body = request(
-                base_url, "/api/traces/import", method="POST", body=fixture,
+                base_url, "/api/traces/import", method="POST", body=fixture_bytes,
             )
             imported = json.loads(import_body)
             assert import_status == 201, imported
@@ -245,7 +251,7 @@ def main() -> int:
         "重启后详情跨度数": len(persisted_detail["spans"]),
         "重启后瀑布图行数": len(persisted_detail["waterfall"]["rows"]),
     }
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(report, ensure_ascii=True, indent=2))
     return 0
 
 

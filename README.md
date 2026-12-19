@@ -40,58 +40,72 @@ python -m traceforge serve
 
 环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
 
-Windows PowerShell 可这样启动：
+Windows PowerShell 可在仓库根目录这样启动。命令直接调用虚拟环境中的解释器，因此每一步使用的 Python 都明确指向同一个环境。
 
 ```powershell
-if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
-python -m venv $traceforgeVenv
-& "$traceforgeVenv\Scripts\Activate.ps1"
-python -m pip install -e ".[dev]"
-cd web
-npm ci
-npm run build
-cd ..
-python -m traceforge serve
+$traceforgeTemp = [System.IO.Path]::GetTempPath()
+$traceforgeVenv = Join-Path $traceforgeTemp 'traceforge-venv'
+py -3.12 --version
+py -3.12 -m venv $traceforgeVenv
+$python = Join-Path $traceforgeVenv 'Scripts\python.exe'
+& $python -m pip install -e ".[dev]"
+Push-Location web
+try {
+    npm ci
+    npm run build
+}
+finally {
+    Pop-Location
+}
+& $python -m traceforge serve
 ```
 
 ### Windows Python 测试复验
 
-安装 Python 3.11 和 3.12，并确保命令 `py` 可用。在仓库根目录用 PowerShell 分别创建环境、安装开发依赖并运行完整测试与恢复冒烟脚本。
+CI 后端矩阵覆盖 Windows Python 3.11 和 3.12。安装这两个版本并确保命令 `py` 可用后，在仓库根目录用 PowerShell 分别创建环境、安装开发依赖、运行完整测试和恢复冒烟脚本。
 
 ```powershell
-$pythonMatrixTemp = if ($env:TMPDIR) { $env:TMPDIR } else { [System.IO.Path]::GetTempPath() }
+$pythonMatrixTemp = [System.IO.Path]::GetTempPath()
+
 $venv311 = Join-Path $pythonMatrixTemp 'traceforge-py311'
 py -3.11 --version
 py -3.11 -m venv $venv311
-& (Join-Path $venv311 'Scripts\Activate.ps1')
-python -m pip install -e ".[dev]"
-python -m pytest -q
-python scripts/smoke_trace_view_ci_recovery.py
-deactivate
+$python311 = Join-Path $venv311 'Scripts\python.exe'
+& $python311 -m pip install -e ".[dev]"
+& $python311 -m pytest -q
+& $python311 scripts/smoke_trace_view_ci_recovery.py
 
 $venv312 = Join-Path $pythonMatrixTemp 'traceforge-py312'
 py -3.12 --version
 py -3.12 -m venv $venv312
-& (Join-Path $venv312 'Scripts\Activate.ps1')
-python -m pip install -e ".[dev]"
-python -m pytest -q
-python scripts/smoke_trace_view_ci_recovery.py
-deactivate
+$python312 = Join-Path $venv312 'Scripts\python.exe'
+& $python312 -m pip install -e ".[dev]"
+& $python312 -m pytest -q
+& $python312 scripts/smoke_trace_view_ci_recovery.py
 ```
 
-#### 已定位的 Windows CI 失败
+恢复冒烟脚本通过真实 CLI 启动服务，经 HTTP 导入合成 OTLP 链路，停止并重启服务后再次检查搜索、详情和瀑布图数据。
 
-失败的 Push 运行 `50472297208` 和 Pull Request 运行 `50472304234` 均使用提交 `da921c386a89d81b1b069b7d0cef80e5ee854e0f`。每次运行中，Windows Python 3.11 作业（作业 `155735912413`、`155735934721`）与 Python 3.12 作业（作业 `155735912483`、`155735934804`）都在 `python -m pytest -q` 失败。官方作业注释显示，两版 Python 的共同报错都是 `tests/test_span_bookmarks.py` 中读取 UTF-8 中文追踪夹具时调用未指定编码的 `Path.read_text()`，Windows 默认 CP1252 无法解码字节 `0x8d`，抛出 `UnicodeDecodeError`。Python 3.11.9 和 3.12.10 的标准库行号不同，根因相同。
+#### Windows CI 失败记录与复验
 
-可用以下命令单独复验该测试，再运行完整矩阵命令：
+失败的 Push 运行 `50472297208` 和 Pull Request 运行 `50472304234` 均使用提交 `da921c386a89d81b1b069b7d0cef80e5ee854e0f`。两个运行中的 Windows Python 3.11 作业（`155735912413`、`155735934721`）和 Python 3.12 作业（`155735912483`、`155735934804`）均在 `python -m pytest -q` 失败。公开作业注释列出三个失败用例：
+
+- `tests/test_span_bookmarks.py::test_bookmark_list_filter_reopen_and_unbookmark_real_trace` 调用未指定编码的 `Path.read_text()` 读取 UTF-8 中文夹具，Windows 默认 CP1252 无法解码字节 `0x8d`，抛出 `UnicodeDecodeError`。Python 3.11.9 与 3.12.10 的 traceback 标准库行号不同，报错根因相同。夹具读取已显式指定 UTF-8。
+- `tests/test_request_replay.py::test_imported_trace_request_produces_redacted_copyable_curl` 的 `bash -c` 子进程执行生成的 cURL 命令时退出码为 1，pytest 收到 `subprocess.CalledProcessError`。
+- `tests/test_repro_cases.py::test_curl_from_imported_trace_replays_with_environment_token` 检查生成命令的子进程退出码时得到 1，而预期为 0。
+
+后两项在两个 Python 版本的 Windows 作业中都失败。现有公开注释没有提供足以确认其根因的完整子进程错误输出，不能据此判断是命令生成、Bash 环境还是其他问题。下载 Push 运行日志的 Actions API 返回 `403 Must have admin rights to Repository`，`gh auth status` 显示当前 CLI 未登录；原始日志未取得，因此这两项尚未完成根因定位与修复。两个运行编号、提交 SHA、作业编号和以上实际注释错误均已记录，未将日志不可见时的推测写成修复结论。
+
+完成两个环境创建后，可分别用以下命令复验三个失败用例和完整矩阵：
 
 ```powershell
-python -m pytest -q tests/test_span_bookmarks.py::test_bookmark_list_filter_reopen_and_unbookmark_real_trace
-python -m pytest -q
+& $python311 -m pytest -q tests/test_span_bookmarks.py::test_bookmark_list_filter_reopen_and_unbookmark_real_trace tests/test_request_replay.py::test_imported_trace_request_produces_redacted_copyable_curl tests/test_repro_cases.py::test_curl_from_imported_trace_replays_with_environment_token
+& $python311 -m pytest -q
+& $python312 -m pytest -q tests/test_span_bookmarks.py::test_bookmark_list_filter_reopen_and_unbookmark_real_trace tests/test_request_replay.py::test_imported_trace_request_produces_redacted_copyable_curl tests/test_repro_cases.py::test_curl_from_imported_trace_replays_with_environment_token
+& $python312 -m pytest -q
 ```
 
-现已将夹具读取编码明确设为 UTF-8。工作区可访问 GitHub Actions 的失败作业注释，但下载原始日志归档受 GitHub API 限流阻止，且 `gh` 未登录；因此本说明只记录已公开注释证实的失败，不推断其他潜在失败。这里的本机验证和冒烟结果不能替代修复提交在 Windows Python 3.11、3.12 上的 CI 结果。
+本机验证与恢复冒烟不能替代修复提交在 Windows Python 3.11、3.12 上通过完整 pytest 矩阵及其余必需 CI 作业。
 
 ## 保存和分享链路查询
 
