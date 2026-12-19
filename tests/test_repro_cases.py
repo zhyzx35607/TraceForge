@@ -9,6 +9,7 @@ from threading import Thread
 
 from fastapi.testclient import TestClient
 
+from _ci_helpers import bash_executable
 from traceforge.api import create_app
 from traceforge.config import Settings
 from traceforge.request_replay import render_formats
@@ -104,7 +105,7 @@ def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monke
             env = os.environ.copy()
             env["API_TOKEN"] = secret
             replay = subprocess.run(
-                ["bash", "-e", "-c", command],
+                [bash_executable(), "-e", "-c", command],
                 check=False,
                 capture_output=True,
                 text=True,

@@ -405,6 +405,15 @@ npm test
 npm run build
 ```
 
+Windows PowerShell 可在已信任的工作区、仓库根目录本机复现后端 pytest（首次运行会安装开发依赖）：
+
+```powershell
+$traceforgeVenv = Join-Path $env:TEMP 'traceforge-pytest-venv'
+python -m venv $traceforgeVenv
+& "$traceforgeVenv\Scripts\python.exe" -m pip install -e ".[dev]"
+& "$traceforgeVenv\Scripts\python.exe" -m pytest -q
+```
+
 其他离线评测命令：
 
 ```sh

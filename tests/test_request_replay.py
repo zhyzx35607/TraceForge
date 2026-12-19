@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from _ci_helpers import bash_executable
 from traceforge.api import create_app
 from traceforge.config import Settings
 
@@ -54,7 +55,7 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
             assert secret not in command
 
         subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
+            [bash_executable(), "-c", command], check=True, capture_output=True, text=True,
             env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
         )
         assert server.observed == {
