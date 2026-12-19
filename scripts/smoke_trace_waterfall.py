@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -196,6 +197,11 @@ def main() -> int:
             imported = json.loads(imported_bytes)
             assert import_status == 201 and imported["accepted"] == 3 and imported["rejected"] == 0, imported
 
+            search_status, search = get_json(base_url, "/api/traces/search?" + urlencode({"search": trace_id}))
+            assert search_status == 200 and search["total"] == 1, search
+            assert search["traces"][0]["trace_id"] == trace_id, search
+            assert search["traces"][0]["span_count"] == imported["accepted"], search
+
             detail_status, detail = get_json(base_url, f"/api/traces/{trace_id}")
             assert detail_status == 200, detail
             waterfall = detail["waterfall"]
@@ -212,6 +218,7 @@ def main() -> int:
                 "trace_source": "locally measured concurrent operations exported as OTLP",
                 "trace_id": trace_id,
                 "imported_spans": imported["accepted"],
+                "search_results": search["total"],
                 "waterfall": {
                     "rows": len(waterfall["rows"]),
                     "duration_ns": waterfall["duration_ns"],

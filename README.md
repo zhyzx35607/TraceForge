@@ -55,6 +55,44 @@ cd ..
 python -m traceforge serve
 ```
 
+### Windows Python 测试复验
+
+安装 Python 3.11 和 3.12，并确保命令 `py` 可用。在仓库根目录用 PowerShell 分别创建环境、安装开发依赖并运行完整测试与恢复冒烟脚本。
+
+```powershell
+$pythonMatrixTemp = if ($env:TMPDIR) { $env:TMPDIR } else { [System.IO.Path]::GetTempPath() }
+$venv311 = Join-Path $pythonMatrixTemp 'traceforge-py311'
+py -3.11 --version
+py -3.11 -m venv $venv311
+& (Join-Path $venv311 'Scripts\Activate.ps1')
+python -m pip install -e ".[dev]"
+python -m pytest -q
+python scripts/smoke_trace_view_ci_recovery.py
+deactivate
+
+$venv312 = Join-Path $pythonMatrixTemp 'traceforge-py312'
+py -3.12 --version
+py -3.12 -m venv $venv312
+& (Join-Path $venv312 'Scripts\Activate.ps1')
+python -m pip install -e ".[dev]"
+python -m pytest -q
+python scripts/smoke_trace_view_ci_recovery.py
+deactivate
+```
+
+#### 已定位的 Windows CI 失败
+
+失败的 Push 运行 `50472297208` 和 Pull Request 运行 `50472304234` 均使用提交 `da921c386a89d81b1b069b7d0cef80e5ee854e0f`。每次运行中，Windows Python 3.11 作业（作业 `155735912413`、`155735934721`）与 Python 3.12 作业（作业 `155735912483`、`155735934804`）都在 `python -m pytest -q` 失败。官方作业注释显示，两版 Python 的共同报错都是 `tests/test_span_bookmarks.py` 中读取 UTF-8 中文追踪夹具时调用未指定编码的 `Path.read_text()`，Windows 默认 CP1252 无法解码字节 `0x8d`，抛出 `UnicodeDecodeError`。Python 3.11.9 和 3.12.10 的标准库行号不同，根因相同。
+
+可用以下命令单独复验该测试，再运行完整矩阵命令：
+
+```powershell
+python -m pytest -q tests/test_span_bookmarks.py::test_bookmark_list_filter_reopen_and_unbookmark_real_trace
+python -m pytest -q
+```
+
+现已将夹具读取编码明确设为 UTF-8。工作区可访问 GitHub Actions 的失败作业注释，但下载原始日志归档受 GitHub API 限流阻止，且 `gh` 未登录；因此本说明只记录已公开注释证实的失败，不推断其他潜在失败。这里的本机验证和冒烟结果不能替代修复提交在 Windows Python 3.11、3.12 上的 CI 结果。
+
 ## 保存和分享链路查询
 
 1. 在“服务地图”导入链路数据，调整服务、关键词、状态和时间范围筛选条件。
