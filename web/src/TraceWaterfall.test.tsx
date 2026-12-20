@@ -67,7 +67,10 @@ describe('链路瀑布图 PNG 导出', () => {
     render(<TraceWaterfall traceId={traceId} spans={cyclicSpans}/> )
 
     expect(screen.getByText(`${cyclicSpans.length}/${cyclicSpans.length} 个可见 span · 可收起父调用`)).toBeTruthy()
-    for (const span of cyclicSpans) expect(screen.getByText(`${span.service} · ${span.name}`)).toBeTruthy()
+    for (const span of cyclicSpans) {
+      expect(screen.getByText(span.name)).toBeTruthy()
+      expect(screen.getByText(`${span.service} · ${((span.end_time_unix_nano - span.start_time_unix_nano) / 1_000_000).toFixed(2)} ms`)).toBeTruthy()
+    }
   })
 
   it('从真实 OTLP 样例按当前展开状态导出包含 trace、调用、耗时、父子关系和时间刻度的 PNG', async () => {
@@ -147,8 +150,10 @@ describe('链路瀑布图交互', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
     expect((filter as HTMLInputElement).value).toBe('')
-    expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    const parentRow = screen.getByRole('button', { name: '查看 SELECT orders 详情' }).closest('.trace-waterfall-chart-row')
+    expect(parentRow).not.toBeNull()
+    expect(parentRow?.className).toContain('selected')
+    expect(parentRow?.textContent).toContain('SELECT orders')
   })
 
   it('读取并创建、编辑、删除步骤排查注释', async () => {

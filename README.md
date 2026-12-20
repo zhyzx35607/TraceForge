@@ -397,13 +397,18 @@ docker compose up --build
 
 按 CI 执行后端与前端检查：
 
+前端 CI 在 `web/` 中依次执行 `npm ci`、`npm test` 和 `npm run build`。本地复现前端检查失败时，可在依赖已安装的情况下重跑测试和构建；本地服务可用 `python -m traceforge serve` 启动：
+
 ```sh
 python -m ruff check traceforge tests scripts
 python -m pytest -q
 cd web
 npm test
 npm run build
+cd ..
 ```
+
+前端构建完成后，在仓库根目录运行 `python3 scripts/smoke_traceforge_ci_recovery.py`，用合成 OTLP 数据检查本地服务、链路导入与查询，以及 Chromium 中已构建的界面。脚本会自行启动隔离的本地服务，不会安装依赖或运行 pytest、`npm test`、`npm run build`；运行前请准备好 Playwright 与 Chromium，并确保 `web/dist/index.html` 已生成。脚本使用系统临时目录；如设置 `$TMPDIR`，其解析后的路径必须在仓库之外。JSON 报告、截图和服务日志会保留在临时目录中新建的 `traceforge-ci-recovery-*` 子目录中。
 
 其他离线评测命令：
 
