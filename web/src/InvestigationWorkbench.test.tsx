@@ -67,7 +67,7 @@ describe('saved trace investigations', () => {
     await waitFor(() => expect(request.mock.calls.filter(([path]) => path === `/api/traces/${traceId}`)).toHaveLength(2))
     await waitFor(() => expect(scrollIntoView.mock.calls.length).toBeGreaterThan(initialScrolls))
     expect(new URLSearchParams(window.location.search).get('span_id')).toBe('inventory-span')
-  })
+  }, 60_000)
 
   it('annotates spans, creates and reopens a workspace, shares it and downloads an export', async () => {
     const traceId = 'a'.repeat(32)

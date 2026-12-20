@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Check, Clipboard, Download, LoaderCircle, Plus, Shield, Trash2 } from 'lucide-react'
 import { api } from './api'
 import './repro-case.css'
@@ -259,8 +259,12 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const copiedTimeout = useRef<number | null>(null)
   const output = item ? generateOutput(item, method, url, headers, query, body, format) : ''
   useEffect(() => setCopied(false), [output])
+  useEffect(() => () => {
+    if (copiedTimeout.current !== null) window.clearTimeout(copiedTimeout.current)
+  }, [])
 
   async function createCase() {
     setBusy(true)
@@ -318,8 +322,12 @@ export default function ReproCaseEditor({ traceId, spanId }: ReproCaseEditorProp
   async function copyOutput() {
     try {
       await navigator.clipboard.writeText(output)
+      if (copiedTimeout.current !== null) window.clearTimeout(copiedTimeout.current)
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
+      copiedTimeout.current = window.setTimeout(() => {
+        setCopied(false)
+        copiedTimeout.current = null
+      }, 1600)
     } catch {
       setError('无法访问剪贴板，请选择并复制下方内容。')
     }

@@ -311,7 +311,7 @@ def main() -> int:
             "status": health.get("status"),
             "provider_configured": health.get("provider", {}).get("configured"),
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - record every smoke failure in the report
         error = f"{type(exc).__name__}: {exc}"
         report["error"] = error
     finally:

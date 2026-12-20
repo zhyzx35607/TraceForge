@@ -24,6 +24,7 @@ describe('trace repro cases', () => {
   })
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
     else Reflect.deleteProperty(navigator, 'clipboard')
   })
@@ -158,6 +159,24 @@ describe('trace repro cases', () => {
     const copied = writeText.mock.calls[0]?.[0] as string
     expect(copied).toContain('${AUTHORIZATION}')
     expect(copied).not.toContain(rawCredential)
+  }, 20000)
+
+  it('keeps the copied indicator after a second copy replaces the first timer', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    vi.mocked(api).mockResolvedValue(requestCase)
+    render(<ReproCaseEditor traceId={requestCase.trace_id} spanId={requestCase.span_id}/> )
+
+    await user.click(screen.getByRole('button', { name: '生成重放命令' }))
+    const copyButton = screen.getByRole('button', { name: '复制' })
+    await user.click(copyButton)
+    await new Promise(resolve => window.setTimeout(resolve, 1000))
+    await user.click(copyButton)
+    await new Promise(resolve => window.setTimeout(resolve, 700))
+
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: '已复制' })).toBeTruthy()
   }, 20000)
 
   it('redacts embedded credentials from every copied format', async () => {
