@@ -683,7 +683,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       <div className="request-search-heading"><div><h2>请求搜索</h2><span>{traceLoading ? '正在筛选请求…' : `${requestCount.toLocaleString('zh-CN')} 条请求`}</span></div></div>
       <div className="request-search-form">
         <label><span>接口路径关键词</span><input aria-label="接口路径关键词" value={requestPath} onChange={event => setRequestPath(event.target.value)} placeholder="例如：/api/orders"/></label>
-        <label><span>入口服务</span><input aria-label="入口服务" value={service} onChange={event => setService(event.target.value)} placeholder="例如：checkout"/></label>
+        <label><span>服务（精确匹配）</span><input aria-label="服务（精确匹配）" value={service} onChange={event => setService(event.target.value)} placeholder="例如：checkout"/></label>
         <label><span>HTTP 状态码</span><input aria-label="HTTP 状态码" value={requestStatusCode} onChange={event => setRequestStatusCode(event.target.value)} placeholder="例如：500 或 5xx"/></label>
         <label><span>最短耗时（ms）</span><input aria-label="最短耗时（ms）" type="number" min="0" step="any" value={requestMinDuration} onChange={event => setRequestMinDuration(event.target.value)} placeholder="不限"/></label>
         <label><span>最长耗时（ms）</span><input aria-label="最长耗时（ms）" type="number" min="0" step="any" value={requestMaxDuration} onChange={event => setRequestMaxDuration(event.target.value)} placeholder="不限"/></label>

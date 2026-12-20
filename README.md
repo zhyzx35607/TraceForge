@@ -40,6 +40,18 @@ python -m traceforge serve
 
 环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
 
+### 本地浏览一条追踪
+
+服务启动后，在另一个终端将固定 OTLP 样例导入当前本地工作区，再从页面列表打开详情：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/investigation-sample.json
+```
+
+在浏览器打开 <http://127.0.0.1:8710>，进入“服务地图”，在 Trace 列表中选择 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`。链路详情应显示相同的 Trace ID，以及 `POST /checkout`、`SELECT orders` 和 `orders query` 三个调用；选择调用可继续查看该 span 的事件与属性。样例保存在当前工作区，重启服务后仍可浏览。
+
 Windows PowerShell 可这样启动：
 
 ```powershell

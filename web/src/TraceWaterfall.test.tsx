@@ -133,10 +133,10 @@ describe('链路瀑布图交互', () => {
 
     const filter = screen.getByRole('textbox', { name: '按跨度名称筛选' })
     fireEvent.change(filter, { target: { value: 'orders query' } })
-    expect(screen.getByText('POST /checkout')).toBeTruthy()
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
-    expect(screen.getByText('orders query')).toBeTruthy()
-    expect(screen.queryByText('GET /unused')).toBeNull()
+    expect(screen.getByRole('button', { name: '查看 POST /checkout 详情' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '查看 SELECT orders 详情' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '查看 orders query 详情' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '查看 GET /unused 详情' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '查看 orders query 详情' }))
     const details = screen.getByRole('complementary', { name: '跨度详情' })
@@ -147,8 +147,8 @@ describe('链路瀑布图交互', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
     expect((filter as HTMLInputElement).value).toBe('')
-    expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    expect(document.getElementById('trace-waterfall-span-2222222222222222')?.className).toContain('selected')
+    expect(screen.getByRole('button', { name: '查看 SELECT orders 详情' })).toBeTruthy()
   })
 
   it('读取并创建、编辑、删除步骤排查注释', async () => {
