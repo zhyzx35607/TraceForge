@@ -19,6 +19,8 @@ class IngestLimits:
     max_resources: int = 10_000
     max_scopes: int = 50_000
     max_spans: int = 100_000
+    max_events_per_span: int = 128
+    max_total_events: int = 100_000
     max_attributes_per_record: int = 256
     max_attribute_value_bytes: int = 16_384
     max_string_bytes: int = 4_096
@@ -36,6 +38,9 @@ class IngestResult:
             "truncated_resources": 0,
             "truncated_scopes": 0,
             "truncated_spans": 0,
+            "accepted_events": 0,
+            "rejected_events": 0,
+            "truncated_events": 0,
             "truncated_attributes": 0,
         }
     )
@@ -223,6 +228,7 @@ def ingest(payload: dict[str, Any], limits: IngestLimits | None = None) -> Inges
         result.summary["truncated_resources"] += len(resources) - limits.max_resources
         resources = resources[: limits.max_resources]
     scope_count = 0
+    event_count = 0
     seen_spans: set[tuple[str, str]] = set()
     parent_links: list[tuple[str, str, str]] = []
     for ri, resource_span in enumerate(resources):
@@ -330,9 +336,59 @@ def ingest(payload: dict[str, Any], limits: IngestLimits | None = None) -> Inges
                     kind = span.get("kind", 0)
                     if isinstance(kind, bool) or not isinstance(kind, int):
                         raise TypeError("span kind must be an integer")
+                    status = _status(span, limits.max_string_bytes)
                     if (trace_id, span_id) in seen_spans:
                         _diag(result, "duplicate_span_id", record, "span ID is duplicated within the trace")
                         raise ValueError("duplicate span ID")
+                    raw_events = span.get("events", [])
+                    normalized_events: list[dict[str, Any]] = []
+                    if not isinstance(raw_events, list):
+                        result.summary["rejected_events"] += 1
+                        _diag(result, "invalid_events", record, "events must be a list")
+                    else:
+                        event_limit = min(limits.max_events_per_span, limits.max_total_events - event_count)
+                        limited_events = raw_events[: max(0, event_limit)]
+                        if len(raw_events) > len(limited_events):
+                            result.summary["truncated_events"] += len(raw_events) - len(limited_events)
+                            _diag(result, "truncated_events", record, "span events exceed configured limit")
+                        for ei, event in enumerate(limited_events):
+                            event_count += 1
+                            event_record = f"{record}.events[{ei}]"
+                            try:
+                                if not isinstance(event, dict):
+                                    raise TypeError("event must be an object")
+                                event_name = event.get("name", "")
+                                if not isinstance(event_name, str):
+                                    raise TypeError("event name must be a string")
+                                event_time = _timestamp(event.get("timeUnixNano"))
+                                event_attrs, event_dups, event_truncated = _attributes(
+                                    event.get("attributes", []),
+                                    limits.max_attributes_per_record,
+                                    limits.max_attribute_value_bytes,
+                                    limits.max_nesting_depth,
+                                )
+                                if event_dups:
+                                    _diag(
+                                        result,
+                                        "duplicate_attribute",
+                                        event_record,
+                                        f"{event_dups} duplicate event attribute key(s); last value kept",
+                                    )
+                                result.summary["truncated_attributes"] += event_truncated
+                                raw_event_attrs = event.get("attributes", [])
+                                if len(raw_event_attrs) > limits.max_attributes_per_record:
+                                    result.summary["truncated_attributes"] += (
+                                        len(raw_event_attrs) - limits.max_attributes_per_record
+                                    )
+                                normalized_events.append({
+                                    "name": event_name.encode("utf-8")[: limits.max_string_bytes].decode("utf-8", "ignore"),
+                                    "time_unix_nano": event_time,
+                                    "attributes": event_attrs,
+                                })
+                                result.summary["accepted_events"] += 1
+                            except (ValueError, TypeError, OverflowError, AttributeError) as exc:
+                                result.summary["rejected_events"] += 1
+                                _diag(result, "invalid_event", event_record, str(exc))
                     seen_spans.add((trace_id, span_id))
                     result.spans.append(
                         {
@@ -343,10 +399,11 @@ def ingest(payload: dict[str, Any], limits: IngestLimits | None = None) -> Inges
                             "end_time_unix_nano": end,
                             "name": name.encode("utf-8")[: limits.max_string_bytes].decode("utf-8", "ignore"),
                             "kind": kind,
-                            "status": _status(span, limits.max_string_bytes),
+                            "status": status,
                             "resource_attributes": attrs,
                             "scope": scope_data,
                             "attributes": span_attrs,
+                            "events": normalized_events,
                         }
                     )
                     result.summary["accepted"] += 1

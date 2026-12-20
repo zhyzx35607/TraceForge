@@ -508,6 +508,7 @@ def create_app(settings: Settings | None = None, *, start_workers: bool = True) 
                   "resource_attributes": span.get("resource_attributes", {}),
                   "scope": span.get("scope", {}),
                   "status": span.get("status", {}),
+                  "events": span.get("events", []),
                   "exception_type": capture_exception_type(span)} for span in result.spans]
         imported = store.import_trace_spans(spans, result.summary)
         return {**imported, "summary": result.summary, "diagnostics": result.diagnostics[:50],

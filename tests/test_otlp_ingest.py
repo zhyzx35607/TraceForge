@@ -191,3 +191,58 @@ def test_nesting_and_scope_limits_reject_or_truncate_deterministically():
     rejected = ingest(deep, CoreLimits(max_nesting_depth=2))
     assert rejected.summary["rejected"] == 1
     assert rejected.diagnostics[0]["code"] == "nesting_too_deep"
+
+
+def test_events_are_normalized_counted_and_limited():
+    event = {
+        "name": "exception",
+        "timeUnixNano": "15",
+        "attributes": [{"key": "exception.type", "value": {"stringValue": "ValueError"}}],
+    }
+    payload = {
+        "resourceSpans": [{
+            "scopeSpans": [{"spans": [
+                _span(events=[event, {"name": 2, "timeUnixNano": "16"}, event]),
+                _span(spanId="c" * 16, events=[event]),
+            ]}],
+        }],
+    }
+
+    result = ingest(payload, CoreLimits(max_events_per_span=3, max_total_events=3))
+
+    assert result.spans[0]["events"] == [
+        {
+            "name": "exception",
+            "time_unix_nano": 15,
+            "attributes": [{"key": "exception.type", "value": "ValueError"}],
+        },
+        {
+            "name": "exception",
+            "time_unix_nano": 15,
+            "attributes": [{"key": "exception.type", "value": "ValueError"}],
+        },
+    ]
+    assert result.summary["accepted_events"] == 2
+    assert result.summary["rejected_events"] == 1
+    assert result.summary["truncated_events"] == 1
+    assert {diagnostic["code"] for diagnostic in result.diagnostics} >= {"invalid_event", "truncated_events"}
+
+
+def test_events_on_rejected_span_do_not_consume_total_event_limit():
+    event = {"name": "kept", "timeUnixNano": "15", "attributes": []}
+    payload = {
+        "resourceSpans": [{
+            "scopeSpans": [{"spans": [
+                _span(spanId="b" * 16, kind="invalid", events=[event, event]),
+                _span(spanId="c" * 16, events=[event]),
+            ]}],
+        }],
+    }
+
+    result = ingest(payload, CoreLimits(max_total_events=1))
+
+    assert result.summary["rejected"] == 1
+    assert result.summary["accepted"] == 1
+    assert result.summary["accepted_events"] == 1
+    assert result.summary["truncated_events"] == 0
+    assert result.spans[0]["events"][0]["name"] == "kept"

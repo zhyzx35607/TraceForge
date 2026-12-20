@@ -60,6 +60,43 @@ describe('service map navigation', () => {
     expect(await screen.findByRole('region', { name: '链路瀑布图' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '导出瀑布图 PNG' })).toBeTruthy()
     await waitFor(() => expect(scrolledIds).toContain(targetId))
+  }, 20_000)
+
+  it('从搜索结果打开 trace 后展示完整时间线并可查看 span 详情', async () => {
+    const traceId = 'f'.repeat(32)
+    const spans = [
+      { trace_id: traceId, span_id: 'root-span', parent_span_id: null, service: 'checkout', name: 'POST /checkout', kind_name: 'SERVER', start_time_unix_nano: 1_000_000_000, end_time_unix_nano: 1_010_000_000, status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
+      { trace_id: traceId, span_id: 'billing-span', parent_span_id: 'root-span', service: 'billing', name: 'SELECT orders', kind_name: 'CLIENT', start_time_unix_nano: 1_002_000_000, end_time_unix_nano: 1_006_000_000, status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
+      { trace_id: traceId, span_id: 'database-span', parent_span_id: 'billing-span', service: 'orders-db', name: 'orders query', kind_name: 'SERVER', start_time_unix_nano: 1_003_000_000, end_time_unix_nano: 1_005_000_000, status_code: 1, http_status_code: 200, grpc_status_code: null, error: false },
+    ]
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/saved-queries') return Response.json([])
+      if (path.startsWith('/api/traces/search')) return Response.json({ traces: [{ trace_id: traceId, span_count: 3, services: ['checkout', 'billing', 'orders-db'], started_at: '2026-01-01T00:00:00Z' }], total: 1 })
+      if (path === '/api/service-map') return Response.json({ nodes: [], edges: [], span_count: 3 })
+      if (path === `/api/traces/${traceId}`) return Response.json({ trace_id: traceId, spans })
+      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: spans })
+      throw new Error(`Unexpected API path ${path}`)
+    })
+    vi.stubGlobal('fetch', request)
+    const user = userEvent.setup()
+    render(<ServiceMap />)
+
+    expect(await screen.findByText(traceId)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '打开' }))
+
+    expect(await screen.findByText('链路详情')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: traceId })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '链路瀑布图' })).toBeTruthy()
+    for (const span of spans) {
+      const spanArticle = document.getElementById(`trace-span-${span.span_id}`)
+      expect(spanArticle).toBeTruthy()
+      expect(within(spanArticle!).getByText(span.service, { selector: 'strong' })).toBeTruthy()
+      expect(within(spanArticle!).getByText(`${span.kind_name} · ${span.name}`)).toBeTruthy()
+    }
+
+    await user.click(screen.getByRole('button', { name: /查看 SELECT orders · 开始/ }))
+    const detail = await screen.findByRole('complementary', { name: '跨度详情' })
+    expect(within(detail).getByText('Span ID：billing-span')).toBeTruthy()
   })
 
   it('creates an editable redacted request and copies a Python reproduction', async () => {

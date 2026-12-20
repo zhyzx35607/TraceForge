@@ -74,3 +74,29 @@ def test_trace_details_returns_compact_waterfall_with_nested_parallel_spans(tmp_
         "duration_ns": 4_000_000,
         "span_ids": ["0000000000000002", "0000000000000004"],
     }]
+
+
+def test_trace_events_are_stored_and_redacted_in_detail_api(tmp_path):
+    app = create_app(Settings(data_dir=tmp_path, allowed_roots=[tmp_path]), start_workers=False)
+    span = _span("0000000000000001", 1_000_000, 2_000_000, None, "request")
+    span["events"] = [{
+        "name": "exception",
+        "timeUnixNano": "1500000",
+        "attributes": [{"key": "db.password", "value": {"stringValue": "private-event-secret"}}],
+    }]
+    payload = {"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]}
+
+    with TestClient(app) as client:
+        imported = client.post("/api/traces/import", json=payload)
+        detail_response = client.get(f"/api/traces/{TRACE_ID}")
+
+    assert imported.status_code == 201
+    assert imported.json()["summary"]["accepted_events"] == 1
+    assert detail_response.status_code == 200
+    stored_event = detail_response.json()["spans"][0]["events"][0]
+    assert stored_event == {
+        "name": "exception",
+        "time_unix_nano": 1_500_000,
+        "attributes": [{"key": "db.password", "value": "${DB_PASSWORD}"}],
+    }
+    assert "private-event-secret" not in detail_response.text

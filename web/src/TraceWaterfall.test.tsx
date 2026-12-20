@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sample from '../../examples/traces/investigation-sample.json'
 import TraceWaterfall from './TraceWaterfall'
@@ -67,7 +67,11 @@ describe('链路瀑布图 PNG 导出', () => {
     render(<TraceWaterfall traceId={traceId} spans={cyclicSpans}/> )
 
     expect(screen.getByText(`${cyclicSpans.length}/${cyclicSpans.length} 个可见 span · 可收起父调用`)).toBeTruthy()
-    for (const span of cyclicSpans) expect(screen.getByText(`${span.service} · ${span.name}`)).toBeTruthy()
+    for (const span of cyclicSpans) {
+      const row = document.getElementById(`trace-waterfall-span-${span.span_id}`)!
+      expect(row.querySelector('.trace-waterfall-span-select strong')?.textContent).toBe(span.name)
+      expect(row.querySelector('.trace-waterfall-span-service')?.textContent).toBe(span.service)
+    }
   })
 
   it('从真实 OTLP 样例按当前展开状态导出包含 trace、调用、耗时、父子关系和时间刻度的 PNG', async () => {
@@ -142,7 +146,8 @@ describe('链路瀑布图交互', () => {
     const details = screen.getByRole('complementary', { name: '跨度详情' })
     expect(details.textContent).toContain('SELECT id FROM orders')
     expect(details.textContent).toContain('row_count')
-    expect(details.textContent).toContain('query.start')
+    expect(within(details).getByRole('heading', { name: '事件' })).toBeTruthy()
+    expect(within(details).getByText('query.start')).toBeTruthy()
     expect(details.textContent).toContain('db.system')
 
     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))

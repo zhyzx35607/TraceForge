@@ -520,7 +520,7 @@ export default function TraceWaterfall({ traceId, spans, waterfall, title, idPre
           <div className="trace-waterfall-row-label" style={{ paddingLeft: `${span.depth * 14 + 5}px` }}>
             {span.hasChildren && children.has(span.span_id) ? <button type="button" className="trace-waterfall-toggle" aria-label={`${collapsed.has(span.span_id) ? '展开' : '收起'} ${span.name || span.span_id}`} aria-expanded={!collapsed.has(span.span_id)} onClick={() => toggle(span.span_id)}>{collapsed.has(span.span_id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="trace-waterfall-toggle-placeholder"/>}
             <button type="button" className="trace-waterfall-span-select" onClick={() => focusSpan(span.span_id)} aria-label={`查看 ${span.name || span.span_id} 详情`}>
-              <strong>{span.service} · {span.name || span.span_id}</strong><span>{durationMs(span).toFixed(2)} ms</span>
+              <strong>{span.name || span.span_id}</strong><span className="trace-waterfall-span-service">{span.service}</span><span>{durationMs(span).toFixed(2)} ms</span>
             </button>
             <span className={`trace-waterfall-status ${span.error ? 'error' : ''}`}>{span.error ? 'ERROR' : 'OK'}</span>
             {!readOnly && <div className="trace-waterfall-row-actions">

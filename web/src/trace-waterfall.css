@@ -111,6 +111,7 @@
 .trace-waterfall-span-select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trace-waterfall-span-select strong { color: #b9cbd2; font: 8px var(--mono); font-weight: 500; }
 .trace-waterfall-span-select span { color: #718b98; font: 7px var(--mono); }
+.trace-waterfall-span-select .trace-waterfall-span-service { color: #8aa9b1; }
 .trace-waterfall-status { flex: 0 0 auto; color: #75bca4; font: 7px var(--mono); }
 .trace-waterfall-status.error { color: #e78682; }
 .trace-waterfall-row-actions { display: flex; align-items: center; gap: 3px; }

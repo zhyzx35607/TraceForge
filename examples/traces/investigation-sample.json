@@ -1,7 +1,10 @@
 {
   "resourceSpans": [
     {
-      "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "checkout-api"}}]},
+      "resource": {"attributes": [
+        {"key": "service.name", "value": {"stringValue": "checkout-api"}},
+        {"key": "fixture.synthetic_sensitive", "value": {"stringValue": "TRACEFORGE-SYNTHETIC-SENSITIVE-SENTINEL-9F31"}}
+      ]},
       "scopeSpans": [{"spans": [
         {
           "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -23,7 +26,15 @@
           "startTimeUnixNano": "1700000000050000000",
           "endTimeUnixNano": "1700000000240000000",
           "status": {"code": 2, "message": "database timeout"},
-          "attributes": [{"key": "peer.service", "value": {"stringValue": "orders-db"}}]
+          "attributes": [{"key": "peer.service", "value": {"stringValue": "orders-db"}}],
+          "events": [{
+            "timeUnixNano": "1700000000200000000",
+            "name": "db.query.failed",
+            "attributes": [
+              {"key": "exception.message", "value": {"stringValue": "database timeout"}},
+              {"key": "fixture.marker", "value": {"stringValue": "synthetic-event"}}
+            ]
+          }]
         },
         {
           "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

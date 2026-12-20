@@ -23,9 +23,9 @@
 - **检查代码并验证修复。** 搜索源码、读取准确行号、参考 Git 和可选的 GitHub 信息，提出带引用的补丁。审批绑定补丁摘要，修复前后的测试在独立副本中运行。
 - **支持离线演示。** 固定样例回放无需模型密钥；它会明确标记为回放，不代表真实模型调用或模型修复能力。
 
-## 安装与启动
+## 本地启动与浏览
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+ 和 Node.js 22+。以下命令都从仓库根目录执行，适用于 macOS/Linux；虚拟环境放在临时目录中。先构建 `web/dist`，后端才会提供同源的浏览器界面。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
@@ -36,21 +36,34 @@ python -m pip install -e ".[dev]"
 python -m traceforge serve
 ```
 
+服务默认监听 `127.0.0.1:8710`。启动后可先检查：
+
+```sh
+curl -fsS http://127.0.0.1:8710/api/health
+```
+
 打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
 
 环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
 
 ### 本地浏览一条追踪
 
-服务启动后，在另一个终端将固定 OTLP 样例导入当前本地工作区，再从页面列表打开详情：
+服务启动后，在另一个终端按以下步骤将固定 OTLP 样例导入当前本地工作区并打开详情：
 
-```sh
-curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
-  -H 'Content-Type: application/json' \
-  --data-binary @examples/traces/investigation-sample.json
-```
+1. 导入固定 OTLP 样例：
 
-在浏览器打开 <http://127.0.0.1:8710>，进入“服务地图”，在 Trace 列表中选择 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`。链路详情应显示相同的 Trace ID，以及 `POST /checkout`、`SELECT orders` 和 `orders query` 三个调用；选择调用可继续查看该 span 的事件与属性。样例保存在当前工作区，重启服务后仍可浏览。
+   ```sh
+   curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+     -H 'Content-Type: application/json' \
+     --data-binary @examples/traces/investigation-sample.json
+   ```
+
+2. 在浏览器打开 <http://127.0.0.1:8710>。
+3. 进入“服务地图”，在 Trace 列表中选择 `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`。
+4. 确认链路详情显示相同的 Trace ID，以及 `POST /checkout`、`SELECT orders` 和 `orders query` 三个调用。
+5. 选择调用继续查看该 span 的事件与属性。
+
+样例保存在当前工作区，重启服务后仍可浏览。
 
 Windows PowerShell 可这样启动：
 

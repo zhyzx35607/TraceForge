@@ -255,6 +255,23 @@ def sanitize_trace_span(span: dict) -> dict:
     for key in ("attributes", "resource_attributes"):
         if key in result:
             result[key] = _redact_trace_attributes(result[key], request_headers, response_headers)
+    if isinstance(result.get("events"), list):
+        safe_events = []
+        for event in result["events"]:
+            if not isinstance(event, dict):
+                safe_events.append(_redact_trace_value(event, "events", request_headers, response_headers))
+                continue
+            safe_event = dict(event)
+            if "name" in safe_event:
+                safe_event["name"] = _redact_trace_value(
+                    safe_event["name"], "name", request_headers, response_headers
+                )
+            if "attributes" in safe_event:
+                safe_event["attributes"] = _redact_trace_attributes(
+                    safe_event["attributes"], request_headers, response_headers
+                )
+            safe_events.append(safe_event)
+        result["events"] = safe_events
     for key in ("scope", "status"):
         if key in result:
             result[key] = _redact_trace_value(result[key], key, request_headers, response_headers)
