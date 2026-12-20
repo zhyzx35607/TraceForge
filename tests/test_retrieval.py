@@ -175,7 +175,8 @@ def test_windows_junction_is_never_followed(tmp_path):
     root.mkdir()
     outside = write(tmp_path, "outside/private.txt", "junction-outside-private")
     link = root / "junction"
-    quote = lambda value: str(value).replace("'", "''")
+    def quote(value):
+        return str(value).replace("'", "''")
     command = f"New-Item -ItemType Junction -Path '{quote(link)}' -Target '{quote(outside.parent)}' | Out-Null"
     result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
                             check=False, capture_output=True, text=True, timeout=15)

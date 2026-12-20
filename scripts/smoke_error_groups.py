@@ -11,10 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient  # noqa: E402
 
-from traceforge.api import create_app
-from traceforge.config import Settings
+from traceforge.api import create_app  # noqa: E402
+from traceforge.config import Settings  # noqa: E402
 
 FIXTURE = ROOT / "examples" / "error-groups" / "repeated-errors.json"
 TRACE_ID = "a" * 32

@@ -119,7 +119,8 @@ def test_git_metadata_objects_junction_is_rejected(tmp_path, monkeypatch):
     outside = tmp_path / "outside-objects"
     outside.mkdir()
     link = metadata / "objects"
-    quote = lambda value: str(value).replace("'", "''")
+    def quote(value):
+        return str(value).replace("'", "''")
     command = f"New-Item -ItemType Junction -Path '{quote(link)}' -Target '{quote(outside)}' | Out-Null"
     result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
                             capture_output=True, text=True, timeout=15, check=False)
