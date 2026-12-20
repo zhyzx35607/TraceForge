@@ -139,7 +139,14 @@ page.on('response', response => {
   if (response.status() >= 500) httpErrors.push(`${response.status()} ${response.url()}`)
 })
 try {
-  await page.goto(`${baseUrl}/?view=service_map&trace_id=${encodeURIComponent(traceId)}#trace-detail`, { waitUntil: 'domcontentloaded' })
+  await page.goto(`${baseUrl}/?view=service_map`, { waitUntil: 'domcontentloaded' })
+  const traceResults = page.locator('section[aria-label="匹配的 trace"]')
+  await traceResults.waitFor({ timeout: 30000 })
+  const traceItem = traceResults.locator('.trace-search-item').filter({ hasText: traceId })
+  await traceItem.waitFor({ timeout: 30000 })
+  await traceItem.getByRole('button', { name: '打开' }).click()
+  const traceDetail = page.locator('section#trace-detail')
+  await traceDetail.waitFor({ timeout: 30000 })
   const waterfall = page.locator('section[aria-label="链路瀑布图"]')
   await waterfall.waitFor({ timeout: 30000 })
   const bars = waterfall.locator('.trace-waterfall-span-bar')
@@ -158,6 +165,7 @@ try {
   await page.screenshot({ path: screenshotPath, fullPage: true })
   console.log(JSON.stringify({
     browser: 'Chromium',
+    opened_from_matching_trace: true,
     trace_detail_opened: true,
     visible_span_bars: await bars.count(),
     visible_parallel_bands: await waterfall.locator('.trace-waterfall-parallel-band').count(),
