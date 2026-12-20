@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
 
+from _ci_helpers import bash_executable
 from fastapi.testclient import TestClient
 
-from _ci_helpers import bash_executable
 from traceforge.api import create_app
 from traceforge.config import Settings
 from traceforge.request_replay import render_formats

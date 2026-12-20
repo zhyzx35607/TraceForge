@@ -395,14 +395,22 @@ docker compose up --build
 
 ## 验证
 
-按 CI 执行后端与前端检查：
+在 Linux/macOS 的仓库根目录中，使用 Python 3.12、Node.js 22、Go 1.24 和 Rust stable，可复现 CI 的后端、前端、多语言回放与安装包冒烟检查：
 
 ```sh
+python -m pip install -e ".[dev]"
 python -m ruff check traceforge tests scripts
-python -m pytest -q
-cd web
-npm test
-npm run build
+PYTEST_ADDOPTS=--junitxml=pytest-results.xml python -m pytest -q
+python scripts/ci_pytest_summary.py pytest-results.xml
+python -m traceforge evaluate
+python -m traceforge incidents-verify --report benchmark-60.md
+diff -u docs/benchmark-60.md benchmark-60.md
+(cd web && npm ci && npm test && npm run build)
+python -m pip install build
+python -m build
+python -m venv .wheel-smoke
+.wheel-smoke/bin/python -m pip install dist/*.whl
+.wheel-smoke/bin/python scripts/smoke_release.py --report release-report.json
 ```
 
 Windows PowerShell 可在已信任的工作区、仓库根目录本机复现后端 pytest（首次运行会安装开发依赖）：
