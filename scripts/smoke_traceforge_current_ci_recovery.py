@@ -17,6 +17,13 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+try:
+    from playwright.sync_api import Error as PlaywrightError
+except ImportError:
+
+    class PlaywrightError(Exception):
+        pass
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples" / "traces" / "investigation-sample.json"
 TRACE_ID = "a" * 32
@@ -315,7 +322,18 @@ def main() -> int:
         fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
         report.update(run_smoke(artifacts_dir, fixture, args.chromium_executable))
         report["status"] = "passed"
-    except Exception as exc:
+    except (
+        AssertionError,
+        ImportError,
+        KeyError,
+        OSError,
+        PlaywrightError,
+        RuntimeError,
+        TimeoutError,
+        TypeError,
+        ValueError,
+        subprocess.SubprocessError,
+    ) as exc:
         report["error"] = str(exc)
         report["traceback"] = traceback.format_exc()
     report["artifacts_dir"] = str(artifacts_dir)
