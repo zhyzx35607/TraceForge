@@ -82,6 +82,42 @@ python scripts/smoke_saved_queries.py
 
 错误聚合和接口排行共用已导入的链路数据。接口排行仅使用 `http.route` 路由模板，不会从请求路径猜测模板。P50、P95 使用最近秩法。
 
+### 通过正式入口核对小型追踪样例
+
+下面的命令通过正式 HTTP 入口载入一个固定的三层 OTLP 样例，并用 `jq` 核对导入结果、父子层级、毫秒耗时和首个错误位置：
+
+```sh
+python -m traceforge serve
+```
+
+在另一个终端运行：
+
+```sh
+import_json=$(mktemp)
+trace_json=$(mktemp)
+trap 'rm -f "$import_json" "$trace_json"' EXIT
+
+curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/investigation-sample.json \
+  | tee "$import_json"
+jq -e '(.accepted == 3) and (.import_id | type == "string") and (.import_id | length > 0)' "$import_json"
+
+curl -sS http://127.0.0.1:8710/api/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  | tee "$trace_json"
+jq -e '.waterfall.rows | map(.depth) == [0, 1, 2]' "$trace_json"
+jq -e '.waterfall.rows | map(.duration_ns / 1000000) == [250, 190, 170]' "$trace_json"
+jq -e '
+  .spans[]
+  | select(.name == "orders query")
+  | (.status_code == 2
+     and .error_message == "database timeout"
+     and .parent_span_id == "2222222222222222")
+' "$trace_json"
+```
+
+断言结果应分别证明 `POST /checkout → SELECT orders → orders query` 的深度为 `0/1/2`，耗时为 `250/190/170 ms`，并将 `database timeout` 定位到状态码 `2` 的 `orders query`。这是固定 OTLP 文件的本地导入示例，不是回放成功的真实 LLM 运行。
+
 ### 按请求特征搜索链路
 
 在“服务地图”的 Trace 查询区域可以按路径关键词、服务名、HTTP 状态码和总耗时范围组合筛选已导入的请求。快捷筛选可直接查看 5xx 请求或耗时超过 1 秒的请求。结果列出请求时间、路径、状态码、总耗时和入口服务，点击“打开”会进入现有 Trace 详情和时间线。
