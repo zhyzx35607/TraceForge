@@ -82,15 +82,15 @@ python scripts/smoke_saved_queries.py
 
 错误聚合和接口排行共用已导入的链路数据。接口排行仅使用 `http.route` 路由模板，不会从请求路径猜测模板。P50、P95 使用最近秩法。
 
-### 通过正式入口核对小型追踪样例
+### 导入并查看固定 Trace
 
-下面的命令通过正式 HTTP 入口载入一个固定的三层 OTLP 样例，并用 `jq` 核对导入结果、父子层级、毫秒耗时和首个错误位置：
+启动 TraceForge：
 
 ```sh
 python -m traceforge serve
 ```
 
-在另一个终端运行：
+在另一个终端运行以下命令，通过正式 HTTP 入口导入固定的三层 OTLP 样例，并用 `jq` 核对导入结果、父子层级、毫秒耗时和错误信息：
 
 ```sh
 import_json=$(mktemp)
@@ -116,7 +116,9 @@ jq -e '
 ' "$trace_json"
 ```
 
-断言结果应分别证明 `POST /checkout → SELECT orders → orders query` 的深度为 `0/1/2`，耗时为 `250/190/170 ms`，并将 `database timeout` 定位到状态码 `2` 的 `orders query`。这是固定 OTLP 文件的本地导入示例，不是回放成功的真实 LLM 运行。
+断言结果应分别证明 `POST /checkout → SELECT orders → orders query` 的深度为 `0/1/2`，耗时为 `250/190/170 ms`，并确认 `orders query` 的状态码为 `2`、错误信息为 `database timeout`。这是固定 OTLP 文件的本地导入示例，不是回放成功的真实 LLM 运行。
+
+运行 `python scripts/smoke_traceforge_trace_view_recovery.py` 可用隔离工作区验证同一固定样例通过正式 HTTP 接口导入后，后端重启仍可查看正确的调用层级、耗时和错误。此检查不依赖浏览器或模型服务。
 
 ### 按请求特征搜索链路
 
