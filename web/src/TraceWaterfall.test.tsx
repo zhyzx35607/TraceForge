@@ -134,7 +134,7 @@ describe('链路瀑布图交互', () => {
     const filter = screen.getByRole('textbox', { name: '按跨度名称筛选' })
     fireEvent.change(filter, { target: { value: 'orders query' } })
     expect(screen.getByText('POST /checkout')).toBeTruthy()
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    expect(document.querySelector('.trace-waterfall-chart')?.textContent).toContain('SELECT orders')
     expect(screen.getByText('orders query')).toBeTruthy()
     expect(screen.queryByText('GET /unused')).toBeNull()
 
@@ -147,8 +147,8 @@ describe('链路瀑布图交互', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
     expect((filter as HTMLInputElement).value).toBe('')
-    expect(details.querySelector(`#trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
-    expect(screen.getByText('SELECT orders')).toBeTruthy()
+    expect(document.querySelector(`.trace-waterfall-chart #trace-waterfall-span-2222222222222222`)?.className).toContain('selected')
+    expect(document.querySelector('.trace-waterfall-chart')?.textContent).toContain('SELECT orders')
   })
 
   it('读取并创建、编辑、删除步骤排查注释', async () => {
