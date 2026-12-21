@@ -181,6 +181,8 @@ curl --silent --show-error --request 'GET' \
   'http://127.0.0.1:8710/api/health'
 ```
 
+在 Windows 上，可在 PowerShell 中启动 TraceForge，再将生成的 cURL 命令粘贴到 Git Bash 中执行。这些命令使用 POSIX shell 的续行符和环境变量语法。
+
 命令使用 trace 中记录的 `GET`、地址、查询参数和请求头；trace 有可用请求体时会附加 `--data-raw`，此样例没有请求体，所以省略。trace 没有记录的字段不会被补造。将命令粘贴到终端会向本地示例服务发出请求；健康检查应返回 HTTP 200。
 
 复制前可编辑方法、URL、查询参数、请求头和正文，命令会随编辑更新。敏感请求头默认勾选“隐藏（命令中排除）”；需要保留字段时可取消隐藏，命令会使用环境变量占位符（例如 `${API_TOKEN}`），不会把 trace 中的凭据写入复制结果。先在本机设置对应变量，再运行含占位符的命令：
@@ -282,7 +284,7 @@ curl -sS 'http://127.0.0.1:8710/api/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/flam
   -o "$TMPDIR/trace-flamegraph.svg"
 ```
 
-火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。完整浏览器验收、依赖安装方式和实跑记录见[火焰图验证](docs/flamegraph-validation.md)。
+火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。
 
 ### 按时间查看跨度瀑布图
 
@@ -330,8 +332,6 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 ```sh
 python3 scripts/smoke_trace_compare.py
 ```
-
-浏览器实跑记录见[链路对比浏览器验证](docs/trace-compare-validation.md)。
 
 若已有 Chrome Trace Event JSON，可生成可独立打开的 HTML 时间线：
 
@@ -415,6 +415,23 @@ python -m traceforge incidents-verify --report docs/benchmark-60.md
 ```
 
 `evaluate` 检查证据校验、审批、权限边界和验证流程等机制，不是模型准确率测试。60 案例多语言基准是固定夹具回放，不代表真实模型调查成功率。模型和 Docker 可用时，可用 `python -m traceforge benchmark --mode live --case unit_conversion` 运行单个真实模型案例。
+
+### 链路详情冒烟验证
+
+按“安装与启动”准备项目依赖后，从仓库根目录运行以下命令复现服务地图中的链路详情。
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+npm --prefix web run build
+python scripts/smoke_traceforge_current_ci_recovery.py
+```
+
+已有 Chromium 时，可跳过浏览器安装步骤，运行脚本时用 `--chromium-executable <路径>` 指定可执行文件。
+
+脚本会启动临时本地服务，以 `examples/traces/investigation-sample.json` 为基础导入样例，检查 Trace 详情和服务地图 API，再用 Chromium 打开“服务地图”，逐一查看三个 span 的详情。`report.json` 也会记录样例中的合成异常事件是否通过导入保留并在详情中显示。
+
+通过时，`report.json` 中的 `status` 为 `passed`，`service.imported_spans` 为 `3`，`browser.trace_detail_loaded` 为 `true`。报告、截图、服务日志和 `browser-events.json` 默认保存在临时目录。可用 `--artifacts-dir <目录>` 指定一个尚未创建的输出目录。
 
 ## 架构与安全边界
 
