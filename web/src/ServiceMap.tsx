@@ -59,10 +59,6 @@ function formatDuration(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${value.toFixed(2)} ms`
 }
 
-function renderSpanName(name: string, keyPrefix: string) {
-  return <span aria-label={name}>{Array.from(name).map((character, index) => <span key={`${keyPrefix}-${index}`}>{character}</span>)}</span>
-}
-
 function IncidentTimeline({ nodes }: { nodes: IncidentTimelineNode[] }) {
   return <ol className="incident-report-timeline">{nodes.map(node => <li key={node.span_id} className={node.error ? 'incident-report-error' : ''}>
     <div className="incident-report-span-heading"><strong>{node.name || 'Span'}</strong><span>{node.component || '未知服务'} · {node.duration_us == null ? '耗时未知' : formatDuration(node.duration_us / 1000)}{node.slow ? ' · 慢调用' : ''}{node.error ? ' · 异常' : ''}</span></div>
@@ -877,7 +873,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
           ? <p className="service-map-span-loading" role="status">正在读取所选服务的请求…</p>
           : (matchingTiming?.requests ?? (selectedTimingService ? [] : selectedTrace.spans)).map(span => <article id={`trace-span-${span.span_id}`} key={`${span.trace_id}-${span.span_id}`}>
           <div className="service-map-span-heading"><label className="span-select"><input type="checkbox" aria-label={`选择 ${span.name || span.span_id}`} checked={selectedSpanIds.some(item => item.trace_id === span.trace_id && item.span_id === span.span_id)} onChange={() => onToggleSpan?.({ trace_id: span.trace_id, span_id: span.span_id })}/><span>调查</span></label><strong>{span.service}</strong><span className={span.error ? 'call-status-error' : 'call-status-ok'}>{span.error ? 'ERROR' : 'OK'}</span><button type="button" className={`span-bookmark ${span.bookmarked ? 'bookmarked' : ''}`} aria-label={span.bookmarked ? '取消书签' : '添加书签'} aria-pressed={!!span.bookmarked} onClick={() => void toggleBookmark(span)}><Bookmark size={14}/>{span.bookmarked ? '已标记' : '书签'}</button></div>
-          <span>{span.kind_name} · {renderSpanName(span.name || 'Span', `${span.span_id}-name`)}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
+          <span>{span.kind_name} · {span.name || 'Span'}</span><code>span {span.span_id} · parent {span.parent_span_id || 'none'}</code>
           <time>{new Date(span.start_time_unix_nano / 1_000_000).toLocaleString('zh-CN')}</time>
           <div className="span-annotation-controls">
             <label>标签<input aria-label={`${span.name || span.span_id} 标签`} value={(span.labels || []).join(', ')} onChange={event => updateSpan(span.span_id, { labels: event.target.value.split(',').map(label => label.trim()).filter(Boolean) })} placeholder="incident, latency"/></label>
