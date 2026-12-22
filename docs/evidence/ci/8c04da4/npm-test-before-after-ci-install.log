@@ -1,0 +1,3035 @@
+
+> traceforge-console@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /data/factory-workspaces/auto-20280131-traceforge-current-ci-recovery/web
+
+stdout | src/TraceComparison.test.tsx > 链路并排比较 > 打开分享链接后自动比较，并可下载 HTML 报告和复制新的分享链接
+AUTO true true  0 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ffffffffffffffffffffffffffffffff
+
+stdout | src/TraceComparison.test.tsx > 链路并排比较 > 打开分享链接后自动比较，并可下载 HTML 报告和复制新的分享链接
+AUTO true false  2 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ffffffffffffffffffffffffffffffff
+
+ ❯ src/TraceWaterfall.test.tsx (5 tests | 2 failed) 8373ms
+   ❯ 链路瀑布图 PNG 导出 (2)
+     × 孤立的父子循环仍逐条展示且不会递归卡住 712ms
+   ❯ 链路瀑布图交互 (3)
+     × 筛选时保留父级上下文，点击跨度展示输入输出并能定位父级 981ms
+ ❯ src/LiveTail.test.tsx (2 tests | 1 failed) 9409ms
+   ❯ live trace tail (2)
+     × copies links for the selected trace and an individual span 2979ms
+ ❯ src/TraceComparison.test.tsx (4 tests | 1 failed) 13306ms
+   ❯ 链路并排比较 (4)
+     × 打开分享链接后自动比较，并可下载 HTML 报告和复制新的分享链接 2904ms
+ ❯ src/ServiceTiming.test.tsx (1 test | 1 failed) 7537ms
+   ❯ 链路服务耗时汇总 (1)
+     × 按累计耗时展示服务指标，并筛选到对应请求详情 7534ms
+ ❯ src/InvestigationWorkbench.test.tsx (2 tests | 1 failed) 34804ms
+   ❯ saved trace investigations (2)
+     × filters the bookmark checklist, removes a bookmark and restores its exact span target 5792ms
+ ❯ src/ServiceMap.test.tsx (11 tests | 3 failed) 50671ms
+   ❯ service map navigation (11)
+     × ranks calls and duration, applies the time range, and opens the exact trace spans 9241ms
+     × matches exact service filters case-insensitively in the service map 434ms
+     × saves and reapplies filters after reload, restores a share link, and exports matching traces 676ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/InvestigationWorkbench.test.tsx > saved trace investigations > filters the bookmark checklist, removes a bookmark and restores its exact span target
+TestTimeoutError: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ src/InvestigationWorkbench.test.tsx:17:3
+     15|
+     16| describe('saved trace investigations', () => {
+     17|   it('filters the bookmark checklist, removes a bookmark and restores …
+       |   ^
+     18|     const traceId = 'c'.repeat(32)
+     19|     const bookmarks = [
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/9]⎯
+
+ FAIL  src/LiveTail.test.tsx > live trace tail > copies links for the selected trace and an individual span
+AssertionError: expected "vi.fn()" to be called with arguments: [ Array(1) ]
+
+Number of calls: 0
+
+
+Ignored nodes: comments, script, style
+[36m<html>[39m
+  [36m<head />[39m
+  [36m<body>[39m
+    [36m<div>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"实时 Trace 流"[39m
+        [33mclass[39m=[32m"live-tail-page"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"live-tail-toolbar"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"live-tail-stream-state"[39m
+          [36m>[39m
+            [36m<span[39m
+              [33mclass[39m=[32m"live-tail-dot active"[39m
+            [36m/>[39m
+            [0m正在跟随新 Trace[0m
+            [36m<span[39m
+              [33mclass[39m=[32m"live-tail-divider"[39m
+            [36m>[39m
+              [0m·[0m
+            [36m</span>[39m
+            [36m<span>[39m
+              [0m更新于 10:44:45[0m
+            [36m</span>[39m
+          [36m</div>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"live-tail-controls"[39m
+          [36m>[39m
+            [36m<label>[39m
+              [0m刷新间隔[0m
+              [36m<select[39m
+                [33maria-label[39m=[32m"刷新间隔"[39m
+              [36m>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m"1"[39m
+                [36m>[39m
+                  [0m1 秒[0m
+                [36m</option>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m"2"[39m
+                [36m>[39m
+                  [0m2 秒[0m
+                [36m</option>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m"5"[39m
+                [36m>[39m
+                  [0m5 秒[0m
+                [36m</option>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m"10"[39m
+                [36m>[39m
+                  [0m10 秒[0m
+                [36m</option>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m"30"[39m
+                [36m>[39m
+                  [0m30 秒[0m
+                [36m</option>[39m
+              [36m</select>[39m
+            [36m</label>[39m
+            [36m<button[39m
+              [33maria-pressed[39m=[32m"true"[39m
+              [33mclass[39m=[32m"button secondary small"[39m
+            [36m>[39m
+              [36m<svg[39m
+                [33mclass[39m=[32m"lucide lucide-activity"[39m
+                [33mfill[39m=[32m"none"[39m
+                [33mheight[39m=[32m"13"[39m
+                [33mstroke[39m=[32m"currentColor"[39m
+                [33mstroke-linecap[39m=[32m"round"[39m
+                [33mstroke-linejoin[39m=[32m"round"[39m
+                [33mstroke-width[39m=[32m"2"[39m
+                [33mviewBox[39m=[32m"0 0 24 24"[39m
+                [33mwidth[39m=[32m"13"[39m
+                [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+              [36m>[39m
+                [36m<path[39m
+                  [33md[39m=[32m"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"[39m
+                [36m/>[39m
+              [36m</svg>[39m
+              [0m最新优先[0m
+            [36m</button>[39m
+            [36m<button[39m
+              [33mclass[39m=[32m"button secondary small"[39m
+            [36m>[39m
+              [36m<svg[39m
+                [33mclass[39m=[32m"lucide lucide-refresh-cw"[39m
+                [33mfill[39m=[32m"none"[39m
+                [33mheight[39m=[32m"13"[39m
+                [33mstroke[39m=[32m"currentColor"[39m
+                [33mstroke-linecap[39m=[32m"round"[39m
+                [33mstroke-linejoin[39m=[32m"round"[39m
+                [33mstroke-width[39m=[32m"2"[39m
+                [33mviewBox[39m=[32m"0 0 24 24"[39m
+                [33mwidth[39m=[32m"13"[39m
+                [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+              [36m>[39m
+                [36m<path[39m
+                  [33md[39m=[32m"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"[39m
+                [36m/>[39m
+                [36m<path[39m
+                  [33md[39m=[32m"M21 3v5h-5"[39m
+                [36m/>[39m
+                [36m<path[39m
+                  [33md[39m=[32m"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"[39m
+                [36m/>[39m
+                [36m<path[39m
+                  [33md[39m=[32m"M8 16H3v5"[39m
+                [36m/>[39m
+              [36m</svg>[39m
+              [0m刷新[0m
+            [36m</button>[39m
+            [36m<button[39m
+              [33mclass[39m=[32m"button primary small"[39m
+            [36m>[39m
+              [36m<svg[39m
+                [33mclass[39m=[32m"lucide lucide-circle-pause"[39m
+                [33mfill[39m=[32m"none"[39m
+                [33mheight[39m=[32m"14"[39m
+                [33mstroke[39m=[32m"currentColor"[39m
+                [33mstroke-linecap[39m=[32m"round"[39m
+                [33mstroke-linejoin[39m=[32m"round"[39m
+                [33mstroke-width[39m=[32m"2"[39m
+                [33mviewBox[39m=[32m"0 0 24 24"[39m
+                [33mwidth[39m=[32m"14"[39m
+                [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+              [36m>[39m
+                [36m<circle[39m
+                  [33mcx[39m=[32m"12"[39m
+                  [33mcy[39m=[32m"12"[39m
+                  [33mr[39m=[32m"10"[39m
+                [36m/>[39m
+                [36m<line[39m
+                  [33mx1[39m=[32m"10"[39m
+                  [33mx2[39m=[32m"10"[39m
+                  [33my1[39m=[32m"15"[39m
+                  [33my2[39m=[32m"9"[39m
+                [36m/>[39m
+                [36m<line[39m
+                  [33mx1[39m=[32m"14"[39m
+                  [33mx2[39m=[32m"14"[39m
+                  [33my1[39m=[32m"15"[39m
+                  [33my2[39m=[32m"9"[39m
+                [36m/>[39m
+              [36m</svg>[39m
+              [0m暂停[0m
+            [36m</button>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33maria-label[39m=[32m"筛选 Trace"[39m
+          [33mclass[39m=[32m"live-tail-filters"[39m
+        [36m>[39m
+          [36m<label[39m
+            [33mclass[39m=[32m"live-tail-search"[39m
+          [36m>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"lucide lucide-search"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mheight[39m=[32m"14"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-linecap[39m=[32m"round"[39m
+              [33mstroke-linejoin[39m=[32m"round"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+              [33mwidth[39m=[32m"14"[39m
+              [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+            [36m>[39m
+       ...
+ ❯ src/LiveTail.test.tsx:167:43
+    165|
+    166|     await user.click(screen.getByRole('button', { name: '复制链路链接' }))
+    167|     await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${wind…
+       |                                           ^
+    168|
+    169|     await user.click(screen.getByRole('button', { name: `复制调用 ${spanId…
+ ❯ runWithExpensiveErrorDiagnosticsDisabled node_modules/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback node_modules/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback node_modules/@testing-library/dom/dist/wait-for.js:118:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/9]⎯
+
+ FAIL  src/ServiceMap.test.tsx > service map navigation > ranks calls and duration, applies the time range, and opens the exact trace spans
+TestingLibraryElementError: Unable to find an accessible element with the role "textbox" and name "服务（精确匹配）"
+
+Here are the accessible roles:
+
+  textbox:
+
+  Name "搜索服务":
+  [36m<input[39m
+    [33maria-label[39m=[32m"搜索服务"[39m
+    [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "接口路径关键词":
+  [36m<input[39m
+    [33maria-label[39m=[32m"接口路径关键词"[39m
+    [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "入口服务":
+  [36m<input[39m
+    [33maria-label[39m=[32m"入口服务"[39m
+    [33mplaceholder[39m=[32m"例如：checkout"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "HTTP 状态码":
+  [36m<input[39m
+    [33maria-label[39m=[32m"HTTP 状态码"[39m
+    [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "请求收藏备注":
+  [36m<textarea[39m
+    [33mid[39m=[32m"trace-request-bookmark-note"[39m
+    [33mmaxlength[39m=[32m"240"[39m
+    [33mplaceholder[39m=[32m"写一句需要持续关注的原因"[39m
+    [33mrows[39m=[32m"2"[39m
+  [36m/>[39m
+
+  Name "按跨度名称筛选":
+  [36m<input[39m
+    [33maria-label[39m=[32m"按跨度名称筛选"[39m
+    [33mplaceholder[39m=[32m"筛选跨度名称或服务"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "GET billing/charge 标签":
+  [36m<input[39m
+    [33maria-label[39m=[32m"GET billing/charge 标签"[39m
+    [33mplaceholder[39m=[32m"incident, latency"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "GET billing/charge 备注":
+  [36m<textarea[39m
+    [33maria-label[39m=[32m"GET billing/charge 备注"[39m
+    [33mplaceholder[39m=[32m"记录排查线索…"[39m
+    [33mrows[39m=[32m"2"[39m
+  [36m/>[39m
+
+  Name "/charge 标签":
+  [36m<input[39m
+    [33maria-label[39m=[32m"/charge 标签"[39m
+    [33mplaceholder[39m=[32m"incident, latency"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "/charge 备注":
+  [36m<textarea[39m
+    [33maria-label[39m=[32m"/charge 备注"[39m
+    [33mplaceholder[39m=[32m"记录排查线索…"[39m
+    [33mrows[39m=[32m"2"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  combobox:
+
+  Name "Trace 状态":
+  [36m<select[39m
+    [33maria-label[39m=[32m"Trace 状态"[39m
+  [36m/>[39m
+
+  Name "关系热度":
+  [36m<select[39m
+    [33maria-label[39m=[32m"关系热度"[39m
+  [36m/>[39m
+
+  Name "GET billing/charge 严重性":
+  [36m<select[39m
+    [33maria-label[39m=[32m"GET billing/charge 严重性"[39m
+  [36m/>[39m
+
+  Name "/charge 严重性":
+  [36m<select[39m
+    [33maria-label[39m=[32m"/charge 严重性"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  option:
+
+  Name "全部状态":
+  [36m<option[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "错误":
+  [36m<option[39m
+    [33mvalue[39m=[32m"error"[39m
+  [36m/>[39m
+
+  Name "正常":
+  [36m<option[39m
+    [33mvalue[39m=[32m"ok"[39m
+  [36m/>[39m
+
+  Name "调用次数":
+  [36m<option[39m
+    [33mvalue[39m=[32m"calls"[39m
+  [36m/>[39m
+
+  Name "总耗时":
+  [36m<option[39m
+    [33mvalue[39m=[32m"total_duration"[39m
+  [36m/>[39m
+
+  Name "平均耗时":
+  [36m<option[39m
+    [33mvalue[39m=[32m"average_duration"[39m
+  [36m/>[39m
+
+  Name "低":
+  [36m<option[39m
+    [33mvalue[39m=[32m"low"[39m
+  [36m/>[39m
+
+  Name "中":
+  [36m<option[39m
+    [33mvalue[39m=[32m"medium"[39m
+  [36m/>[39m
+
+  Name "高":
+  [36m<option[39m
+    [33mvalue[39m=[32m"high"[39m
+  [36m/>[39m
+
+  Name "严重":
+  [36m<option[39m
+    [33mvalue[39m=[32m"critical"[39m
+  [36m/>[39m
+
+  Name "低":
+  [36m<option[39m
+    [33mvalue[39m=[32m"low"[39m
+  [36m/>[39m
+
+  Name "中":
+  [36m<option[39m
+    [33mvalue[39m=[32m"medium"[39m
+  [36m/>[39m
+
+  Name "高":
+  [36m<option[39m
+    [33mvalue[39m=[32m"high"[39m
+  [36m/>[39m
+
+  Name "严重":
+  [36m<option[39m
+    [33mvalue[39m=[32m"critical"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  button:
+
+  Name "导入 OTLP JSON":
+  [36m<button[39m
+    [33mclass[39m=[32m"button primary"[39m
+  [36m/>[39m
+
+  Name "5xx 请求":
+  [36m<button[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m""[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "超过 1 秒":
+  [36m<button[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m""[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "清除条件":
+  [36m<button[39m
+    [33mclass[39m=[32m"request-search-reset"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "保存当前查询":
+  [36m<button[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "复制分享链接":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+  [36m/>[39m
+
+  Name "导出 CSV":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mdisabled[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "导出 JSON":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mdisabled[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "缩小服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"缩小服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"缩小服务图"[39m
+  [36m/>[39m
+
+  Name "放大服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"放大服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"放大服务图"[39m
+  [36m/>[39m
+
+  Name "重置服务图缩放":
+  [36m<button[39m
+    [33maria-label[39m=[32m"重置服务图缩放"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mdisabled[39m=[32m""[39m
+    [33mtitle[39m=[32m"重置服务图缩放"[39m
+  [36m/>[39m
+
+  Name "刷新服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"刷新服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"刷新服务图"[39m
+  [36m/>[39m
+
+  Name "gateway 到 billing，1 次调用，0 次错误":
+  [36m<g[39m
+    [33maria-label[39m=[32m"gateway 到 billing，1 次调用，0 次错误"[39m
+    [33maria-pressed[39m=[32m"true"[39m
+    [33mclass[39m=[32m"service-map-edge   selected"[39m
+    [33mrole[39m=[32m"button"[39m
+    [33mtabindex[39m=[32m"0"[39m
+  [36m/>[39m
+
+  Name "gateway 到 catalog，2 次调用，1 次错误":
+  [36m<g[39m
+    [33maria-label[39m=[32m"gateway 到 catalog，2 次调用，1 次错误"[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m"service-map-edge has-errors  "[39m
+    [33mrole[39m=[32m"button"[39m
+    [33mtabindex[39m=[32m"0"[39m
+  [36m/>[39m
+
+  Name "查看 gateway → billing 的关联链路":
+  [36m<button[39m
+    [33maria-label[39m=[32m"查看 gateway → billing 的关联链路"[39m
+    [33maria-pressed[39m=[32m"true"[39m
+    [33mclass[39m=[32m"link-button"[39m
+  [36m/>[39m
+
+  Name "查看 gateway → catalog 的关联链路":
+  [36m<button[39m
+    [33maria-label[39m=[32m"查看 gateway → catalog 的关联链路"[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m"link-button"[39m
+  [36m/>[39m
+
+  Name "查看实际 spans":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+  [36m/>[39m
+
+  Name "关闭":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+  [36m/>[39m
+
+  Name "打开火焰图":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"false"[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "生成故障报告":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"false"[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "生成分享报告":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"false"[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "收藏请求":
+  [36m<button[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "导出瀑布图 PNG":
+  [36m<button[39m
+    [33maria-label[39m=[32m"导出瀑布图 PNG"[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "缩小时间轴":
+  [36m<button[39m
+    [33maria-label[39m=[32m"缩小时间轴"[39m
+    [33mtitle[39m=[32m"缩小时间轴"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "放大时间轴":
+  [36m<button[39m
+    [33maria-label[39m=[32m"放大时间轴"[39m
+    [33mtitle[39m=[32m"放大时间轴"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "适合宽度":
+  [36m<button[39m
+    [33mclass[39m=[32m"trace-waterfall-fit"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "收起 GET billing/charge":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"true"[39m
+    [33maria-label[39m=[32m"收起 GET billing/charge"[39m
+    [33mclass[39m=[32m"trace-waterfall-toggle"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "查看 GET billing/charge 详情":
+  [36m<button[39m
+    [33maria-label[39m=[32m"查看 GET billing/charge 详情"[39m
+    [33mclass[39m=[32m"trace-waterfall-span-select"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "添加 GET billing/charge收藏":
+  [36m<button[39m
+    [33maria-label[39m=[32m"添加 GET billing/charge收藏"[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m"trace-waterfall-bookmark"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "添加 GET billing/charge备注":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"false"[39m
+    [33maria-label[39m=[32m"添加 GET billing/charge备注"[39m
+    [33mclass[39m=[32m"trace-waterfall-note-toggle"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "查看 GET billing/charge · 开始 +0.00 ms · 耗时 0.00 毫秒":
+  [36m<button[39m
+    [33maria-label[39m=[32m"查看 GET billing/charge · 开始 +0.00 ms · 耗时 0.00 毫秒"[39m
+    [33mclass[39m=[32m"trace-waterfall-span-bar"[39m
+    [33mstyle[39m=[32m"left: 0%; width: 50%;"[39m
+    [33mtitle[39m=[32m"GET billing/charge · +0.00 ms - +0.00 ms · 0.00 ms"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "查看 /charge 详情":
+  [36m<button[39m
+    [33maria-label[39m=[32m"查看 /charge 详情"[39m
+    [33mclass[39m=[32m"trace-waterfall-span-select"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "添加 /charge收藏":
+  [36m<button[39m
+    [33maria-label[39m=[32m"添加 /charge收藏"[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m"trace-waterfall-bookmark"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "添加 /charge备注":
+  [36m<button[39m
+    [33maria-expanded[39m=[32m"false"[39m
+    [33maria-label[39m=[32m"添加 /charge备注"[39m
+    [33mclass[39m=[32m"trace-waterfall-note-toggle"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "查看 /charge · 开始 +0.00 ms · 耗时 0.00 毫秒":
+  [36m<button[39m
+    [33maria-label[39m=[32m"查看 /charge · 开始 +0.00 ms · 耗时 0.00 毫秒"[39m
+    [33mclass[39m=[32m"trace-waterfall-span-bar"[39m
+    [33mstyle[39m=[32m"left: 50%; width: 50%;"[39m
+    [33mtitle[39m=[32m"/charge · +0.00 ms - +0.00 ms · 0.00 ms"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "添加书签":
+  [36m<button[39m
+    [33maria-label[39m=[32m"添加书签"[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m"span-bookmark "[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "保存标注":
+  [36m<button[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "添加书签":
+  [36m<button[39m
+    [33maria-label[39m=[32m"添加书签"[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m"span-bookmark "[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "保存标注":
+  [36m<button[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  region:
+
+  Name "请求搜索":
+  [36m<section[39m
+    [33maria-label[39m=[32m"请求搜索"[39m
+    [33mclass[39m=[32m"request-search-panel"[39m
+  [36m/>[39m
+
+  Name "已保存的查询":
+  [36m<section[39m
+    [33maria-label[39m=[32m"已保存的查询"[39m
+    [33mclass[39m=[32m"saved-query-panel"[39m
+  [36m/>[39m
+
+  Name "匹配的 trace":
+  [36m<section[39m
+    [33maria-label[39m=[32m"匹配的 trace"[39m
+    [33mclass[39m=[32m"trace-search-results"[39m
+  [36m/>[39m
+
+  Name "服务调用图":
+  [36m<section[39m
+    [33maria-label[39m=[32m"服务调用图"[39m
+    [33mclass[39m=[32m"service-map-graph"[39m
+  [36m/>[39m
+
+  Name "链路瀑布图":
+  [36m<section[39m
+    [33maria-label[39m=[32m"链路瀑布图"[39m
+    [33mclass[39m=[32m"trace-waterfall"[39m
+  [36m/>[39m
+
+  Name "服务耗时汇总":
+  [36m<section[39m
+    [33maria-label[39m=[32m"服务耗时汇总"[39m
+    [33mclass[39m=[32m"service-timing"[39m
+  [36m/>[39m
+
+  Name "请求详情":
+  [36m<div[39m
+    [33maria-label[39m=[32m"请求详情"[39m
+    [33mclass[39m=[32m"service-map-span-list"[39m
+    [33mrole[39m=[32m"region"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  heading:
+
+  Name "请求搜索":
+  [36m<h2 />[39m
+
+  Name "已保存的查询":
+  [36m<h2 />[39m
+
+  Name "匹配的 traces":
+  [36m<h2 />[39m
+
+  Name "服务调用":
+  [36m<h2 />[39m
+
+  Name "gatewaybilling":
+  [36m<h2 />[39m
+
+  Name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":
+  [36m<h3 />[39m
+
+  --------------------------------------------------
+  spinbutton:
+
+  Name "最短耗时（ms）":
+  [36m<input[39m
+    [33maria-label[39m=[32m"最短耗时（ms）"[39m
+    [33mmin[39m=[32m"0"[39m
+    [33mplaceholder[39m=[32m"不限"[39m
+    [33mstep[39m=[32m"any"[39m
+    [33mtype[39m=[32m"number"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "最长耗时（ms）":
+  [36m<input[39m
+    [33maria-label[39m=[32m"最长耗时（ms）"[39m
+    [33mmin[39m=[32m"0"[39m
+    [33mplaceholder[39m=[32m"不限"[39m
+    [33mstep[39m=[32m"any"[39m
+    [33mtype[39m=[32m"number"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  paragraph:
+
+  Name "":
+  [36m<p[39m
+    [33mclass[39m=[32m"request-search-empty"[39m
+  [36m/>[39m
+
+  Name "":
+  [36m<p[39m
+    [33mclass[39m=[32m"saved-query-empty"[39m
+  [36m/>[39m
+
+  Name "":
+  [36m<p[39m
+    [33mclass[39m=[32m"trace-search-empty"[39m
+  [36m/>[39m
+
+  Name "":
+  [36m<p[39m
+    [33mclass[39m=[32m"service-timing-empty"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  checkbox:
+
+  Name "仅显示所选 traces":
+  [36m<input[39m
+    [33maria-label[39m=[32m"仅显示所选 traces"[39m
+    [33mdisabled[39m=[32m""[39m
+    [33mtype[39m=[32m"checkbox"[39m
+  [36m/>[39m
+
+  Name "选择调用 spans GET billing/charge":
+  [36m<input[39m
+    [33maria-label[39m=[32m"选择调用 spans GET billing/charge"[39m
+    [33mtype[39m=[32m"checkbox"[39m
+  [36m/>[39m
+
+  Name "选择 GET billing/charge":
+  [36m<input[39m
+    [33maria-label[39m=[32m"选择 GET billing/charge"[39m
+    [33mtype[39m=[32m"checkbox"[39m
+  [36m/>[39m
+
+  Name "选择 /charge":
+  [36m<input[39m
+    [33maria-label[39m=[32m"选择 /charge"[39m
+    [33mtype[39m=[32m"checkbox"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  img:
+
+  Name "可点击的服务调用关系图":
+  [36m<svg[39m
+    [33maria-label[39m=[32m"可点击的服务调用关系图"[39m
+    [33mclass[39m=[32m"service-map-svg"[39m
+    [33mrole[39m=[32m"img"[39m
+    [33mviewBox[39m=[32m"0 0 780 440"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  table:
+
+  Name "调用关系热度":
+  [36m<table[39m
+    [33maria-label[39m=[32m"调用关系热度"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  rowgroup:
+
+  Name "":
+  [36m<thead />[39m
+
+  Name "":
+  [36m<tbody />[39m
+
+  --------------------------------------------------
+  row:
+
+  Name "调用关系 调用次数 错误数 总耗时 平均耗时":
+  [36m<tr />[39m
+
+  Name "gateway → billing 1 0 3.00 ms 3.00 ms":
+  [36m<tr[39m
+    [33mclass[39m=[32m"selected"[39m
+  [36m/>[39m
+
+  Name "gateway → catalog 2 1 2.00 ms 1.00 ms":
+  [36m<tr[39m
+    [33mclass[39m=[32m""[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  columnheader:
+
+  Name "调用关系":
+  [36m<th[39m
+    [33mscope[39m=[32m"col"[39m
+  [36m/>[39m
+
+  Name "调用次数":
+  [36m<th[39m
+    [33mscope[39m=[32m"col"[39m
+  [36m/>[39m
+
+  Name "错误数":
+  [36m<th[39m
+    [33mscope[39m=[32m"col"[39m
+  [36m/>[39m
+
+  Name "总耗时":
+  [36m<th[39m
+    [33mscope[39m=[32m"col"[39m
+  [36m/>[39m
+
+  Name "平均耗时":
+  [36m<th[39m
+    [33mscope[39m=[32m"col"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  cell:
+
+  Name "gateway → billing":
+  [36m<td />[39m
+
+  Name "1":
+  [36m<td />[39m
+
+  Name "0":
+  [36m<td[39m
+    [33mclass[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "3.00 ms":
+  [36m<td />[39m
+
+  Name "3.00 ms":
+  [36m<td />[39m
+
+  Name "gateway → catalog":
+  [36m<td />[39m
+
+  Name "2":
+  [36m<td />[39m
+
+  Name "1":
+  [36m<td[39m
+    [33mclass[39m=[32m"service-map-table-errors"[39m
+  [36m/>[39m
+
+  Name "2.00 ms":
+  [36m<td />[39m
+
+  Name "1.00 ms":
+  [36m<td />[39m
+
+  --------------------------------------------------
+  complementary:
+
+  Name "":
+  [36m<aside[39m
+    [33maria-live[39m=[32m"polite"[39m
+    [33mclass[39m=[32m"service-map-details"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  strong:
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  Name "":
+  [36m<strong />[39m
+
+  --------------------------------------------------
+  article:
+
+  Name "":
+  [36m<article[39m
+    [33mclass[39m=[32m"service-map-call "[39m
+  [36m/>[39m
+
+  Name "":
+  [36m<article[39m
+    [33mid[39m=[32m"trace-span-client-span"[39m
+  [36m/>[39m
+
+  Name "":
+  [36m<article[39m
+    [33mid[39m=[32m"trace-span-server-span"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  time:
+
+  Name "":
+  [36m<time />[39m
+
+  Name "":
+  [36m<time />[39m
+
+  Name "":
+  [36m<time />[39m
+
+  --------------------------------------------------
+  code:
+
+  Name "":
+  [36m<code />[39m
+
+  Name "":
+  [36m<code />[39m
+
+  Name "":
+  [36m<code />[39m
+
+  --------------------------------------------------
+  link:
+
+  Name "设为基线":
+  [36m<a[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mhref[39m=[32m"/?view=trace_compare&baseline_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"[39m
+  [36m/>[39m
+
+  Name "设为当前":
+  [36m<a[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mhref[39m=[32m"/?view=trace_compare&current_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"[39m
+  [36m/>[39m
+
+  Name "设为基线":
+  [36m<a[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mhref[39m=[32m"/?view=trace_compare&baseline_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"[39m
+  [36m/>[39m
+
+  Name "设为当前":
+  [36m<a[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mhref[39m=[32m"/?view=trace_compare&current_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  banner:
+
+  Name "":
+  [36m<header[39m
+    [33mclass[39m=[32m"trace-waterfall-heading"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section[39m
+      [33mclass[39m=[32m"service-map-page"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"service-map-toolbar"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"search-field"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-search"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<circle[39m
+              [33mcx[39m=[32m"11"[39m
+              [33mcy[39m=[32m"11"[39m
+              [33mr[39m=[32m"8"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"m21 21-4.3-4.3"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"搜索服务"[39m
+            [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m开始时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"开始时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m"2026-01-01T00:00"[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m结束时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"结束时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m"2026-01-02T00:00"[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0mTrace 状态[0m
+          [36m</span>[39m
+          [36m<select[39m
+            [33maria-label[39m=[32m"Trace 状态"[39m
+          [36m>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m""[39m
+            [36m>[39m
+              [0m全部状态[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"error"[39m
+            [36m>[39m
+              [0m错误[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"ok"[39m
+            [36m>[39m
+              [0m正常[0m
+            [36m</option>[39m
+          [36m</select>[39m
+        [36m</label>[39m
+        [36m<input[39m
+          [33maccept[39m=[32m"application/json,.json"[39m
+          [33maria-label[39m=[32m"选择 OTLP JSON 文件"[39m
+          [33mclass[39m=[32m"service-map-file"[39m
+          [33mtype[39m=[32m"file"[39m
+        [36m/>[39m
+        [36m<button[39m
+          [33mclass[39m=[32m"button primary"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-file-json2"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M14 2v4a2 2 0 0 0 2 2h4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M8 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [0m导入 OTLP JSON[0m
+        [36m</button>[39m
+      [36m</div>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"请求搜索"[39m
+        [33mclass[39m=[32m"request-search-panel"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-heading"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<h2>[39m
+              [0m请求搜索[0m
+            [36m</h2>[39m
+            [36m<span>[39m
+              [0m0 条请求[0m
+            [36m</span>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-form"[39m
+        [36m>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m接口路径关键词[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"接口路径关键词"[39m
+              [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m入口服务[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"入口服务"[39m
+              [33mplaceholder[39m=[32m"例如：checkout"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0mHTTP 状态码[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"HTTP 状态码"[39m
+              [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最短耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"最短耗时（ms）"[39m
+              [33mmin[39m=[32m"0"[39m
+              [33mplaceholder[39m=[32m"不限"[39m
+              [33mstep[39m=[32m"any"[39m
+              [33mtype[39m=[32m"number"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最长耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+   ...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/ServiceMap.test.tsx:175:38
+    173|     await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/tra…
+    174|
+    175|     const exactServiceInput = screen.getByRole('textbox', { name: '服务（…
+       |                                      ^
+    176|     await user.type(exactServiceInput, 'BILLING')
+    177|     expect(await screen.findByRole('button', { name: /gateway 到 billin…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/9]⎯
+
+ FAIL  src/ServiceMap.test.tsx > service map navigation > matches exact service filters case-insensitively in the service map
+TestingLibraryElementError: Unable to find an accessible element with the role "textbox" and name "服务（精确匹配）"
+
+Here are the accessible roles:
+
+  textbox:
+
+  Name "搜索服务":
+  [36m<input[39m
+    [33maria-label[39m=[32m"搜索服务"[39m
+    [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "接口路径关键词":
+  [36m<input[39m
+    [33maria-label[39m=[32m"接口路径关键词"[39m
+    [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "入口服务":
+  [36m<input[39m
+    [33maria-label[39m=[32m"入口服务"[39m
+    [33mplaceholder[39m=[32m"例如：checkout"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "HTTP 状态码":
+  [36m<input[39m
+    [33maria-label[39m=[32m"HTTP 状态码"[39m
+    [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  combobox:
+
+  Name "Trace 状态":
+  [36m<select[39m
+    [33maria-label[39m=[32m"Trace 状态"[39m
+  [36m/>[39m
+
+  Name "关系热度":
+  [36m<select[39m
+    [33maria-label[39m=[32m"关系热度"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  option:
+
+  Name "全部状态":
+  [36m<option[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "错误":
+  [36m<option[39m
+    [33mvalue[39m=[32m"error"[39m
+  [36m/>[39m
+
+  Name "正常":
+  [36m<option[39m
+    [33mvalue[39m=[32m"ok"[39m
+  [36m/>[39m
+
+  Name "调用次数":
+  [36m<option[39m
+    [33mvalue[39m=[32m"calls"[39m
+  [36m/>[39m
+
+  Name "总耗时":
+  [36m<option[39m
+    [33mvalue[39m=[32m"total_duration"[39m
+  [36m/>[39m
+
+  Name "平均耗时":
+  [36m<option[39m
+    [33mvalue[39m=[32m"average_duration"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  button:
+
+  Name "导入 OTLP JSON":
+  [36m<button[39m
+    [33mclass[39m=[32m"button primary"[39m
+  [36m/>[39m
+
+  Name "5xx 请求":
+  [36m<button[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m""[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "超过 1 秒":
+  [36m<button[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m""[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "清除条件":
+  [36m<button[39m
+    [33mclass[39m=[32m"request-search-reset"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "保存当前查询":
+  [36m<button[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "复制分享链接":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+  [36m/>[39m
+
+  Name "导出 CSV":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mdisabled[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "导出 JSON":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mdisabled[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "缩小服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"缩小服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"缩小服务图"[39m
+  [36m/>[39m
+
+  Name "放大服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"放大服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"放大服务图"[39m
+  [36m/>[39m
+
+  Name "重置服务图缩放":
+  [36m<button[39m
+    [33maria-label[39m=[32m"重置服务图缩放"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mdisabled[39m=[32m""[39m
+    [33mtitle[39m=[32m"重置服务图缩放"[39m
+  [36m/>[39m
+
+  Name "刷新服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"刷新服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"刷新服务图"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  region:
+
+  Name "请求搜索":
+  [36m<section[39m
+    [33maria-label[39m=[32m"请求搜索"[39m
+    [33mclass[39m=[32m"request-search-panel"[39m
+  [36m/>[39m
+
+  Name "已保存的查询":
+  [36m<section[39m
+    [33maria-label[39m=[32m"已保存的查询"[39m
+    [33mclass[39m=[32m"saved-query-panel"[39m
+  [36m/>[39m
+
+  Name "匹配的 trace":
+  [36m<section[39m
+    [33maria-label[39m=[32m"匹配的 trace"[39m
+    [33mclass[39m=[32m"trace-search-results"[39m
+  [36m/>[39m
+
+  Name "服务调用图":
+  [36m<section[39m
+    [33maria-label[39m=[32m"服务调用图"[39m
+    [33mclass[39m=[32m"service-map-graph"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  heading:
+
+  Name "请求搜索":
+  [36m<h2 />[39m
+
+  Name "已保存的查询":
+  [36m<h2 />[39m
+
+  Name "匹配的 traces":
+  [36m<h2 />[39m
+
+  Name "服务调用":
+  [36m<h2 />[39m
+
+  --------------------------------------------------
+  spinbutton:
+
+  Name "最短耗时（ms）":
+  [36m<input[39m
+    [33maria-label[39m=[32m"最短耗时（ms）"[39m
+    [33mmin[39m=[32m"0"[39m
+    [33mplaceholder[39m=[32m"不限"[39m
+    [33mstep[39m=[32m"any"[39m
+    [33mtype[39m=[32m"number"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "最长耗时（ms）":
+  [36m<input[39m
+    [33maria-label[39m=[32m"最长耗时（ms）"[39m
+    [33mmin[39m=[32m"0"[39m
+    [33mplaceholder[39m=[32m"不限"[39m
+    [33mstep[39m=[32m"any"[39m
+    [33mtype[39m=[32m"number"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  paragraph:
+
+  Name "":
+  [36m<p[39m
+    [33mclass[39m=[32m"saved-query-empty"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  checkbox:
+
+  Name "仅显示所选 traces":
+  [36m<input[39m
+    [33maria-label[39m=[32m"仅显示所选 traces"[39m
+    [33mdisabled[39m=[32m""[39m
+    [33mtype[39m=[32m"checkbox"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  complementary:
+
+  Name "":
+  [36m<aside[39m
+    [33maria-live[39m=[32m"polite"[39m
+    [33mclass[39m=[32m"service-map-details"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  strong:
+
+  Name "":
+  [36m<strong />[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section[39m
+      [33mclass[39m=[32m"service-map-page"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"service-map-toolbar"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"search-field"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-search"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<circle[39m
+              [33mcx[39m=[32m"11"[39m
+              [33mcy[39m=[32m"11"[39m
+              [33mr[39m=[32m"8"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"m21 21-4.3-4.3"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"搜索服务"[39m
+            [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m开始时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"开始时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m结束时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"结束时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0mTrace 状态[0m
+          [36m</span>[39m
+          [36m<select[39m
+            [33maria-label[39m=[32m"Trace 状态"[39m
+          [36m>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m""[39m
+            [36m>[39m
+              [0m全部状态[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"error"[39m
+            [36m>[39m
+              [0m错误[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"ok"[39m
+            [36m>[39m
+              [0m正常[0m
+            [36m</option>[39m
+          [36m</select>[39m
+        [36m</label>[39m
+        [36m<input[39m
+          [33maccept[39m=[32m"application/json,.json"[39m
+          [33maria-label[39m=[32m"选择 OTLP JSON 文件"[39m
+          [33mclass[39m=[32m"service-map-file"[39m
+          [33mtype[39m=[32m"file"[39m
+        [36m/>[39m
+        [36m<button[39m
+          [33mclass[39m=[32m"button primary"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-file-json2"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M14 2v4a2 2 0 0 0 2 2h4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M8 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [0m导入 OTLP JSON[0m
+        [36m</button>[39m
+      [36m</div>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"请求搜索"[39m
+        [33mclass[39m=[32m"request-search-panel"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-heading"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<h2>[39m
+              [0m请求搜索[0m
+            [36m</h2>[39m
+            [36m<span>[39m
+              [0m正在筛选请求…[0m
+            [36m</span>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-form"[39m
+        [36m>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m接口路径关键词[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"接口路径关键词"[39m
+              [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m入口服务[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"入口服务"[39m
+              [33mplaceholder[39m=[32m"例如：checkout"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0mHTTP 状态码[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"HTTP 状态码"[39m
+              [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最短耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"最短耗时（ms）"[39m
+              [33mmin[39m=[32m"0"[39m
+              [33mplaceholder[39m=[32m"不限"[39m
+              [33mstep[39m=[32m"any"[39m
+              [33mtype[39m=[32m"number"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最长耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/ServiceMap.test.tsx:334:28
+    332|     render(<ServiceMap/>)
+    333|
+    334|     await user.type(screen.getByRole('textbox', { name: '服务（精确匹配）' }),…
+       |                            ^
+    335|     expect(await screen.findByRole('button', { name: /gateway 到 billin…
+    336|     expect(screen.queryByText('catalog')).toBeNull()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/9]⎯
+
+ FAIL  src/ServiceMap.test.tsx > service map navigation > saves and reapplies filters after reload, restores a share link, and exports matching traces
+TestingLibraryElementError: Unable to find an accessible element with the role "textbox" and name "服务（精确匹配）"
+
+Here are the accessible roles:
+
+  textbox:
+
+  Name "搜索服务":
+  [36m<input[39m
+    [33maria-label[39m=[32m"搜索服务"[39m
+    [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "接口路径关键词":
+  [36m<input[39m
+    [33maria-label[39m=[32m"接口路径关键词"[39m
+    [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "入口服务":
+  [36m<input[39m
+    [33maria-label[39m=[32m"入口服务"[39m
+    [33mplaceholder[39m=[32m"例如：checkout"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "HTTP 状态码":
+  [36m<input[39m
+    [33maria-label[39m=[32m"HTTP 状态码"[39m
+    [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  combobox:
+
+  Name "Trace 状态":
+  [36m<select[39m
+    [33maria-label[39m=[32m"Trace 状态"[39m
+  [36m/>[39m
+
+  Name "关系热度":
+  [36m<select[39m
+    [33maria-label[39m=[32m"关系热度"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  option:
+
+  Name "全部状态":
+  [36m<option[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "错误":
+  [36m<option[39m
+    [33mvalue[39m=[32m"error"[39m
+  [36m/>[39m
+
+  Name "正常":
+  [36m<option[39m
+    [33mvalue[39m=[32m"ok"[39m
+  [36m/>[39m
+
+  Name "调用次数":
+  [36m<option[39m
+    [33mvalue[39m=[32m"calls"[39m
+  [36m/>[39m
+
+  Name "总耗时":
+  [36m<option[39m
+    [33mvalue[39m=[32m"total_duration"[39m
+  [36m/>[39m
+
+  Name "平均耗时":
+  [36m<option[39m
+    [33mvalue[39m=[32m"average_duration"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  button:
+
+  Name "导入 OTLP JSON":
+  [36m<button[39m
+    [33mclass[39m=[32m"button primary"[39m
+  [36m/>[39m
+
+  Name "5xx 请求":
+  [36m<button[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m""[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "超过 1 秒":
+  [36m<button[39m
+    [33maria-pressed[39m=[32m"false"[39m
+    [33mclass[39m=[32m""[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "清除条件":
+  [36m<button[39m
+    [33mclass[39m=[32m"request-search-reset"[39m
+    [33mtype[39m=[32m"button"[39m
+  [36m/>[39m
+
+  Name "保存当前查询":
+  [36m<button[39m
+    [33mclass[39m=[32m"button secondary small"[39m
+  [36m/>[39m
+
+  Name "复制分享链接":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+  [36m/>[39m
+
+  Name "导出 CSV":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mdisabled[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "导出 JSON":
+  [36m<button[39m
+    [33mclass[39m=[32m"link-button"[39m
+    [33mdisabled[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "缩小服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"缩小服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"缩小服务图"[39m
+  [36m/>[39m
+
+  Name "放大服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"放大服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"放大服务图"[39m
+  [36m/>[39m
+
+  Name "重置服务图缩放":
+  [36m<button[39m
+    [33maria-label[39m=[32m"重置服务图缩放"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mdisabled[39m=[32m""[39m
+    [33mtitle[39m=[32m"重置服务图缩放"[39m
+  [36m/>[39m
+
+  Name "刷新服务图":
+  [36m<button[39m
+    [33maria-label[39m=[32m"刷新服务图"[39m
+    [33mclass[39m=[32m"icon-button"[39m
+    [33mtitle[39m=[32m"刷新服务图"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  region:
+
+  Name "请求搜索":
+  [36m<section[39m
+    [33maria-label[39m=[32m"请求搜索"[39m
+    [33mclass[39m=[32m"request-search-panel"[39m
+  [36m/>[39m
+
+  Name "已保存的查询":
+  [36m<section[39m
+    [33maria-label[39m=[32m"已保存的查询"[39m
+    [33mclass[39m=[32m"saved-query-panel"[39m
+  [36m/>[39m
+
+  Name "匹配的 trace":
+  [36m<section[39m
+    [33maria-label[39m=[32m"匹配的 trace"[39m
+    [33mclass[39m=[32m"trace-search-results"[39m
+  [36m/>[39m
+
+  Name "服务调用图":
+  [36m<section[39m
+    [33maria-label[39m=[32m"服务调用图"[39m
+    [33mclass[39m=[32m"service-map-graph"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  heading:
+
+  Name "请求搜索":
+  [36m<h2 />[39m
+
+  Name "已保存的查询":
+  [36m<h2 />[39m
+
+  Name "匹配的 traces":
+  [36m<h2 />[39m
+
+  Name "服务调用":
+  [36m<h2 />[39m
+
+  --------------------------------------------------
+  spinbutton:
+
+  Name "最短耗时（ms）":
+  [36m<input[39m
+    [33maria-label[39m=[32m"最短耗时（ms）"[39m
+    [33mmin[39m=[32m"0"[39m
+    [33mplaceholder[39m=[32m"不限"[39m
+    [33mstep[39m=[32m"any"[39m
+    [33mtype[39m=[32m"number"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  Name "最长耗时（ms）":
+  [36m<input[39m
+    [33maria-label[39m=[32m"最长耗时（ms）"[39m
+    [33mmin[39m=[32m"0"[39m
+    [33mplaceholder[39m=[32m"不限"[39m
+    [33mstep[39m=[32m"any"[39m
+    [33mtype[39m=[32m"number"[39m
+    [33mvalue[39m=[32m""[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  paragraph:
+
+  Name "":
+  [36m<p[39m
+    [33mclass[39m=[32m"saved-query-empty"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  checkbox:
+
+  Name "仅显示所选 traces":
+  [36m<input[39m
+    [33maria-label[39m=[32m"仅显示所选 traces"[39m
+    [33mdisabled[39m=[32m""[39m
+    [33mtype[39m=[32m"checkbox"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  complementary:
+
+  Name "":
+  [36m<aside[39m
+    [33maria-live[39m=[32m"polite"[39m
+    [33mclass[39m=[32m"service-map-details"[39m
+  [36m/>[39m
+
+  --------------------------------------------------
+  strong:
+
+  Name "":
+  [36m<strong />[39m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section[39m
+      [33mclass[39m=[32m"service-map-page"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"service-map-toolbar"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"search-field"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-search"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<circle[39m
+              [33mcx[39m=[32m"11"[39m
+              [33mcy[39m=[32m"11"[39m
+              [33mr[39m=[32m"8"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"m21 21-4.3-4.3"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"搜索服务"[39m
+            [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m开始时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"开始时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m结束时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"结束时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0mTrace 状态[0m
+          [36m</span>[39m
+          [36m<select[39m
+            [33maria-label[39m=[32m"Trace 状态"[39m
+          [36m>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m""[39m
+            [36m>[39m
+              [0m全部状态[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"error"[39m
+            [36m>[39m
+              [0m错误[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"ok"[39m
+            [36m>[39m
+              [0m正常[0m
+            [36m</option>[39m
+          [36m</select>[39m
+        [36m</label>[39m
+        [36m<input[39m
+          [33maccept[39m=[32m"application/json,.json"[39m
+          [33maria-label[39m=[32m"选择 OTLP JSON 文件"[39m
+          [33mclass[39m=[32m"service-map-file"[39m
+          [33mtype[39m=[32m"file"[39m
+        [36m/>[39m
+        [36m<button[39m
+          [33mclass[39m=[32m"button primary"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-file-json2"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M14 2v4a2 2 0 0 0 2 2h4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M8 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [0m导入 OTLP JSON[0m
+        [36m</button>[39m
+      [36m</div>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"请求搜索"[39m
+        [33mclass[39m=[32m"request-search-panel"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-heading"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<h2>[39m
+              [0m请求搜索[0m
+            [36m</h2>[39m
+            [36m<span>[39m
+              [0m正在筛选请求…[0m
+            [36m</span>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-form"[39m
+        [36m>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m接口路径关键词[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"接口路径关键词"[39m
+              [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m入口服务[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"入口服务"[39m
+              [33mplaceholder[39m=[32m"例如：checkout"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0mHTTP 状态码[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"HTTP 状态码"[39m
+              [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最短耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"最短耗时（ms）"[39m
+              [33mmin[39m=[32m"0"[39m
+              [33mplaceholder[39m=[32m"不限"[39m
+              [33mstep[39m=[32m"any"[39m
+              [33mtype[39m=[32m"number"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最长耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/ServiceMap.test.tsx:444:28
+    442|
+    443|     const firstView = render(<ServiceMap/>)
+    444|     await user.type(screen.getByRole('textbox', { name: '服务（精确匹配）' }),…
+       |                            ^
+    445|     await user.type(screen.getByRole('textbox', { name: '搜索服务' }), 'ch…
+    446|     await user.selectOptions(screen.getByRole('combobox', { name: 'Tra…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/9]⎯
+
+ FAIL  src/ServiceTiming.test.tsx > 链路服务耗时汇总 > 按累计耗时展示服务指标，并筛选到对应请求详情
+TestingLibraryElementError: Found multiple elements with the text: /SELECT orders/
+
+Here are the matching elements:
+
+Ignored nodes: comments, script, style
+[36m<strong>[39m
+  [0mSELECT orders[0m
+[36m</strong>[39m
+
+Ignored nodes: comments, script, style
+[36m<span>[39m
+  [0mCLIENT[0m
+  [0m · [0m
+  [0mSELECT orders[0m
+[36m</span>[39m
+
+(If this is intentional, then use the `*AllBy*` variant of the query (like `queryAllByText`, `getAllByText`, or `findAllByText`)).
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section[39m
+      [33mclass[39m=[32m"service-map-page"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"service-map-toolbar"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"search-field"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-search"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<circle[39m
+              [33mcx[39m=[32m"11"[39m
+              [33mcy[39m=[32m"11"[39m
+              [33mr[39m=[32m"8"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"m21 21-4.3-4.3"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"搜索服务"[39m
+            [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m开始时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"开始时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m结束时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"结束时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0mTrace 状态[0m
+          [36m</span>[39m
+          [36m<select[39m
+            [33maria-label[39m=[32m"Trace 状态"[39m
+          [36m>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m""[39m
+            [36m>[39m
+              [0m全部状态[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"error"[39m
+            [36m>[39m
+              [0m错误[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"ok"[39m
+            [36m>[39m
+              [0m正常[0m
+            [36m</option>[39m
+          [36m</select>[39m
+        [36m</label>[39m
+        [36m<input[39m
+          [33maccept[39m=[32m"application/json,.json"[39m
+          [33maria-label[39m=[32m"选择 OTLP JSON 文件"[39m
+          [33mclass[39m=[32m"service-map-file"[39m
+          [33mtype[39m=[32m"file"[39m
+        [36m/>[39m
+        [36m<button[39m
+          [33mclass[39m=[32m"button primary"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-file-json2"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M14 2v4a2 2 0 0 0 2 2h4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M8 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [0m导入 OTLP JSON[0m
+        [36m</button>[39m
+      [36m</div>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"请求搜索"[39m
+        [33mclass[39m=[32m"request-search-panel"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-heading"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<h2>[39m
+              [0m请求搜索[0m
+            [36m</h2>[39m
+            [36m<span>[39m
+              [0m0 条请求[0m
+            [36m</span>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-form"[39m
+        [36m>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m接口路径关键词[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"接口路径关键词"[39m
+              [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m入口服务[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"入口服务"[39m
+              [33mplaceholder[39m=[32m"例如：checkout"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0mHTTP 状态码[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"HTTP 状态码"[39m
+              [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最短耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"最短耗时（ms）"[39m
+              [33mmin[39m=[32m"0"[39m
+              [33mplaceholder[39m=[32m"不限"[39m
+              [33mstep[39m=[32m"any"[39m
+              [33mtype[39m=[32m"number"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最长耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=...
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section[39m
+      [33mclass[39m=[32m"service-map-page"[39m
+    [36m>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"service-map-toolbar"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"search-field"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-search"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<circle[39m
+              [33mcx[39m=[32m"11"[39m
+              [33mcy[39m=[32m"11"[39m
+              [33mr[39m=[32m"8"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"m21 21-4.3-4.3"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"搜索服务"[39m
+            [33mplaceholder[39m=[32m"搜索服务名称…"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m开始时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"开始时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0m结束时间[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"结束时间"[39m
+            [33mtype[39m=[32m"datetime-local"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"service-map-date"[39m
+        [36m>[39m
+          [36m<span>[39m
+            [0mTrace 状态[0m
+          [36m</span>[39m
+          [36m<select[39m
+            [33maria-label[39m=[32m"Trace 状态"[39m
+          [36m>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m""[39m
+            [36m>[39m
+              [0m全部状态[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"error"[39m
+            [36m>[39m
+              [0m错误[0m
+            [36m</option>[39m
+            [36m<option[39m
+              [33mvalue[39m=[32m"ok"[39m
+            [36m>[39m
+              [0m正常[0m
+            [36m</option>[39m
+          [36m</select>[39m
+        [36m</label>[39m
+        [36m<input[39m
+          [33maccept[39m=[32m"application/json,.json"[39m
+          [33maria-label[39m=[32m"选择 OTLP JSON 文件"[39m
+          [33mclass[39m=[32m"service-map-file"[39m
+          [33mtype[39m=[32m"file"[39m
+        [36m/>[39m
+        [36m<button[39m
+          [33mclass[39m=[32m"button primary"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-file-json2"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"15"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"15"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M14 2v4a2 2 0 0 0 2 2h4"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M4 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M8 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [0m导入 OTLP JSON[0m
+        [36m</button>[39m
+      [36m</div>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"请求搜索"[39m
+        [33mclass[39m=[32m"request-search-panel"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-heading"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<h2>[39m
+              [0m请求搜索[0m
+            [36m</h2>[39m
+            [36m<span>[39m
+              [0m0 条请求[0m
+            [36m</span>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"request-search-form"[39m
+        [36m>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m接口路径关键词[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"接口路径关键词"[39m
+              [33mplaceholder[39m=[32m"例如：/api/orders"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m入口服务[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"入口服务"[39m
+              [33mplaceholder[39m=[32m"例如：checkout"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0mHTTP 状态码[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"HTTP 状态码"[39m
+              [33mplaceholder[39m=[32m"例如：500 或 5xx"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最短耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=[32m"最短耗时（ms）"[39m
+              [33mmin[39m=[32m"0"[39m
+              [33mplaceholder[39m=[32m"不限"[39m
+              [33mstep[39m=[32m"any"[39m
+              [33mtype[39m=[32m"number"[39m
+              [33mvalue[39m=[32m""[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<label>[39m
+            [36m<span>[39m
+              [0m最长耗时（ms）[0m
+            [36m</span>[39m
+            [36m<input[39m
+              [33maria-label[39m=...
+ ❯ waitForWrapper node_modules/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ src/ServiceTiming.test.tsx:70:18
+     68|     expect(serviceButtons[0].textContent).toContain('调用 1 次 · 累计 15.00…
+     69|     expect(serviceButtons[1].textContent).toContain('调用 2 次 · 累计 12.00…
+     70|     await screen.findByText(/SELECT orders/)
+       |                  ^
+     71|     expect(screen.getByText(/process order/)).toBeTruthy()
+     72|     expect(screen.getByText(/publish event/)).toBeTruthy()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/9]⎯
+
+ FAIL  src/TraceComparison.test.tsx > 链路并排比较 > 打开分享链接后自动比较，并可下载 HTML 报告和复制新的分享链接
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+
+Ignored nodes: comments, script, style
+[36m<html>[39m
+  [36m<head />[39m
+  [36m<body>[39m
+    [36m<div>[39m
+      [36m<section[39m
+        [33mclass[39m=[32m"trace-comparison-page"[39m
+      [36m>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"trace-compare-toolbar"[39m
+        [36m>[39m
+          [36m<div>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"lucide lucide-git-compare-arrows"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mheight[39m=[32m"17"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-linecap[39m=[32m"round"[39m
+              [33mstroke-linejoin[39m=[32m"round"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+              [33mwidth[39m=[32m"17"[39m
+              [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+            [36m>[39m
+              [36m<circle[39m
+                [33mcx[39m=[32m"5"[39m
+                [33mcy[39m=[32m"6"[39m
+                [33mr[39m=[32m"3"[39m
+              [36m/>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M12 6h5a2 2 0 0 1 2 2v7"[39m
+              [36m/>[39m
+              [36m<path[39m
+                [33md[39m=[32m"m15 9-3-3 3-3"[39m
+              [36m/>[39m
+              [36m<circle[39m
+                [33mcx[39m=[32m"19"[39m
+                [33mcy[39m=[32m"18"[39m
+                [33mr[39m=[32m"3"[39m
+              [36m/>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M12 18H7a2 2 0 0 1-2-2V9"[39m
+              [36m/>[39m
+              [36m<path[39m
+                [33md[39m=[32m"m9 15 3 3-3 3"[39m
+              [36m/>[39m
+            [36m</svg>[39m
+            [36m<span>[39m
+              [0m选择已导入的链路，查看发布前后的耗时与属性变化。[0m
+            [36m</span>[39m
+          [36m</div>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"button secondary small"[39m
+          [36m>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"lucide lucide-refresh-cw"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mheight[39m=[32m"13"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-linecap[39m=[32m"round"[39m
+              [33mstroke-linejoin[39m=[32m"round"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+              [33mwidth[39m=[32m"13"[39m
+              [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+            [36m>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"[39m
+              [36m/>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M21 3v5h-5"[39m
+              [36m/>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"[39m
+              [36m/>[39m
+              [36m<path[39m
+                [33md[39m=[32m"M8 16H3v5"[39m
+              [36m/>[39m
+            [36m</svg>[39m
+            [0m刷新链路[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<section[39m
+          [33mclass[39m=[32m"trace-compare-picker"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"trace-compare-picker-heading"[39m
+          [36m>[39m
+            [36m<div>[39m
+              [36m<h2>[39m
+                [0m选择两条链路[0m
+              [36m</h2>[39m
+              [36m<p>[39m
+                [0m共找到 2 条已导入链路[0m
+              [36m</p>[39m
+            [36m</div>[39m
+            [36m<label[39m
+              [33mclass[39m=[32m"trace-compare-search"[39m
+            [36m>[39m
+              [36m<svg[39m
+                [33mclass[39m=[32m"lucide lucide-search"[39m
+                [33mfill[39m=[32m"none"[39m
+                [33mheight[39m=[32m"14"[39m
+                [33mstroke[39m=[32m"currentColor"[39m
+                [33mstroke-linecap[39m=[32m"round"[39m
+                [33mstroke-linejoin[39m=[32m"round"[39m
+                [33mstroke-width[39m=[32m"2"[39m
+                [33mviewBox[39m=[32m"0 0 24 24"[39m
+                [33mwidth[39m=[32m"14"[39m
+                [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+              [36m>[39m
+                [36m<circle[39m
+                  [33mcx[39m=[32m"11"[39m
+                  [33mcy[39m=[32m"11"[39m
+                  [33mr[39m=[32m"8"[39m
+                [36m/>[39m
+                [36m<path[39m
+                  [33md[39m=[32m"m21 21-4.3-4.3"[39m
+                [36m/>[39m
+              [36m</svg>[39m
+              [36m<input[39m
+                [33maria-label[39m=[32m"搜索链路"[39m
+                [33mplaceholder[39m=[32m"按链路 ID 或服务搜索"[39m
+                [33mvalue[39m=[32m""[39m
+              [36m/>[39m
+            [36m</label>[39m
+          [36m</div>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"trace-compare-selectors"[39m
+          [36m>[39m
+            [36m<label>[39m
+              [36m<span>[39m
+                [0m基线链路[0m
+              [36m</span>[39m
+              [36m<select[39m
+                [33maria-label[39m=[32m"基线链路"[39m
+              [36m>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m""[39m
+                [36m>[39m
+                  [0m请选择基线链路[0m
+                [36m</option>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"[39m
+                [36m>[39m
+                  [0m01/01 00:00[0m
+                  [0m · [0m
+                  [0mcheckout[0m
+                  [0m · [0m
+                  [0m1[0m
+                  [0m 个跨度 · [0m
+                  [0meeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee[0m
+                [36m</option>[39m
+                [36m<option[39m
+                  [33mvalue[39m=[32m"ffffffffffffffffffffffffffffffff"[39m
+                [36m>[39m
+                  [0m01/02 00:00[0m
+                  [0m · [0m
+                  [0mcheckout[0m
+                  [0m · [0m
+                  [0m1[0m
+                  [0m 个跨度 · [0m
+                  [0mffffffffffffffffffffffffffffffff[0m
+                [36m</option>[39m
+              [36m</select>[39m
+              [36m<small>[39m
+                [0m1[0m
+                [0m 个跨度 · [0m
+                [0mcheckout[0m
+              [36m</small>[39m
+            [36m</label>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"lucide lucide-arrow-right trace-compare-pair-arrow"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mheight[39m=[32m"17"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-linecap[39m=[32m"rou...
+ ❯ src/TraceComparison.test.tsx:113:43
+    111|
+    112|     await user.click(screen.getByRole('button', { name: '复制分享链接' }))
+    113|     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+       |                                           ^
+    114|     const shared = new URL(writeText.mock.calls[0][0])
+    115|     expect(shared.searchParams.get('view')).toBe('trace_compare')
+ ❯ runWithExpensiveErrorDiagnosticsDisabled node_modules/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback node_modules/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback node_modules/@testing-library/dom/dist/wait-for.js:118:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/9]⎯
+
+ FAIL  src/TraceWaterfall.test.tsx > 链路瀑布图 PNG 导出 > 孤立的父子循环仍逐条展示且不会递归卡住
+TestingLibraryElementError: Unable to find an element with the text: checkout-api · POST /checkout. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section[39m
+      [33maria-label[39m=[32m"链路瀑布图"[39m
+      [33mclass[39m=[32m"trace-waterfall"[39m
+    [36m>[39m
+      [36m<header[39m
+        [33mclass[39m=[32m"trace-waterfall-heading"[39m
+      [36m>[39m
+        [36m<div>[39m
+          [36m<strong>[39m
+            [0m链路瀑布图[0m
+          [36m</strong>[39m
+          [36m<span>[39m
+            [0m3[0m
+            [0m/[0m
+            [0m3[0m
+            [0m 个可见 span[0m
+            [0m · 可收起父调用[0m
+          [36m</span>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33maria-label[39m=[32m"导出瀑布图 PNG"[39m
+          [33mclass[39m=[32m"button secondary small"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-download"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"13"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"13"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<path[39m
+              [33md[39m=[32m"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"[39m
+            [36m/>[39m
+            [36m<polyline[39m
+              [33mpoints[39m=[32m"7 10 12 15 17 10"[39m
+            [36m/>[39m
+            [36m<line[39m
+              [33mx1[39m=[32m"12"[39m
+              [33mx2[39m=[32m"12"[39m
+              [33my1[39m=[32m"15"[39m
+              [33my2[39m=[32m"3"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [0m [0m
+          [0m导出瀑布图 PNG[0m
+        [36m</button>[39m
+      [36m</header>[39m
+      [36m<div[39m
+        [33mclass[39m=[32m"trace-waterfall-controls"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mclass[39m=[32m"trace-waterfall-filter"[39m
+        [36m>[39m
+          [36m<svg[39m
+            [33mclass[39m=[32m"lucide lucide-search"[39m
+            [33mfill[39m=[32m"none"[39m
+            [33mheight[39m=[32m"13"[39m
+            [33mstroke[39m=[32m"currentColor"[39m
+            [33mstroke-linecap[39m=[32m"round"[39m
+            [33mstroke-linejoin[39m=[32m"round"[39m
+            [33mstroke-width[39m=[32m"2"[39m
+            [33mviewBox[39m=[32m"0 0 24 24"[39m
+            [33mwidth[39m=[32m"13"[39m
+            [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+          [36m>[39m
+            [36m<circle[39m
+              [33mcx[39m=[32m"11"[39m
+              [33mcy[39m=[32m"11"[39m
+              [33mr[39m=[32m"8"[39m
+            [36m/>[39m
+            [36m<path[39m
+              [33md[39m=[32m"m21 21-4.3-4.3"[39m
+            [36m/>[39m
+          [36m</svg>[39m
+          [36m<span[39m
+            [33mclass[39m=[32m"sr-only"[39m
+          [36m>[39m
+            [0m按跨度名称筛选[0m
+          [36m</span>[39m
+          [36m<input[39m
+            [33maria-label[39m=[32m"按跨度名称筛选"[39m
+            [33mplaceholder[39m=[32m"筛选跨度名称或服务"[39m
+            [33mvalue[39m=[32m""[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<div[39m
+          [33maria-label[39m=[32m"时间轴缩放"[39m
+          [33mclass[39m=[32m"trace-waterfall-zoom"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33maria-label[39m=[32m"缩小时间轴"[39m
+            [33mtitle[39m=[32m"缩小时间轴"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"lucide lucide-zoom-out"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mheight[39m=[32m"13"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-linecap[39m=[32m"round"[39m
+              [33mstroke-linejoin[39m=[32m"round"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+              [33mwidth[39m=[32m"13"[39m
+              [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+            [36m>[39m
+              [36m<circle[39m
+                [33mcx[39m=[32m"11"[39m
+                [33mcy[39m=[32m"11"[39m
+                [33mr[39m=[32m"8"[39m
+              [36m/>[39m
+              [36m<line[39m
+                [33mx1[39m=[32m"21"[39m
+                [33mx2[39m=[32m"16.65"[39m
+                [33my1[39m=[32m"21"[39m
+                [33my2[39m=[32m"16.65"[39m
+              [36m/>[39m
+              [36m<line[39m
+                [33mx1[39m=[32m"8"[39m
+                [33mx2[39m=[32m"14"[39m
+                [33my1[39m=[32m"11"[39m
+                [33my2[39m=[32m"11"[39m
+              [36m/>[39m
+            [36m</svg>[39m
+          [36m</button>[39m
+          [36m<span>[39m
+            [0m100[0m
+            [0m%[0m
+          [36m</span>[39m
+          [36m<button[39m
+            [33maria-label[39m=[32m"放大时间轴"[39m
+            [33mtitle[39m=[32m"放大时间轴"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [36m<svg[39m
+              [33mclass[39m=[32m"lucide lucide-zoom-in"[39m
+              [33mfill[39m=[32m"none"[39m
+              [33mheight[39m=[32m"13"[39m
+              [33mstroke[39m=[32m"currentColor"[39m
+              [33mstroke-linecap[39m=[32m"round"[39m
+              [33mstroke-linejoin[39m=[32m"round"[39m
+              [33mstroke-width[39m=[32m"2"[39m
+              [33mviewBox[39m=[32m"0 0 24 24"[39m
+              [33mwidth[39m=[32m"13"[39m
+              [33mxmlns[39m=[32m"http://www.w3.org/2000/svg"[39m
+            [36m>[39m
+              [36m<circle[39m
+                [33mcx[39m=[32m"11"[39m
+                [33mcy[39m=[32m"11"[39m
+                [33mr[39m=[32m"8"[39m
+              [36m/>[39m
+              [36m<line[39m
+                [33mx1[39m=[32m"21"[39m
+                [33mx2[39m=[32m"16.65"[39m
+                [33my1[39m=[32m"21"[39m
+                [33my2[39m=[32m"16.65"[39m
+              [36m/>[39m
+              [36m<line[39m
+                [33mx1[39m=[32m"11"[39m
+                [33mx2[39m=[32m"11"[39m
+                [33my1[39m=[32m"8"[39m
+                [33my2[39m=[32m"14"[39m
+              [36m/>[39m
+              [36m<line[39m
+                [33mx1[39m=[32m"8"[39m
+                [33mx2[39m=[32m"14"[39m
+                [33my1[39m=[32m"11"[39m
+                [33my2[39m=[32m"11"[39m
+              [36m/>[39m
+            [36m</svg>[39m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"trace-waterfall-fit"[39m
+            [33mtype...
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/TraceWaterfall.test.tsx:70:51
+     68|
+     69|     expect(screen.getByText(`${cyclicSpans.length}/${cyclicSpans.lengt…
+     70|     for (const span of cyclicSpans) expect(screen.getByText(`${span.se…
+       |                                                   ^
+     71|   })
+     72|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/9]⎯
+
+ FAIL  src/TraceWaterfall.test.tsx > 链路瀑布图交互 > 筛选时保留父级上下文，点击跨度展示输入输出并能定位父级
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ src/TraceWaterfall.test.tsx:150:88
+    148|     fireEvent.click(screen.getByRole('button', { name: '定位父跨度' }))
+    149|     expect((filter as HTMLInputElement).value).toBe('')
+    150|     expect(details.querySelector(`#trace-waterfall-span-22222222222222…
+       |                                                                                        ^
+    151|     expect(screen.getByText('SELECT orders')).toBeTruthy()
+    152|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/9]⎯
+
+
+ Test Files  6 failed | 5 passed | 1 skipped (12)
+      Tests  9 failed | 34 passed | 1 skipped (44)
+   Start at  10:44:23
+   Duration  65.71s (tests 52%, environment 26%, import 12%, transform 10%)
+
+    Isolate  12 workers spawned · ~8.67s startup each (spawn + environment, per file)
+             at least ~6.19s faster with isolate: false — reuses workers across files instead of one per file
+
