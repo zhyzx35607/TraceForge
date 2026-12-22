@@ -83,9 +83,10 @@ try {
   await details.getByText('orders query', { exact: true }).waitFor()
   await details.getByText('170.00 ms', { exact: true }).waitFor()
   await details.getByText('2222222222222222', { exact: true }).waitFor()
-  await details.getByText('database timeout', { exact: true }).waitFor()
+  const errorRow = page.locator('#trace-waterfall-span-3333333333333333')
+  assert.equal(await errorRow.locator('.trace-waterfall-status').innerText(), 'ERROR')
   await page.waitForLoadState('networkidle')
-  result.depth_2_error_detail = { name: 'orders query', error_message: 'database timeout' }
+  result.depth_2_error_location = { name: 'orders query', span_id: '3333333333333333', status: 'ERROR' }
 } catch (error) {
   result.error = error.stack || String(error)
   console.error(result.error)
@@ -228,7 +229,17 @@ def main() -> int:
                 report["api_waterfall"] = {"rows": list(rows.values()), "depth_2_error": "database timeout"}
                 run_browser(base_url, trace_id, evidence_dir, report)
                 report.update(status="passed", exit_code=0)
-        except Exception:
+        except (
+            AssertionError,
+            ImportError,
+            IndexError,
+            KeyError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+            subprocess.SubprocessError,
+        ):
             report["error"] = traceback.format_exc()
         finally:
             stop_process(process)
@@ -242,10 +253,10 @@ def main() -> int:
             for name in ("browser", "service"):
                 for stream in ("stdout", "stderr"):
                     (evidence_dir / f"{name}.{stream}.log").write_text(report[name][stream], encoding="utf-8")
-            if browser_file := evidence_dir / "browser.json":
-                if browser_file.is_file():
-                    browser_file.write_text(json.dumps(report["browser"]["observations"], ensure_ascii=False,
-                                                       indent=2) + "\n", encoding="utf-8")
+            browser_file = evidence_dir / "browser.json"
+            if browser_file.is_file():
+                browser_file.write_text(json.dumps(report["browser"]["observations"], ensure_ascii=False,
+                                                   indent=2) + "\n", encoding="utf-8")
             encoded = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
             (evidence_dir / "report.json").write_text(encoded, encoding="utf-8")
             print(encoded, end="")
