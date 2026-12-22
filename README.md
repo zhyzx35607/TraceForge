@@ -5,7 +5,7 @@
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![React + TypeScript](https://img.shields.io/badge/前端-React%20%2B%20TypeScript-61DAFB?logo=react&logoColor=black)
 
-**TraceForge 是一个本地优先的工程事故工作台：从链路和日志中定位问题，并用可追溯的证据验证修复。**它可以导入并筛选 OpenTelemetry 链路、保存和分享常用查询、比较链路性能；也可以检查代码仓库，生成带证据引用的修复建议，经人工审批后在隔离副本中运行测试。
+**TraceForge 是一个本地优先的工程故障排查工作台。** 导入 OpenTelemetry 链路后，可以查看跨服务调用、比较请求耗时并导出报告。接入代码仓库后，可以结合源码、日志和 Git 记录复核带证据引用的诊断和候选补丁，经人工审批后在隔离快照中运行修复前后的测试。
 
 ![真实模型工作台：审批后的 Docker 验证](docs/screenshots/live-verification.png)
 
@@ -17,43 +17,83 @@
 - **用火焰图和瀑布图定位耗时调用。** 按时间与父子关系查看跨度，搜索名称或服务、缩放并定位调用，检查总耗时与独占耗时；瀑布图还会把嵌套和并行区间放在同一时间轴上，并支持点击查看跨度详情。
 - **重放链路请求。** 在请求详情中按 trace 记录生成 cURL、Python 或 JSON 示例，可编辑请求字段并复制命令；敏感请求头默认隐藏，选择保留时只输出环境变量占位符。
 - **记录步骤排查注释。** 在 Trace 时间线的具体 span 上新增、编辑或删除注释，记录观察和后续处理事项；注释会显示时间信息，并随故障报告导出，方便团队共享上下文。
-- **生成故障分析报告。** 从链路详情预览请求信息、耗时概览、异常调用和链路时间线，并下载简体中文 Markdown，便于贴入问题跟踪单或分享给团队。
-- **分享排查报告。** 在链路详情预览并导出独立 HTML 报告，保留时间线、请求信息和错误摘要，可在预览中选择隐藏敏感字段。下载内容与预览一致，接收者无需登录 TraceForge 即可打开。
+- **导出追踪报告。** 从链路详情下载简体中文 Markdown 故障分析报告，或按需隐藏敏感字段后导出独立 HTML 分享报告。
 - **比较已导入链路。** 选择两次已保存的追踪运行，查看总耗时、服务和步骤变化，并打开或下载独立 HTML 对比报告；也可用命令行比较 JSONL trace。
 - **检查代码并验证修复。** 搜索源码、读取准确行号、参考 Git 和可选的 GitHub 信息，提出带引用的补丁。审批绑定补丁摘要，修复前后的测试在独立副本中运行。
 - **支持离线演示。** 固定样例回放无需模型密钥；它会明确标记为回放，不代表真实模型调用或模型修复能力。
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11 或更高版本。前端使用与 CI 相同的 Node.js 22 系列，锁文件中的依赖要求该系列至少为 22.22.2。
+
+### 首次安装
+
+在 macOS 或 Linux 上，从仓库根目录执行以下命令，安装依赖、构建前端并启动工作台。虚拟环境放在临时目录中。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
-python -m pip install -e ".[dev]"
-(cd web && npm ci && npm run build)
-python -m traceforge serve
+python3 -m venv "$TMPDIR/traceforge-venv" &&
+  . "$TMPDIR/traceforge-venv/bin/activate" &&
+  python -m pip install -e ".[dev]" &&
+  (cd web && npm ci && npm run build) &&
+  python -m traceforge serve
 ```
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
-
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
-
-Windows PowerShell 可这样启动：
+在 Windows 上，从仓库根目录打开 PowerShell 并执行以下命令。虚拟环境放在系统临时目录中。
 
 ```powershell
-if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
+$traceforgeVenv = Join-Path ([IO.Path]::GetTempPath()) 'traceforge-venv'
 python -m venv $traceforgeVenv
 & "$traceforgeVenv\Scripts\Activate.ps1"
 python -m pip install -e ".[dev]"
-cd web
+Push-Location web
 npm ci
 npm run build
-cd ..
+Pop-Location
 python -m traceforge serve
 ```
+
+### 一键运行
+
+安装完成后，在仓库目录和已激活的虚拟环境中运行以下命令即可启动工作台。
+
+```sh
+python -m traceforge serve
+```
+
+打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行仓库内固定的合成 Python 项目。这个示例无需模型密钥或 Docker，验证器会在副本中执行测试，原始示例保持不变。
+
+## 追踪报告体验
+
+1. 在“服务地图”点击“导入 OTLP JSON”，选择 `examples/traces/investigation-sample.json`，再打开 Trace `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` 的链路详情。
+2. 点击“生成故障报告”，预览请求信息、耗时、异常调用和按父子关系排列的时间线，再点击“下载 Markdown”。样例中的入口请求为 `POST /checkout`（250 ms），`SELECT orders`（190 ms）和子调用 `orders query`（170 ms）都记录了 `database timeout`。
+3. 点击“生成分享报告”，选择要隐藏的字段。授权头、Cookie 和客户端地址默认隐藏，也可隐藏查询参数、请求体和 User-Agent。核对预览后点击“导出 HTML”，文件可在浏览器中独立打开。
+
+两种报告都会显示链路步骤的排查注释及其创建、更新时间。故障分析报告把缺失的请求字段标为“未记录”，根因需结合其他证据验证。
+
+### 通过 API 或命令行导出
+
+服务启动后，可通过 API 导入同一份夹具并保存 Markdown 和 HTML。
+
+```sh
+curl -fsS -X POST http://127.0.0.1:8710/api/traces/import \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/traces/investigation-sample.json
+
+trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+curl -fsS -o incident.md \
+  "http://127.0.0.1:8710/api/traces/$trace_id/incident-report?format=markdown"
+curl -fsS -o incident.html \
+  "http://127.0.0.1:8710/api/traces/$trace_id/share-report"
+```
+
+如果手头有 Chrome Trace Event JSON，可用命令行生成独立的 HTML 时间线。
+
+```sh
+python -m traceforge incident-report examples/traces/agent-workflow.json --out agent-workflow.html
+```
+
+运行 `python scripts/smoke_incident_report.py` 可在临时工作区启动本地服务，核对样例导入、报告预览数据和 Markdown 下载。
 
 ## 保存和分享链路查询
 
@@ -214,27 +254,7 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 python3 -m pytest -q tests/test_waterfall_export.py
 ```
 
-本轮记录为 5 项通过。测试把上述 OTLP 样例导入临时实例，解码展开和折叠状态的 PNG，并核对 Trace ID、调用名称、各 span 耗时、父 span 与层级、完整显示的 0–250 ms 时间刻度；展开图为 1440×340，收起根调用后为 1440×268 且只显示根行。完整记录见[瀑布图导出冒烟验证](docs/evidence/waterfall-export-smoke.json)。
-
-分享 HTML 排查报告的步骤如下：
-
-1. 在“服务地图”打开目标 trace 的链路详情，点击“生成分享报告”。
-2. 在预览上方选择要隐藏的字段。授权头、Cookie 和客户端地址默认隐藏；也可按需隐藏查询参数、请求体和 User-Agent。每次更改都会刷新预览。
-3. 检查预览后点击“导出 HTML”。下载文件与当前预览一致，并包含对应步骤的排查注释及创建、更新时间；可独立打开并转发给无需登录 TraceForge 的接收者。分享前请检查报告中保留的链路、请求信息和注释。
-
-### 生成并下载 Markdown 故障分析报告
-
-在“服务地图”打开目标 Trace 后，在“链路详情”操作栏点击“生成故障报告”。面板会预览请求信息、入口耗时、调用与异常数量、异常信息和按父子关系排列的链路时间线，以及对应步骤的排查注释和创建、更新时间。检查预览后点击“下载 Markdown”，即可把文件粘贴到问题跟踪单或发给团队。报告汇总链路中已记录的信息；缺失的请求字段会标为未记录，不会推断未采集的根因。
-
-可以用固定的多层 OTLP 示例快速核对报告。先启动 TraceForge 并导入样例：
-
-```sh
-curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
-  -H 'Content-Type: application/json' \
-  --data-binary @examples/traces/investigation-sample.json
-```
-
-在“服务地图”打开 Trace `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，点击“生成故障报告”检查预览，再点击“下载 Markdown”。样例记录的入口请求为 `POST /checkout`（250 ms）；异常调用包括 `SELECT orders`（190 ms）和子调用 `orders query`（170 ms），两者都记录了 `database timeout`。下载文件中的异常信息、耗时和父子时间线应与这些链路记录相符。
+已存档的冒烟记录显示 5 项通过。测试把上述 OTLP 样例导入临时实例，解码展开和折叠状态的 PNG，并核对 Trace ID、调用名称、各 span 耗时、父 span 与层级、完整显示的 0–250 ms 时间刻度；展开图为 1440×340，收起根调用后为 1440×268 且只显示根行。完整记录见[瀑布图导出冒烟验证](docs/evidence/waterfall-export-smoke.json)。
 
 ### 查看服务调用关系与热度
 
@@ -279,10 +299,10 @@ python3 examples/service_calls/run.py --service-map | curl -sS -X POST http://12
 
 ```sh
 curl -sS 'http://127.0.0.1:8710/api/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/flamegraph.svg' \
-  -o "$TMPDIR/trace-flamegraph.svg"
+  -o "${TMPDIR:-/tmp}/trace-flamegraph.svg"
 ```
 
-火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。完整浏览器验收、依赖安装方式和实跑记录见[火焰图验证](docs/flamegraph-validation.md)。
+火焰图数据接口 `GET /api/traces/{trace_id}/flamegraph` 返回每个 span 的开始偏移、总耗时、独占耗时、深度和绘制行。页面和 SVG 均从已导入 Trace 的跨度生成。运行 `python3 scripts/smoke_flamegraph.py` 可通过真实本地 HTTP 请求采集跨度，并验证页面搜索、详情和 SVG 下载。
 
 ### 按时间查看跨度瀑布图
 
@@ -310,7 +330,7 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 
 ```sh
 curl -sS 'http://127.0.0.1:8710/api/traces/compare/report?baseline_trace_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&current_trace_id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
-  -o "$TMPDIR/trace-comparison.html"
+  -o "${TMPDIR:-/tmp}/trace-comparison.html"
 ```
 
 #### 用慢、快样例核对差异
@@ -331,14 +351,6 @@ curl -sS -X POST http://127.0.0.1:8710/api/traces/import \
 python3 scripts/smoke_trace_compare.py
 ```
 
-浏览器实跑记录见[链路对比浏览器验证](docs/trace-compare-validation.md)。
-
-若已有 Chrome Trace Event JSON，可生成可独立打开的 HTML 时间线：
-
-```sh
-python -m traceforge incident-report trace.json --out incident.html
-```
-
 两份 JSONL span trace 可生成性能对比报告：
 
 ```sh
@@ -354,7 +366,7 @@ $env:TRACEFORGE_ALLOWED_ROOTS = '["D:/project/my-service"]'
 python -m traceforge serve
 ```
 
-测试命令示例：`["python", "-m", "pytest", "-q"]`。命令按参数数组执行，不会拼成 shell 字符串。Docker 是默认 runner，需预先提供含测试依赖的镜像；验证时禁用网络。Docker 不可用会明确报错，不会自动改用本机执行。只有显式信任的仓库才适合选用 `local` runner；本机进程不是安全沙箱。
+测试命令使用参数数组，例如 `["python", "-m", "pytest", "-q"]`，不会拼成 shell 字符串。Docker 是默认 runner，需预先提供含测试依赖的镜像；验证时禁用网络。Docker 不可用会明确报错，不会自动改用本机执行。只有显式信任的仓库才适合选用 `local` runner；本机进程不是安全沙箱。
 
 源码仓库保持只读，补丁仅应用到隔离快照。索引会过滤 `.git`、依赖目录、构建产物、敏感路径、二进制和符号链接。默认最多索引 1,200 个文件，单文件上限为 250 KB。
 
@@ -383,38 +395,42 @@ docker compose up --build
 
 访问 <http://127.0.0.1:8710> 并输入生成的令牌。Compose 演示仅开放内置 Checkout 样例，绑定 loopback，使用只读根文件系统、内部网络、资源限制和临时数据卷。容器停止后临时数据会丢失。
 
-## 运行模式和成功口径
+## 运行模式与证据约束
 
-| 模式 | 行为 | 能证明的内容 |
+| 模式 | 行为 | 证据范围 |
 | --- | --- | --- |
-| `replay` | 对指纹匹配的内置样例回放预设候选补丁并执行测试 | 工作流和验证器可用；不证明模型能力 |
-| `investigate` | 检索与读取证据，不调用模型 | 检索和证据展示有效；不表示根因已确认 |
-| `live` | 调用真实模型工具并提交结构化诊断 | 可追溯单次模型行为；需用独立任务集评估可靠性 |
+| `replay` | 对指纹匹配的内置样例回放预设候选补丁并执行测试 | 标记为离线回放，验证范围限于固定夹具中的工作流和测试结果，不证明真实模型调用或模型修复能力 |
+| `investigate` | 检索、读取和展示证据 | 提供后续调查材料，根因仍待核实 |
+| `live` | 调用真实模型，通过受限工具取证并提交结构化诊断 | 记录单次模型行为，可靠性需用独立任务集评估 |
 
-只有基线测试确实失败、应用补丁后通过、测试集合没有减少且原先执行的测试没有被跳过，才会记作已验证修复。固定夹具基准、离线回放和机制评测必须与真实模型结果分开报告。
+- 诊断和补丁的证据引用必须来自该次运行实际检索或读取的证据。校验会拒绝无效引用。
+- 人工审批绑定补丁的 SHA-256 摘要，源码变化、过期摘要和重复审批都会被拒绝。补丁仅应用到隔离快照，源码仓库保持只读。
+- 只有实际运行的基线测试失败、应用补丁后通过、测试集合未减少且基线中执行过的测试未被跳过，才会记录为已验证修复。
+- Docker 验证在无网络、根文件系统只读且资源受限的容器中执行。Docker 不可用时返回错误，`local` 仅适用于明确可信的仓库。
+- 每次持久状态转换和审批都会写入 SQLite 审计事件。已保存查询的变更也会留下审计事件。
+
+在调查详情的“导出调查报告”区域可下载 Markdown 或 JSON，复核模式、诊断、证据元数据、补丁摘要、审批和实际测试计数。API 为 `GET /api/runs/{run_id}/report?format=json`，其中 `content_sha256` 用于核对 JSON 内容一致性。[调查报告格式](docs/reports.md)
 
 ## 验证
 
-按 CI 执行后端与前端检查：
+完成安装后，在仓库根目录执行与 CI 一致的后端和前端检查。运行多语言样例需要 Go 和 Rust 工具链。
 
 ```sh
 python -m ruff check traceforge tests scripts
-python -m pytest -q
-cd web
-npm test
-npm run build
+python -m pytest
+(cd web && npm test && npm run build)
 ```
 
-其他离线评测命令：
+可继续运行以下离线评测命令。
 
 ```sh
 python -m traceforge evaluate
 python -m traceforge retrieval-evaluate
 python -m traceforge benchmark --mode oracle
-python -m traceforge incidents-verify --report docs/benchmark-60.md
+python -m traceforge incidents-verify --report benchmark-60.md
 ```
 
-`evaluate` 检查证据校验、审批、权限边界和验证流程等机制，不是模型准确率测试。60 案例多语言基准是固定夹具回放，不代表真实模型调查成功率。模型和 Docker 可用时，可用 `python -m traceforge benchmark --mode live --case unit_conversion` 运行单个真实模型案例。
+`evaluate` 检查证据校验、审批、权限边界和验证流程，不是模型准确率测试。60 案例多语言基准记录固定夹具的离线回放结果，不代表真实模型调查成功率。模型和 Docker 可用时，可用 `python -m traceforge benchmark --mode live --case unit_conversion` 运行单个真实模型案例。
 
 ## 架构与安全边界
 
@@ -432,10 +448,10 @@ flowchart LR
 ```
 
 - 引用必须来自本轮实际检索或读取的证据；无效引用会使诊断校验失败。
-- 人工审批绑定补丁 SHA-256 摘要；源码变化、过期摘要和重复审批会被拒绝。
-- Docker 验证使用无网络、只读根文件系统和受限容器；`local` 仅适用于明确可信的仓库。不会静默回退执行方式。
+- 人工审批绑定补丁 SHA-256 摘要；源码变化、过期摘要和重复审批会被拒绝。补丁仅应用到隔离快照，源码仓库保持只读。
+- Docker 验证使用无网络、只读根文件系统和受限容器；`local` 仅适用于明确可信的仓库。Docker 不可用会明确报错，不会静默回退执行方式。
 - 持久化状态转换、审批和已保存查询变更都会写入审计事件。SQLite WAL 和 Worker 租约用于单机并发恢复，不是分布式任务队列。
-- 检索组合 BM25、字符 n-gram TF-IDF 和 RRF，属于词法混合检索，不是神经向量检索。
+- 词法混合检索组合 BM25、字符 n-gram TF-IDF 和 RRF，属于词法混合检索，不是神经向量检索。
 
 ## 更多文档
 

@@ -102,8 +102,13 @@ def wait_for_service(process: subprocess.Popen, base_url: str) -> dict:
 
 
 def run_browser_smoke(base_url: str, trace_id: str, span_ids: dict[str, str]) -> dict:
-    if not PLAYWRIGHT_MODULE.is_file():
-        raise RuntimeError(f"Missing local Playwright module: {PLAYWRIGHT_MODULE}")
+    configured_module = os.environ.get("TRACEFORGE_PLAYWRIGHT_MODULE", str(PLAYWRIGHT_MODULE))
+    playwright_module = Path(configured_module).expanduser().resolve()
+    if not playwright_module.is_file():
+        raise RuntimeError(
+            f"Playwright module was not found at {playwright_module}. "
+            "Set TRACEFORGE_PLAYWRIGHT_MODULE to the path to playwright/index.mjs."
+        )
     browser_script = r'''import assert from 'node:assert/strict'
 const { chromium } = await import(process.env.TRACEFORGE_PLAYWRIGHT_MODULE)
 const baseUrl = process.env.TRACEFORGE_SMOKE_BASE_URL
@@ -154,7 +159,7 @@ try {
     browser_env = {
         **os.environ,
         "PLAYWRIGHT_BROWSERS_PATH": str(PLAYWRIGHT_BROWSERS),
-        "TRACEFORGE_PLAYWRIGHT_MODULE": PLAYWRIGHT_MODULE.as_uri(),
+        "TRACEFORGE_PLAYWRIGHT_MODULE": playwright_module.as_uri(),
         "TRACEFORGE_SMOKE_BASE_URL": base_url,
         "TRACEFORGE_SMOKE_TRACE_ID": trace_id,
         "TRACEFORGE_SMOKE_SELECTED_SPAN_ID": span_ids["right"],

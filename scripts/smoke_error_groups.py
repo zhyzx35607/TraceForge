@@ -13,15 +13,15 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from traceforge.api import create_app
-from traceforge.config import Settings
-
 FIXTURE = ROOT / "examples" / "error-groups" / "repeated-errors.json"
 TRACE_ID = "a" * 32
 EXPECTED_ERROR_SPAN = "0000000000000003"
 
 
 def main() -> int:
+    from traceforge.api import create_app
+    from traceforge.config import Settings
+
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="traceforge-error-groups-") as data_dir:
         data_path = Path(data_dir)

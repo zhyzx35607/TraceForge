@@ -1,13 +1,13 @@
 {
   "status": "passed",
-  "verified_at_utc": "2026-12-11T21:48:27.074777+00:00",
+  "verified_at_utc": "2026-12-22T09:51:59.588443+00:00",
   "trace_source": "locally measured concurrent operations exported as OTLP",
-  "trace_id": "9d76be65d8444b63a9484a98c35faa8a",
+  "trace_id": "7c309ff409644f1abe46604b8e36de6e",
   "imported_spans": 3,
   "waterfall": {
     "rows": 3,
-    "duration_ns": 98380119,
-    "parallel_interval_ns": 88612637,
+    "duration_ns": 72755647,
+    "parallel_interval_ns": 40160273,
     "overlapping_spans": 2
   },
   "browser": {
@@ -17,12 +17,12 @@
     "visible_parallel_bands": 1,
     "sibling_bar_positions_percent": {
       "left": {
-        "left": 1.08224,
-        "end": 97.10614
+        "left": 2.5679,
+        "end": 57.7669
       },
       "right": {
-        "left": 1.02239,
-        "end": 91.15399000000001
+        "left": 2.304,
+        "end": 98.7312
       }
     },
     "clicked_span_details_visible": true,
