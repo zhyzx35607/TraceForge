@@ -1,8 +1,4 @@
-"""Smoke-test the installed TraceForge command in an isolated temporary prefix.
-
-The fixture and the command are both local.  This check does not contact a model
-provider and should be treated as an offline replay of the profile operation.
-"""
+"""Verify a temporary install, its profile entry point, and trace redaction."""
 
 from __future__ import annotations
 
@@ -13,52 +9,21 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Sequence
-
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples" / "traces" / "agent-workflow.json"
-PROFILE_EXPECTED = {
+API_KEY = "traceforge-ci-api-key"
+PASSWORD = "traceforge-ci-password"
+EXPECTED_PROFILE = {
     "span_count": 4,
     "critical_path_duration_us": 220,
     "critical_path": ["root", "plan", "model"],
 }
-API_KEY = "traceforge-ci-api-key"
-PASSWORD = "traceforge-ci-password"
-
-
-def _sanitized(value: object) -> str:
-    text = str(value)
-    for secret in (API_KEY, PASSWORD):
-        text = text.replace(secret, "[REDACTED]")
-    return text
-
-
-def _child_environment(temp_root: Path, site_packages: Path) -> dict[str, str]:
-    """Return an environment with user and repository settings removed."""
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if key.upper() not in {"PYTHONHOME", "PYTHONPATH"}
-        and not key.upper().startswith("TRACEFORGE_")
-    }
-    environment.update(
-        {
-            "PYTHONNOUSERSITE": "1",
-            "PYTHONPATH": str(site_packages),
-            "TMPDIR": str(temp_root),
-            "TEMP": str(temp_root),
-            "TMP": str(temp_root),
-            "HOME": str(temp_root),
-            "USERPROFILE": str(temp_root),
-        }
-    )
-    return environment
 
 
 def _run(command: list[str], *, cwd: Path, env: dict[str, str], timeout: float) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
+        result = subprocess.run(
             command,
             cwd=cwd,
             env=env,
@@ -71,199 +36,137 @@ def _run(command: list[str], *, cwd: Path, env: dict[str, str], timeout: float) 
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"command timed out after {timeout:g}s: {command[0]}") from exc
+        raise RuntimeError(f"{command[0]} timed out after {timeout:g}s") from exc
+    if result.returncode:
+        detail = (result.stderr or result.stdout).replace(API_KEY, "[REDACTED]").replace(PASSWORD, "[REDACTED]")
+        raise RuntimeError(f"{command[0]} exited {result.returncode}: {detail.strip()[-1200:]}")
+    return result
 
 
-def _installed_package(prefix: Path) -> Path:
-    matches = sorted(prefix.rglob("traceforge/__init__.py"))
-    if not matches:
-        raise RuntimeError("pip install did not produce an installed traceforge package")
-    return matches[0].parent.parent
-
-
-def _installed_launcher(prefix: Path) -> Path:
-    names = {"traceforge", "traceforge.exe", "traceforge-script.py"}
-    matches = [
+def _installed_paths(prefix: Path) -> tuple[Path, Path, Path]:
+    packages = list(prefix.rglob("traceforge/__init__.py"))
+    launchers = [
         path
         for path in prefix.rglob("*")
-        if path.is_file() and path.name.casefold() in names
+        if path.is_file() and path.name.casefold() in {"traceforge", "traceforge.exe", "traceforge-script.py"}
     ]
-    if not matches:
-        raise RuntimeError("pip install did not produce the traceforge console entry point")
-
-    def rank(path: Path) -> tuple[int, int, str]:
-        parts = {part.casefold() for part in path.parts}
-        preferred = 0 if {"bin", "scripts"} & parts else 1
-        extension = 0 if path.name.casefold() == "traceforge.exe" else 1
-        return preferred, extension, str(path)
-
-    return sorted(matches, key=rank)[0]
-
-
-def _venv_python(venv: Path) -> Path:
-    candidates = (
-        venv / "Scripts" / "python.exe",
-        venv / "Scripts" / "python",
-        venv / "bin" / "python.exe",
-        venv / "bin" / "python",
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    raise RuntimeError("temporary virtual environment has no Python executable")
+    python_paths = [prefix / "Scripts" / "python.exe", prefix / "bin" / "python"]
+    if not packages or not launchers:
+        raise RuntimeError("temporary installation is missing the package or console entry point")
+    python = next((path for path in python_paths if path.is_file()), None)
+    if python is None:
+        raise RuntimeError("temporary virtual environment has no Python executable")
+    package = packages[0].parent.parent
+    launcher = min(launchers, key=lambda path: (path.suffix.casefold() != ".exe", str(path)))
+    return package, launcher, python
 
 
 def _launcher_command(launcher: Path, python: Path, *arguments: str) -> list[str]:
-    suffix = launcher.suffix.casefold()
-    if suffix == ".exe":
+    if launcher.suffix.casefold() == ".exe" or os.access(launcher, os.X_OK):
         return [str(launcher), *arguments]
-    if suffix == ".py" or not os.access(launcher, os.X_OK):
-        return [str(python), str(launcher), *arguments]
-    return [str(launcher), *arguments]
+    return [str(python), str(launcher), *arguments]
 
 
-def _write_fixture(temp_root: Path) -> Path:
-    if not FIXTURE.is_file():
-        raise RuntimeError(f"trace fixture is missing: {FIXTURE}")
-    try:
-        document = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"could not read trace fixture: {exc}") from exc
-    events = document.get("traceEvents") if isinstance(document, dict) else None
-    if not isinstance(events, list) or not events or not isinstance(events[0], dict):
-        raise RuntimeError("trace fixture has no traceEvents list")
-    arguments = events[0].setdefault("args", {})
-    if not isinstance(arguments, dict):
-        raise RuntimeError("first trace event has invalid args")
-    arguments.update({"api_key": API_KEY, "password": PASSWORD})
-    output = temp_root / "agent-workflow-with-secrets.json"
-    output.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return output
-
-
-def _install(prefix: Path, *, cwd: Path, timeout: float) -> None:
+def _environment(temp_root: Path, package: Path) -> dict[str, str]:
     environment = {
         key: value
         for key, value in os.environ.items()
         if key.upper() not in {"PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE"}
         and not key.upper().startswith("TRACEFORGE_")
     }
-    command = [
-        sys.executable,
-        "-m",
-        "venv",
-        "--without-pip",
-        str(prefix),
-    ]
-    result = _run(command, cwd=cwd, env=environment, timeout=timeout)
-    if result.returncode != 0:
-        detail = _sanitized(result.stderr or result.stdout).strip()
-        raise RuntimeError(f"could not create temporary virtual environment ({result.returncode}): {detail}")
-
-    install = [
-        sys.executable,
-        "-m",
-        "pip",
-        "install",
-        "--no-deps",
-        "--no-build-isolation",
-        "--disable-pip-version-check",
-        "--no-input",
-        "--ignore-installed",
-        "--prefix",
-        str(prefix),
-        str(ROOT),
-    ]
-    result = _run(install, cwd=cwd, env=environment, timeout=timeout)
-    if result.returncode != 0:
-        detail = _sanitized(result.stderr or result.stdout).strip()
-        raise RuntimeError(f"pip install failed ({result.returncode}): {detail}")
-
-
-def _profile(launcher: Path, python: Path, fixture: Path, *, cwd: Path, env: dict[str, str], timeout: float) -> dict:
-    command = _launcher_command(launcher, python, "profile", str(fixture), "--format", "json")
-    result = _run(command, cwd=cwd, env=env, timeout=timeout)
-    if result.returncode != 0:
-        detail = _sanitized(result.stderr or result.stdout).strip()
-        raise RuntimeError(f"installed traceforge profile failed ({result.returncode}): {detail}")
-    try:
-        value = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(f"installed profile did not return JSON: {_sanitized(result.stdout[-500:])}") from exc
-    if not isinstance(value, dict):
-        raise RuntimeError("installed profile returned a non-object JSON value")
-    for key, expected in PROFILE_EXPECTED.items():
-        if value.get(key) != expected:
-            raise RuntimeError(f"profile {key} was {value.get(key)!r}, expected {expected!r}")
-    return value
-
-
-def _redacted_fixture(python: Path, site_packages: Path, fixture: Path, *, cwd: Path, env: dict[str, str], timeout: float) -> str:
-    code = (
-        "from pathlib import Path; import sys; "
-        "sys.path.insert(0, sys.argv[1]); "
-        "from traceforge.retrieval import redact; "
-        "print(redact(Path(sys.argv[2]).read_text(encoding='utf-8')))"
+    environment.update(
+        {
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONPATH": str(package),
+            "TMPDIR": str(temp_root),
+            "TEMP": str(temp_root),
+            "TMP": str(temp_root),
+            "HOME": str(temp_root),
+            "USERPROFILE": str(temp_root),
+        }
     )
-    command = [str(python), "-I", "-c", code, str(site_packages), str(fixture)]
-    result = _run(command, cwd=cwd, env=env, timeout=timeout)
-    if result.returncode != 0:
-        detail = _sanitized(result.stderr or result.stdout).strip()
-        raise RuntimeError(f"installed redaction check failed ({result.returncode}): {detail}")
-    redacted = result.stdout
-    if API_KEY in redacted or PASSWORD in redacted:
-        raise RuntimeError("redaction output still contains a fixture credential")
-    if "[REDACTED]" not in redacted:
-        raise RuntimeError("redaction output has no [REDACTED] marker")
-    try:
-        parsed = json.loads(redacted)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("redaction changed the trace into invalid JSON") from exc
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("traceEvents"), list):
-        raise RuntimeError("redaction output is not a trace document")
-    return redacted
+    return environment
+
+
+def _fixture(temp_root: Path) -> Path:
+    document = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    arguments = document["traceEvents"][0].setdefault("args", {})
+    arguments.update({"api_key": API_KEY, "password": PASSWORD})
+    path = temp_root / "trace-with-fixture-credentials.json"
+    path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    return path
 
 
 def _check(timeout: float) -> None:
     with tempfile.TemporaryDirectory(prefix="traceforge-ci-recovery-") as temporary:
         temp_root = Path(temporary)
-        empty_cwd = temp_root / "empty-cwd"
-        empty_cwd.mkdir()
+        cwd = temp_root / "empty-cwd"
+        cwd.mkdir()
         prefix = temp_root / "venv"
-        _install(prefix, cwd=empty_cwd, timeout=timeout)
-        python = _venv_python(prefix)
-        package = _installed_package(prefix)
-        launcher = _installed_launcher(prefix)
-        environment = _child_environment(temp_root, package)
-        fixture = _write_fixture(temp_root)
-        profile = _profile(launcher, python, fixture, cwd=empty_cwd, env=environment, timeout=timeout)
-        redacted = _redacted_fixture(python, package, fixture, cwd=empty_cwd, env=environment, timeout=timeout)
-        print(
-            "[smoke] installed profile: "
-            + json.dumps(
-                {key: profile[key] for key in ("span_count", "critical_path_duration_us", "critical_path")},
-                ensure_ascii=False,
-            )
+        environment = _environment(temp_root, temp_root)
+        _run([sys.executable, "-m", "venv", "--without-pip", str(prefix)], cwd=cwd, env=environment, timeout=timeout)
+        _run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--no-deps",
+                "--disable-pip-version-check",
+                "--no-input",
+                "--ignore-installed",
+                "--prefix",
+                str(prefix),
+                str(ROOT),
+            ],
+            cwd=cwd,
+            env=environment,
+            timeout=timeout,
         )
-        print("[smoke] redacted trace sample:")
-        print(redacted[:1200] + ("\n..." if len(redacted) > 1200 else ""))
+        package, launcher, python = _installed_paths(prefix)
+        environment = _environment(temp_root, package)
+        fixture = _fixture(temp_root)
+
+        profile_result = _run(
+            _launcher_command(launcher, python, "profile", str(fixture), "--format", "json"),
+            cwd=cwd,
+            env=environment,
+            timeout=timeout,
+        )
+        profile = json.loads(profile_result.stdout)
+        if any(profile.get(key) != expected for key, expected in EXPECTED_PROFILE.items()):
+            raise RuntimeError(f"installed profile returned unexpected results: {profile}")
+
+        code = (
+            "from pathlib import Path; import sys; sys.path.insert(0, sys.argv[1]); "
+            "from traceforge.retrieval import redact; "
+            "print(redact(Path(sys.argv[2]).read_text(encoding='utf-8')))"
+        )
+        result = _run(
+            [str(python), "-I", "-c", code, str(package), str(fixture)],
+            cwd=cwd,
+            env=environment,
+            timeout=timeout,
+        )
+        if API_KEY in result.stdout or PASSWORD in result.stdout or "[REDACTED]" not in result.stdout:
+            raise RuntimeError("installed redactor did not remove the fixture credentials")
+        redacted = json.loads(result.stdout)
+        if not isinstance(redacted, dict) or not isinstance(redacted.get("traceEvents"), list):
+            raise TypeError("installed redactor returned invalid trace JSON")
+        print(f"[smoke] installed profile: {json.dumps(profile, ensure_ascii=False)}")
+        print("[smoke] installed redactor removed fixture credentials from valid trace JSON")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Smoke-test the installed TraceForge profile command")
-    parser.add_argument(
-        "--timeout",
-        type=float,
-        default=120.0,
-        help="timeout in seconds for each isolated subprocess (default: 120)",
-    )
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Smoke-test an isolated TraceForge installation")
+    parser.add_argument("--timeout", type=float, default=120.0, help="timeout in seconds per subprocess")
     args = parser.parse_args(argv)
+    if args.timeout <= 0:
+        parser.error("--timeout must be greater than zero")
     try:
-        if args.timeout <= 0:
-            raise ValueError("--timeout must be greater than zero")
         _check(args.timeout)
-    except Exception as exc:
-        print(f"[smoke] failed: {_sanitized(exc)}", file=sys.stderr)
+    except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as exc:
+        print(f"[smoke] failed: {exc}", file=sys.stderr)
         return 1
     return 0
 

@@ -112,19 +112,22 @@ def test_git_metadata_scan_is_bounded(tmp_path, monkeypatch):
     assert collect_git_evidence(tmp_path) == []
 
 
-@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows junction test")
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction test")
 def test_git_metadata_objects_junction_is_rejected(tmp_path, monkeypatch):
     metadata = tmp_path / "registered" / ".git"
     metadata.mkdir(parents=True)
     outside = tmp_path / "outside-objects"
     outside.mkdir()
     link = metadata / "objects"
-    quote = lambda value: str(value).replace("'", "''")
-    command = f"New-Item -ItemType Junction -Path '{quote(link)}' -Target '{quote(outside)}' | Out-Null"
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                            capture_output=True, text=True, timeout=15, check=False)
-    if result.returncode:
-        pytest.skip("Junction creation is unavailable on this host")
+    def quote(value):
+        return str(value).replace("'", "''")
+
+    command = (
+        f"$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path '{quote(link)}' "
+        f"-Target '{quote(outside)}' | Out-Null"
+    )
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                   capture_output=True, text=True, timeout=15, check=True)
     monkeypatch.setattr(connectors, "_git", lambda *args, **kwargs: pytest.fail("Git must not follow a metadata junction"))
     assert collect_git_evidence(metadata.parent) == []
 

@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -144,6 +143,8 @@ def test_symlinks_and_directory_links_are_never_followed(tmp_path):
         (root / "link.txt").symlink_to(outside)
         (root / "linked_dir").symlink_to(outside.parent, target_is_directory=True)
     except OSError:
+        if os.name == "nt":
+            raise
         pytest.skip("This host does not grant symbolic link creation")
     index = RepositoryIndex(root)
     assert index.files() == []
@@ -164,23 +165,28 @@ def test_existing_record_replaced_by_symlink_is_evicted(tmp_path):
     try:
         target.symlink_to(outside)
     except OSError:
+        if os.name == "nt":
+            raise
         pytest.skip("This host does not grant symbolic link creation")
     assert index.search("old_symbol") == []
     assert index.files() == []
 
 
-@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows junction test")
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction test")
 def test_windows_junction_is_never_followed(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
     outside = write(tmp_path, "outside/private.txt", "junction-outside-private")
     link = root / "junction"
-    quote = lambda value: str(value).replace("'", "''")
-    command = f"New-Item -ItemType Junction -Path '{quote(link)}' -Target '{quote(outside.parent)}' | Out-Null"
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                            check=False, capture_output=True, text=True, timeout=15)
-    if result.returncode:
-        pytest.skip("Junction creation is unavailable on this Windows host")
+    def quote(value):
+        return str(value).replace("'", "''")
+
+    command = (
+        f"$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path '{quote(link)}' "
+        f"-Target '{quote(outside.parent)}' | Out-Null"
+    )
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                   check=True, capture_output=True, text=True, timeout=15)
     index = RepositoryIndex(root)
     assert index.files() == []
     with pytest.raises(ValueError, match="reparse"):
