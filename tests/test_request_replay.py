@@ -1,11 +1,14 @@
 import copy
 import json
 import os
+import shutil
 import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from traceforge.api import create_app
@@ -16,7 +19,7 @@ TRACE_ID = "a" * 32
 HTTP_SPAN_ID = "1" * 16
 
 
-def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkeypatch):
+def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkeypatch, bash_executable):
     payload = copy.deepcopy(json.loads(FIXTURE.read_text(encoding="utf-8")))
     attributes = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
     server = HTTPServer(("127.0.0.1", 0), _ReplayHandler)
@@ -53,10 +56,12 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
         for secret in ("replay-auth-secret", "replay-cookie-secret", "replay-query-secret", "replay-body-secret"):
             assert secret not in command
 
-        subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
+        replay = subprocess.run(
+            [bash_executable, "-c", command], check=False, capture_output=True, text=True,
             env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
+            timeout=10,
         )
+        assert replay.returncode == 0, replay.stdout + replay.stderr
         assert server.observed == {
             "method": "POST",
             "path": "/orders?token=local-replay-query",
@@ -68,6 +73,38 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("git_location", ["cmd/git.exe", "bin/git.exe", "mingw64/bin/git.exe", "usr/bin/git.exe"])
+def test_windows_replay_uses_bash_from_git_installation(tmp_path, monkeypatch, request, git_location):
+    git_root = tmp_path / "Program Files" / "Git"
+    git = git_root / git_location
+    git.parent.mkdir(parents=True)
+    git.touch()
+    bash = git_root / "bin" / "bash.exe"
+    bash.parent.mkdir(parents=True, exist_ok=True)
+    bash.touch()
+    wsl_bash = tmp_path / "Windows" / "System32" / "bash.exe"
+    wsl_bash.parent.mkdir(parents=True)
+    wsl_bash.touch()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(shutil, "which", lambda name: str(git if name == "git" else wsl_bash))
+
+    assert request.getfixturevalue("bash_executable") == str(bash)
+
+
+def test_windows_replay_requires_git_bash(tmp_path, monkeypatch, request):
+    git = tmp_path / "Git" / "cmd" / "git.exe"
+    git.parent.mkdir(parents=True)
+    git.touch()
+    wsl_bash = tmp_path / "Windows" / "System32" / "bash.exe"
+    wsl_bash.parent.mkdir(parents=True)
+    wsl_bash.touch()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(shutil, "which", lambda name: str(git if name == "git" else wsl_bash))
+
+    with pytest.raises(pytest.fail.Exception, match="Git for Windows Bash is required"):
+        request.getfixturevalue("bash_executable")
 
 
 class _ReplayHandler(BaseHTTPRequestHandler):

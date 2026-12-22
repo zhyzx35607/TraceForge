@@ -47,7 +47,7 @@ def test_imported_http_trace_creates_runnable_case_formats(tmp_path):
         assert server_case["request_duration_ms"] == 12
 
 
-def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monkeypatch):
+def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monkeypatch, bash_executable):
     monkeypatch.setattr("traceforge.api.docker_available", lambda: False)
     secret = "local-curl-replay-canary"
     received_authorization = []
@@ -104,7 +104,7 @@ def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monke
             env = os.environ.copy()
             env["API_TOKEN"] = secret
             replay = subprocess.run(
-                ["bash", "-e", "-c", command],
+                [bash_executable, "-e", "-c", command],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -116,7 +116,7 @@ def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monke
         server.server_close()
         thread.join(timeout=2)
 
-    assert replay.returncode == 0, replay.stderr
+    assert replay.returncode == 0, replay.stdout + replay.stderr
     assert "HTTP 200" in replay.stdout
     assert received_authorization == [f"Bearer {secret}"]
     assert secret not in json.dumps(generated.json())

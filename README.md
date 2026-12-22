@@ -25,7 +25,28 @@
 
 ## 安装与启动
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+ 和 Node.js 22+。在 macOS 或 Linux 上，可在仓库根目录使用 `uv` 按锁文件创建开发环境并启动服务。
+
+```sh
+uv sync --extra dev --locked
+(cd web && npm ci && npm run build)
+uv run python -m traceforge serve
+```
+
+Windows PowerShell 使用同一份锁文件。前端构建完成后，启动脚本会使用仓库内的 `.venv`。
+
+```powershell
+uv sync --extra dev --locked
+Push-Location web
+npm ci
+npm run build
+Pop-Location
+.\scripts\start.ps1
+```
+
+打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置的合成 Python 项目。演示无需 API Key 或 Docker，验证器在副本中运行测试。Windows 启动脚本可用 `-Port` 指定其他端口。
+
+也可以手动在临时目录创建虚拟环境。以下命令适用于 macOS 和 Linux。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
@@ -36,11 +57,7 @@ python -m pip install -e ".[dev]"
 python -m traceforge serve
 ```
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
-
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
-
-Windows PowerShell 可这样启动：
+在 Windows PowerShell 中也可以手动创建虚拟环境。
 
 ```powershell
 if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
@@ -55,19 +72,25 @@ cd ..
 python -m traceforge serve
 ```
 
-要一键验证安装后的命令入口和脱敏逻辑，可在仓库根目录运行：
+### 检查独立安装
+
+完成前端构建后，可在 Windows PowerShell、macOS 或 Linux 的仓库根目录运行离线冒烟检查。
 
 ```sh
 python scripts/smoke_traceforge_ci_recovery.py
 ```
 
-脚本会在临时目录创建隔离环境，从当前源码安装 TraceForge，运行 `traceforge profile` 并检查包含凭据的链路样例已被脱敏。检查使用离线固定夹具，不会调用模型服务，也不会修改当前工作区。
+脚本会在临时环境构建并安装 TraceForge，运行已安装的 `traceforge profile`，并检查脱敏器已从合成链路中移除凭据且输出仍是有效 JSON。
 
-Windows PowerShell 使用同一条命令：
+### 构建并验收发布包
+
+在 Windows PowerShell 的仓库根目录运行发布脚本。
 
 ```powershell
-python scripts/smoke_traceforge_ci_recovery.py
+.\scripts\release.ps1
 ```
+
+脚本会执行 `npm ci`、`npm run build` 和 `uv build`，再把生成的 wheel 安装到新的虚拟环境，并用 `scripts/smoke_release.py` 检查离线回放和 Oracle 案例。发行文件位于 `dist/`，报告位于 `.traceforge\releases\<随机 ID>\report.json`。前端依赖已安装时，可使用 `-SkipInstall` 跳过 `npm ci`。
 
 ## 保存和分享链路查询
 
@@ -408,6 +431,8 @@ docker compose up --build
 只有基线测试确实失败、应用补丁后通过、测试集合没有减少且原先执行的测试没有被跳过，才会记作已验证修复。固定夹具基准、离线回放和机制评测必须与真实模型结果分开报告。
 
 ## 验证
+
+在 Windows PowerShell 中，可以用 `.\scripts\verify.ps1` 按锁文件同步环境，并运行 Ruff、pytest、离线评测、检索评测、Oracle 基准和前端构建。
 
 按 CI 执行后端与前端检查：
 
