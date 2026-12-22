@@ -91,7 +91,7 @@ function serviceMapQuery(from: string, until: string, traceIds: string[], scopeT
   return query.toString() ? `?${query}` : ''
 }
 
-function traceSearchQuery(filters: TraceSearchFilters, requestFilters: RequestSearchFilters) {
+function traceSearchQuery(filters: TraceSearchFilters, requestFilters: RequestSearchFilters, entryService: string) {
   const query = new URLSearchParams()
   if (filters.service.trim()) query.set('service', filters.service.trim())
   if (filters.search.trim()) query.set('search', filters.search.trim())
@@ -101,6 +101,7 @@ function traceSearchQuery(filters: TraceSearchFilters, requestFilters: RequestSe
   if (before) query.set('before', before)
   if (filters.status) query.set('status', filters.status)
   if (requestFilters.path.trim()) query.set('path', requestFilters.path.trim())
+  if (entryService.trim()) query.set('entry_service', entryService.trim())
   if (requestFilters.statusCode.trim()) query.set('status_code', requestFilters.statusCode.trim())
   if (requestFilters.minDuration.trim()) query.set('min_duration_ms', requestFilters.minDuration.trim())
   if (requestFilters.maxDuration.trim()) query.set('max_duration_ms', requestFilters.maxDuration.trim())
@@ -140,6 +141,10 @@ function sharedRequestFilters(): RequestSearchFilters {
     minDuration: params.get('min_duration_ms') || '',
     maxDuration: params.get('max_duration_ms') || '',
   }
+}
+
+function sharedEntryService() {
+  return new URLSearchParams(window.location.search).get('entry_service') || ''
 }
 
 function shareUrl(filters: TraceSearchFilters, requestFilters: RequestSearchFilters) {
@@ -195,6 +200,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
   const [initialFilters] = useState(sharedQueryFilters)
   const [initialRequestFilters] = useState(sharedRequestFilters)
   const [service, setService] = useState(initialFilters.service)
+  const [entryService, setEntryService] = useState(sharedEntryService)
   const [search, setSearch] = useState(initialFilters.search)
   const [from, setFrom] = useState(initialFilters.from)
   const [until, setUntil] = useState(initialFilters.until)
@@ -277,7 +283,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       return
     }
     setTraceLoading(true)
-    api<TraceSearchResult>(`/traces/search${traceSearchQuery(filters, requestFilters)}`).then(result => {
+    api<TraceSearchResult>(`/traces/search${traceSearchQuery(filters, requestFilters, entryService)}`).then(result => {
       if (!disposed) {
         setMatchingTraces(result.traces)
         setTraceCount(result.total)
@@ -294,7 +300,7 @@ export default function ServiceMap({ refreshKey = 0, selectedSpanIds = [], onTog
       }
     }).finally(() => { if (!disposed) setTraceLoading(false) })
     return () => { disposed = true }
-  }, [service, search, from, until, status, requestPath, requestStatusCode, requestMinDuration, requestMaxDuration, imported, refreshKey, manualRefresh])
+  }, [service, entryService, search, from, until, status, requestPath, requestStatusCode, requestMinDuration, requestMaxDuration, imported, refreshKey, manualRefresh])
 
   useEffect(() => {
     let disposed = false
