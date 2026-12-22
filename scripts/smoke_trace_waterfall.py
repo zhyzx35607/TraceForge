@@ -20,7 +20,12 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples" / "traces" / "investigation-sample.json"
-PLAYWRIGHT_MODULE = ROOT / ".factory-tmp" / "node_modules" / "playwright" / "index.mjs"
+PLAYWRIGHT_MODULE = Path(
+    os.environ.get(
+        "TRACEFORGE_PLAYWRIGHT_MODULE",
+        ROOT / ".factory-tmp" / "node_modules" / "playwright" / "index.mjs",
+    )
+).resolve()
 PLAYWRIGHT_BROWSERS = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".factory-tmp" / "browsers"))
 
 
