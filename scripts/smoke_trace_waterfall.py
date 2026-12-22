@@ -19,6 +19,7 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "examples" / "traces" / "investigation-sample.json"
 PLAYWRIGHT_MODULE = ROOT / ".factory-tmp" / "node_modules" / "playwright" / "index.mjs"
 PLAYWRIGHT_BROWSERS = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ROOT / ".factory-tmp" / "browsers"))
 
@@ -101,7 +102,27 @@ def wait_for_service(process: subprocess.Popen, base_url: str) -> dict:
     raise RuntimeError("TraceForge service did not become healthy within 30 seconds")
 
 
-def run_browser_smoke(base_url: str, trace_id: str, span_ids: dict[str, str]) -> dict:
+def fixture_expectations() -> tuple[str, list[dict]]:
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    spans = [
+        span
+        for resource in payload.get("resourceSpans", [])
+        for scope in resource.get("scopeSpans", [])
+        for span in scope.get("spans", [])
+    ]
+    trace_ids = {span["traceId"] for span in spans}
+    if len(trace_ids) != 1 or not spans:
+        raise ValueError(f"Waterfall fixture must contain one non-empty trace: {FIXTURE}")
+    return trace_ids.pop(), spans
+
+
+def run_browser_smoke(
+    base_url: str,
+    trace_id: str,
+    span_ids: dict[str, str],
+    fixture_trace_id: str,
+    fixture_spans: list[dict],
+) -> dict:
     if not PLAYWRIGHT_MODULE.is_file():
         raise RuntimeError(f"Missing local Playwright module: {PLAYWRIGHT_MODULE}")
     browser_script = r'''import assert from 'node:assert/strict'
@@ -109,11 +130,32 @@ const { chromium } = await import(process.env.TRACEFORGE_PLAYWRIGHT_MODULE)
 const baseUrl = process.env.TRACEFORGE_SMOKE_BASE_URL
 const traceId = process.env.TRACEFORGE_SMOKE_TRACE_ID
 const selectedSpanId = process.env.TRACEFORGE_SMOKE_SELECTED_SPAN_ID
+const fixtureTraceId = process.env.TRACEFORGE_SMOKE_FIXTURE_TRACE_ID
+const fixtureSpanIds = JSON.parse(process.env.TRACEFORGE_SMOKE_FIXTURE_SPAN_IDS)
+const fixtureSpanNames = JSON.parse(process.env.TRACEFORGE_SMOKE_FIXTURE_SPAN_NAMES)
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
 const page = await browser.newPage()
 const pageErrors = []
 page.on('pageerror', error => pageErrors.push(error.message))
 try {
+  await page.goto(`${baseUrl}/?view=service_map`, { waitUntil: 'domcontentloaded' })
+  await page.getByLabel('选择 OTLP JSON 文件').setInputFiles(process.env.TRACEFORGE_SMOKE_FIXTURE)
+  await page.getByText(`${fixtureSpanIds.length} spans 已导入。`, { exact: true }).waitFor({ timeout: 30000 })
+
+  await page.goto(`${baseUrl}/?view=service_map&trace_id=${encodeURIComponent(fixtureTraceId)}`, { waitUntil: 'domcontentloaded' })
+  const fixtureWaterfall = page.locator('section[aria-label="链路瀑布图"]')
+  await fixtureWaterfall.waitFor({ timeout: 30000 })
+  const fixtureBars = fixtureWaterfall.locator('.trace-waterfall-span-bar')
+  await fixtureBars.first().waitFor()
+  const fixtureRowCount = await fixtureBars.count()
+  assert.equal(fixtureRowCount, fixtureSpanIds.length)
+  for (const spanId of fixtureSpanIds) {
+    assert.equal(await page.locator(`#trace-waterfall-span-${spanId}`).count(), 1)
+  }
+  for (const spanName of fixtureSpanNames) {
+    await fixtureWaterfall.getByText(spanName, { exact: true }).waitFor()
+  }
+
   await page.goto(`${baseUrl}/?view=service_map&trace_id=${encodeURIComponent(traceId)}`, { waitUntil: 'domcontentloaded' })
   const waterfall = page.locator('section[aria-label="链路瀑布图"]')
   await waterfall.waitFor({ timeout: 30000 })
@@ -140,6 +182,10 @@ try {
   assert.deepEqual(pageErrors, [])
   console.log(JSON.stringify({
     browser: 'Chromium',
+    fixture_uploaded_through_browser: true,
+    fixture_trace_id: fixtureTraceId,
+    fixture_waterfall_rows: fixtureRowCount,
+    fixture_span_names_visible: fixtureSpanNames,
     trace_detail_opened: true,
     visible_span_bars: await bars.count(),
     visible_parallel_bands: await waterfall.locator('.trace-waterfall-parallel-band').count(),
@@ -159,6 +205,10 @@ try {
         "TRACEFORGE_SMOKE_TRACE_ID": trace_id,
         "TRACEFORGE_SMOKE_SELECTED_SPAN_ID": span_ids["right"],
         "TRACEFORGE_SMOKE_SPAN_IDS": json.dumps(span_ids),
+        "TRACEFORGE_SMOKE_FIXTURE": str(FIXTURE),
+        "TRACEFORGE_SMOKE_FIXTURE_TRACE_ID": fixture_trace_id,
+        "TRACEFORGE_SMOKE_FIXTURE_SPAN_IDS": json.dumps([span["spanId"] for span in fixture_spans]),
+        "TRACEFORGE_SMOKE_FIXTURE_SPAN_NAMES": json.dumps([span["name"] for span in fixture_spans]),
     }
     result = subprocess.run(["node", "--input-type=module", "-e", browser_script], cwd=ROOT,
                             env=browser_env, capture_output=True, text=True, timeout=120, check=False)
@@ -173,6 +223,7 @@ def main() -> int:
     args = parser.parse_args()
 
     payload, trace_id, span_ids = measured_trace()
+    fixture_trace_id, fixture_spans = fixture_expectations()
     port = choose_port()
     base_url = f"http://127.0.0.1:{port}"
     with tempfile.TemporaryDirectory(prefix="trace-waterfall-smoke-") as data_dir:
@@ -205,7 +256,7 @@ def main() -> int:
             assert set(overlap["span_ids"]) == {span_ids["left"], span_ids["right"]}, overlap
             assert overlap["duration_ns"] > 0, overlap
 
-            browser = run_browser_smoke(base_url, trace_id, span_ids)
+            browser = run_browser_smoke(base_url, trace_id, span_ids, fixture_trace_id, fixture_spans)
             report = {
                 "status": "passed",
                 "verified_at_utc": datetime.now(UTC).isoformat(),
