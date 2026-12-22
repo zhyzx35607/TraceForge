@@ -55,6 +55,20 @@ cd ..
 python -m traceforge serve
 ```
 
+要一键验证安装后的命令入口和脱敏逻辑，可在仓库根目录运行：
+
+```sh
+python scripts/smoke_traceforge_ci_recovery.py
+```
+
+脚本会在临时目录创建隔离环境，从当前源码安装 TraceForge，运行 `traceforge profile` 并检查包含凭据的链路样例已被脱敏。检查使用离线固定夹具，不会调用模型服务，也不会修改当前工作区。
+
+Windows PowerShell 使用同一条命令：
+
+```powershell
+python scripts/smoke_traceforge_ci_recovery.py
+```
+
 ## 保存和分享链路查询
 
 1. 在“服务地图”导入链路数据，调整服务、关键词、状态和时间范围筛选条件。
