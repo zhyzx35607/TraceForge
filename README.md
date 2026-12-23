@@ -5,7 +5,7 @@
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![React + TypeScript](https://img.shields.io/badge/前端-React%20%2B%20TypeScript-61DAFB?logo=react&logoColor=black)
 
-**TraceForge 是一个本地优先的工程事故工作台：从链路和日志中定位问题，并用可追溯的证据验证修复。**它可以导入并筛选 OpenTelemetry 链路、保存和分享常用查询、比较链路性能；也可以检查代码仓库，生成带证据引用的修复建议，经人工审批后在隔离副本中运行测试。
+**TraceForge 是一个本地优先的工程事故工作台，从链路和日志中定位问题，并用可追溯的证据验证修复。**它可以导入并筛选 OpenTelemetry 链路、保存和分享常用查询、比较链路性能；也可以检查代码仓库，生成带证据引用的修复建议，经人工审批后在隔离副本中运行测试。
 
 ![真实模型工作台：审批后的 Docker 验证](docs/screenshots/live-verification.png)
 
@@ -23,37 +23,58 @@
 - **检查代码并验证修复。** 搜索源码、读取准确行号、参考 Git 和可选的 GitHub 信息，提出带引用的补丁。审批绑定补丁摘要，修复前后的测试在独立副本中运行。
 - **支持离线演示。** 固定样例回放无需模型密钥；它会明确标记为回放，不代表真实模型调用或模型修复能力。
 
-## 安装与启动
+## 快速开始
 
-从源码运行需要 Python 3.11+ 和 Node.js 22+。以下示例适用于 macOS/Linux；虚拟环境放在临时目录中。
+从源码运行需要 Python 3.11+ 和 Node.js 22+。前端构建完成后由后端在同一地址提供页面，默认地址是 <http://127.0.0.1:8710>。
+
+### macOS/Linux
+
+在临时目录创建虚拟环境并构建前端：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
-python3 -m venv "$TMPDIR/venv"
-. "$TMPDIR/venv/bin/activate"
+python3 -m venv "$TMPDIR/traceforge-venv"
+. "$TMPDIR/traceforge-venv/bin/activate"
 python -m pip install -e ".[dev]"
-(cd web && npm ci && npm run build)
+npm --prefix web ci
+npm --prefix web run build
 python -m traceforge serve
 ```
 
-打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。示例是仓库内固定的合成 Python 项目，不需要 API Key 或 Docker；验证器会在副本中运行测试，原始示例保持不变。
+打开 <http://127.0.0.1:8710>，选择“离线演示”即可运行内置示例。这个入口使用仓库内固定的合成 Python 项目和固定夹具回放，不需要 API Key 或 Docker，也不代表真实 LLM 调用或模型修复能力；验证器会在隔离副本中运行测试，原始示例保持不变。环境准备完成后，在已激活的虚拟环境中再次运行 `python -m traceforge serve` 即可启动。
 
-环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
+### Windows PowerShell
 
-Windows PowerShell 可这样启动：
+PowerShell 也使用 `%TEMP%` 对应的临时目录：
 
 ```powershell
 if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
-python -m venv $traceforgeVenv
-& "$traceforgeVenv\Scripts\Activate.ps1"
-python -m pip install -e ".[dev]"
-cd web
-npm ci
-npm run build
-cd ..
-python -m traceforge serve
+$traceforgeVenv = Join-Path $env:TMPDIR 'traceforge-venv'
+py -3.11 -m venv $traceforgeVenv
+& "$traceforgeVenv\Scripts\python.exe" -m pip install -e ".[dev]"
+npm --prefix web ci
+npm --prefix web run build
+& "$traceforgeVenv\Scripts\python.exe" -X utf8 -m traceforge serve
 ```
+
+完成一次安装后，可用 Windows 便利脚本启动默认端口 `8710`：
+
+```powershell
+.\scripts\start.ps1
+```
+
+该脚本要求 `${env:TMPDIR}\traceforge-venv\Scripts\python.exe` 已存在，也可以用 `-Port 9000` 指定端口，或用 `-ProjectRoot (Join-Path $HOME 'projects\my-service')` 设置允许读取的项目目录。
+
+### Docker 演示
+
+Docker Compose 需要先设置仅用于本次演示的 API Token：
+
+```sh
+export TRACEFORGE_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker compose up --build
+```
+
+打开 <http://127.0.0.1:8710> 并输入该 Token。Compose 只开放内置 Checkout 样例，容器停止后临时数据会丢失。详见下方的[配置真实模型](#配置真实模型)和[Docker 演示](#docker-演示)。
 
 ## 保存和分享链路查询
 
