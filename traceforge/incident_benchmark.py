@@ -51,7 +51,7 @@ def _command(case: dict) -> list[str]:
         if rustup:
             try:
                 resolved = subprocess.run([rustup, "which", "cargo"], capture_output=True, text=True,
-                                          timeout=15, check=False)
+                                          encoding="utf-8", timeout=15, check=False)
             except subprocess.TimeoutExpired as exc:
                 raise ValueError("Timed out resolving installed Cargo toolchain") from exc
             if resolved.returncode != 0 or not resolved.stdout.strip():

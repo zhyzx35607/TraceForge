@@ -155,7 +155,8 @@ def test_cli_output_is_byte_identical(tmp_path):
         ),
         encoding="utf-8",
     )
-    completed = subprocess.run(command[:3] + [str(invalid)], capture_output=True, check=False, text=True)
+    completed = subprocess.run(command[:3] + [str(invalid)], capture_output=True, check=False,
+                               text=True, encoding="utf-8")
     assert completed.returncode == 1
     invalid_report = json.loads(completed.stdout)
     assert invalid_report["status"] == "invalid"

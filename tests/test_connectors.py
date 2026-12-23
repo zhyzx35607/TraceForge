@@ -13,7 +13,8 @@ from traceforge.retrieval import MAX_CONTENT_CHARS
 
 
 def git(root: Path, *arguments: str):
-    return subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True, check=True)
+    return subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True,
+                          encoding="utf-8", check=True)
 
 
 def test_no_git_repository_degrades_to_empty(tmp_path):
@@ -122,7 +123,7 @@ def test_git_metadata_objects_junction_is_rejected(tmp_path, monkeypatch):
     quote = lambda value: str(value).replace("'", "''")
     command = f"New-Item -ItemType Junction -Path '{quote(link)}' -Target '{quote(outside)}' | Out-Null"
     result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                            capture_output=True, text=True, timeout=15, check=False)
+                            capture_output=True, text=True, encoding="utf-8", timeout=15, check=False)
     if result.returncode:
         pytest.skip("Junction creation is unavailable on this host")
     monkeypatch.setattr(connectors, "_git", lambda *args, **kwargs: pytest.fail("Git must not follow a metadata junction"))

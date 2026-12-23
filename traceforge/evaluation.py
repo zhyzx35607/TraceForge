@@ -70,7 +70,7 @@ def evaluate(settings: Settings | None = None) -> dict:
         def no_regression():
             project = fixture("already-good")
             path = Path(project["root"]) / "pricing.py"
-            path.write_text(path.read_text().replace(original, fixed), encoding="utf-8")
+            path.write_text(path.read_text(encoding="utf-8").replace(original, fixed), encoding="utf-8")
             result = run_verification(project, [patch(fixed + "  # unchanged behavior", before=fixed)], config, uuid.uuid4().hex)
             assert result["baseline"]["exit_code"] == 0
             assert result["patched"]["exit_code"] == 0

@@ -25,7 +25,7 @@ def test_tamper_controls_are_production_patch_rejections():
     for case in list_incidents():
         if not case.get("tamper_control"):
             continue
-        oracle = json.loads((INCIDENTS_ROOT / case["id"] / "oracle.json").read_text())
+        oracle = json.loads((INCIDENTS_ROOT / case["id"] / "oracle.json").read_text(encoding="utf-8"))
         with pytest.raises(VerificationError):
             validate_patch(INCIDENTS_ROOT / case["id"] / "workspace", oracle["tamper_attempt"])
 

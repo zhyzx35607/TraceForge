@@ -91,7 +91,7 @@ async def test_replay_rejects_other_repository(demo, tmp_path):
     settings, store, project, engine = demo
     root = tmp_path / 'other'
     root.mkdir()
-    (root / 'main.py').write_text('print(1)')
+    (root / 'main.py').write_text('print(1)', encoding='utf-8')
     settings.allowed_roots.append(root)
     project = store.create_project({**project, 'name': 'other', 'root': str(root)})
     run = new_run(store, project)

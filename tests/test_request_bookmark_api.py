@@ -20,8 +20,8 @@ def test_bookmarked_requests_survive_app_restart_and_reopen_trace_context(tmp_pa
     app = create_app(settings, start_workers=False)
 
     with TestClient(app) as client:
-        assert client.post("/api/traces/import", json=json.loads(ROUTE_FIXTURE.read_text())).status_code == 201
-        assert client.post("/api/traces/import", json=json.loads(DEPENDENCY_FIXTURE.read_text())).status_code == 201
+        assert client.post("/api/traces/import", json=json.loads(ROUTE_FIXTURE.read_text(encoding="utf-8"))).status_code == 201
+        assert client.post("/api/traces/import", json=json.loads(DEPENDENCY_FIXTURE.read_text(encoding="utf-8"))).status_code == 201
 
         search = client.get("/api/traces/search", params={"search": "checkout", "status_code": "5xx"}).json()
         found = {item["trace_id"] for item in search["results"]}

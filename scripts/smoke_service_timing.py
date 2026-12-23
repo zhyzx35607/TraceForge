@@ -64,7 +64,7 @@ def main() -> int:
     args = parser.parse_args()
 
     example = subprocess.run(
-        [sys.executable, str(EXAMPLE)], cwd=ROOT, check=True, capture_output=True, text=True,
+        [sys.executable, str(EXAMPLE)], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8",
     )
     payload = json.loads(example.stdout)
     source_traces = source_trace_spans(payload)

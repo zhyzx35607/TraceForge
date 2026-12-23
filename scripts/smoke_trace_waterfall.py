@@ -161,7 +161,7 @@ try {
         "TRACEFORGE_SMOKE_SPAN_IDS": json.dumps(span_ids),
     }
     result = subprocess.run(["node", "--input-type=module", "-e", browser_script], cwd=ROOT,
-                            env=browser_env, capture_output=True, text=True, timeout=120, check=False)
+                            env=browser_env, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     if result.returncode != 0:
         raise RuntimeError("Chromium trace waterfall smoke failed:\n" + (result.stdout + result.stderr)[-6000:])
     return json.loads(result.stdout)

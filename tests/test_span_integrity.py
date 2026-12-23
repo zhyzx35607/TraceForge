@@ -42,8 +42,8 @@ def test_jsonl_source_diagnostics_links_and_skew_tolerance_cli_is_stable(tmp_pat
     source = tmp_path / "trace.jsonl"
     source.write_text(contents, encoding="utf-8")
     command = [sys.executable, "-m", "traceforge.span_integrity", str(source), "--clock-skew-tolerance", "1"]
-    first = subprocess.run(command, check=False, capture_output=True, text=True)
-    second = subprocess.run(command, check=False, capture_output=True, text=True)
+    first = subprocess.run(command, check=False, capture_output=True, text=True, encoding="utf-8")
+    second = subprocess.run(command, check=False, capture_output=True, text=True, encoding="utf-8")
     assert first.returncode == second.returncode == 1
     assert first.stdout == second.stdout
     report = json.loads(first.stdout.splitlines()[0])

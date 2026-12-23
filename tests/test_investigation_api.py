@@ -10,7 +10,7 @@ TRACE = "a" * 32
 
 
 def test_bookmark_persist_reopen_filter_and_export_bundled_trace(tmp_path):
-    payload = json.loads((Path(__file__).parents[1] / "examples/traces/investigation-sample.json").read_text())
+    payload = json.loads((Path(__file__).parents[1] / "examples/traces/investigation-sample.json").read_text(encoding="utf-8"))
     settings = Settings(data_dir=tmp_path / "data", allowed_roots=[tmp_path])
     with TestClient(create_app(settings, start_workers=False)) as client:
         imported = client.post("/api/traces/import", json=payload)

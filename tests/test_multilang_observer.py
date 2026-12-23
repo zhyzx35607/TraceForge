@@ -161,7 +161,8 @@ def test_cargo_observer_proves_failure_and_preserves_test_inventory(tmp_path, lo
     # toolchain directly rather than a rustup shim that needs the caller's home.
     rustup = shutil.which('rustup', path=str(Path(cargo).parent))
     if rustup:
-        cargo = subprocess.check_output([rustup, 'which', 'cargo'], cwd=tmp_path, text=True, timeout=10).strip()
+        cargo = subprocess.check_output([rustup, 'which', 'cargo'], cwd=tmp_path, text=True,
+                                        encoding='utf-8', timeout=10).strip()
     # CI runs Python's platform matrix in parallel. Give this fixture its own
     # Cargo home so lockfile generation and builds cannot block on a shared
     # user package-cache lock held by another job or local Cargo process.

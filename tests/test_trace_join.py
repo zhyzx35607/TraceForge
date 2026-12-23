@@ -9,7 +9,7 @@ def _run_cli(tmp_path, args):
     root = Path(__file__).resolve().parents[1]
     env = {**os.environ, "PYTHONPATH": str(root)}
     return subprocess.run([sys.executable, "-m", "traceforge", "join", *args], cwd=root, env=env,
-                          capture_output=True, text=True, check=False)
+                          capture_output=True, text=True, encoding="utf-8", check=False)
 
 
 def test_join_cli_is_deterministic_and_reports_bad_and_unmatched_records(tmp_path):

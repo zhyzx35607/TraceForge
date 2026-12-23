@@ -108,6 +108,7 @@ def test_curl_from_imported_trace_replays_with_environment_token(tmp_path, monke
                 check=False,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 env=env,
                 timeout=10,
             )
@@ -174,7 +175,8 @@ def test_generated_python_replays_placeholder_header_and_expected_http_error():
         env = os.environ.copy()
         env["API_TOKEN"] = "local-replay-test-token"
         replay = subprocess.run(
-            [sys.executable, "-c", generated], check=False, capture_output=True, text=True, env=env, timeout=10
+            [sys.executable, "-c", generated], check=False, capture_output=True, text=True,
+            encoding="utf-8", env=env, timeout=10
         )
     finally:
         server.shutdown()

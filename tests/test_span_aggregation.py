@@ -118,7 +118,7 @@ def test_cli_json_is_byte_stable_and_text_includes_aggregation(tmp_path):
     assert report["critical_path"] == ["root", "db"]
     assert report["per_service"][0]["service"] == "storage"
 
-    text_report = subprocess.check_output([*command, "--format", "text"], text=True)
+    text_report = subprocess.check_output([*command, "--format", "text"], text=True, encoding="utf-8")
     assert "Critical path: \"root\" -> \"db\"" in text_report
     assert "Inclusive time total:" in text_report
     assert "Self time total:" in text_report

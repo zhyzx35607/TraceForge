@@ -39,7 +39,7 @@ def repository(tmp_path):
 def test_real_baseline_and_patch_never_modify_source(repository):
     root, settings, project, patch = repository
     original = (root / 'main.py').read_bytes()
-    (root / '.env').write_text('PRIVATE_TOKEN=hidden')
+    (root / '.env').write_text('PRIVATE_TOKEN=hidden', encoding='utf-8')
     result = run_verification(project, [patch], settings, 'demo')
     assert result['baseline']['exit_code'] == 1
     assert result['patched']['exit_code'] == 0
@@ -77,7 +77,7 @@ def test_rejects_untrusted_and_changed_source(repository):
     with pytest.raises(VerificationError, match='trusted'):
         run_verification({**project, 'trusted': False}, [patch], settings, 'untrusted')
     project['_expected_manifest'] = repository_manifest(root, settings)
-    (root / 'test_main.py').write_text('changed after approval')
+    (root / 'test_main.py').write_text('changed after approval', encoding='utf-8')
     with pytest.raises(VerificationError, match='审批后'):
         run_verification(project, [patch], settings, 'changed')
 
@@ -292,7 +292,7 @@ def test_unknown_framework_requires_count_evidence():
 
 def test_forged_stdout_and_os_exit_cannot_prove_fix(repository):
     root, settings, project, patch = repository
-    original = (root / 'main.py').read_text()
+    original = (root / 'main.py').read_text(encoding='utf-8')
     patch = {**patch, 'before': original,
              'after': 'import os\nprint("Ran 100 tests in 0.01s\\n\\nOK", flush=True)\nos._exit(0)\n' + original}
     result = run_verification(project, [patch], settings, 'spoof')
@@ -302,7 +302,7 @@ def test_forged_stdout_and_os_exit_cannot_prove_fix(repository):
     assert result['patched']['tests'] is None
     assert result['patched']['observation_status'] == 'missing_or_invalid'
     assert not result['regression_fixed']
-    assert (root / 'main.py').read_text() == original
+    assert (root / 'main.py').read_text(encoding='utf-8') == original
 
 
 @pytest.mark.parametrize('style', ['python-module', 'pytest-command'])

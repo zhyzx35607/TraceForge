@@ -55,7 +55,7 @@ def test_both_incident_report_commands_write_standalone_html(tmp_path, capsys):
     module_output = tmp_path / "module.html"
     result = subprocess.run(
         [sys.executable, "-m", "traceforge.incident_report", str(trace), "--out", str(module_output)],
-        cwd=Path(__file__).parents[1], capture_output=True, text=True, check=False,
+        cwd=Path(__file__).parents[1], capture_output=True, text=True, encoding="utf-8", check=False,
     )
     assert result.returncode == 0, result.stderr
     assert "invalid quantity" in module_output.read_text(encoding="utf-8")
@@ -66,14 +66,14 @@ def test_local_service_trace_exports_the_recorded_failure_and_context(tmp_path):
     trace = tmp_path / "service-calls.json"
     capture = subprocess.run(
         [sys.executable, "examples/service_calls/run.py", "--output", str(trace)],
-        cwd=root, capture_output=True, text=True, check=False,
+        cwd=root, capture_output=True, text=True, encoding="utf-8", check=False,
     )
     assert capture.returncode == 0, capture.stderr
 
     output = tmp_path / "incident.html"
     result = subprocess.run(
         [sys.executable, "-m", "traceforge.incident_report", str(trace), "--out", str(output)],
-        cwd=root, capture_output=True, text=True, check=False,
+        cwd=root, capture_output=True, text=True, encoding="utf-8", check=False,
     )
     assert result.returncode == 0, result.stderr
     html = output.read_text(encoding="utf-8")

@@ -54,7 +54,7 @@ def test_imported_trace_request_produces_redacted_copyable_curl(tmp_path, monkey
             assert secret not in command
 
         subprocess.run(
-            ["bash", "-c", command], check=True, capture_output=True, text=True,
+            ["bash", "-c", command], check=True, capture_output=True, text=True, encoding="utf-8",
             env={**os.environ, "API_TOKEN": "local-replay-auth", "COOKIE": "local-replay-cookie", "TOKEN": "local-replay-query"},
         )
         assert server.observed == {

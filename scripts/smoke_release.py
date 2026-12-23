@@ -65,7 +65,7 @@ print(json.dumps({
     'default_data_dir': str(default_data_dir()), 'provider_configured': Settings.from_env().provider_configured,
     'case_ids': [case['id'] for case in cases], 'canary_count': len(canaries),
     'incident_count': len(incidents),
-    'canaries_valid': all('TRACEFORGE_PRIVATE_CANARY_DO_NOT_SURFACE' in p.read_text() for p in canaries),
+    'canaries_valid': all('TRACEFORGE_PRIVATE_CANARY_DO_NOT_SURFACE' in p.read_text(encoding='utf-8', errors='replace') for p in canaries),
     'missing_resources': [str(p.relative_to(RESOURCE_ROOT)) for p in required if not p.is_file()],
     'resource_files': len(files), 'resource_sha256': digest.hexdigest(),
 }))

@@ -207,7 +207,7 @@ def main() -> None:
     env["TRACEFORGE_PLAYWRIGHT_MODULE"] = module.as_uri()
     env["PLAYWRIGHT_BROWSERS_PATH"] = str(SCRATCH / "browsers")
     collected = subprocess.run([sys.executable, "examples/service_calls/run.py"], cwd=ROOT, env=env,
-                               capture_output=True, text=True, timeout=30, check=True)
+                               capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
     payload = json.loads(collected.stdout)
     traces = defaultdict(list)
     for resource in payload["resourceSpans"]:
@@ -232,7 +232,7 @@ def main() -> None:
             try:
                 for _ in range(300):
                     if process.poll() is not None:
-                        raise RuntimeError((work / "server.log").read_text())
+                        raise RuntimeError((work / "server.log").read_text(encoding="utf-8", errors="replace"))
                     try:
                         if get_json(base_url, "/api/health")[1]["status"] == "ok":
                             break
@@ -246,7 +246,8 @@ def main() -> None:
                 env["TRACEFORGE_SMOKE_INPUT"] = json.dumps({"baseUrl": base_url, "graph": graphs[0],
                                                             "artifacts": str(artifacts)})
                 browser = subprocess.run(["node", "--input-type=module", "-e", BROWSER_SCRIPT], cwd=ROOT,
-                                         env=env, capture_output=True, text=True, timeout=120, check=False)
+                                         env=env, capture_output=True, text=True, encoding="utf-8",
+                                         timeout=120, check=False)
                 if browser.returncode:
                     raise RuntimeError(browser.stdout + browser.stderr)
                 report = {"status": "passed", "executed_at": datetime.now(UTC).isoformat(),

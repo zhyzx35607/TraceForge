@@ -31,7 +31,7 @@ def server(tmp_path, port):
             with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=2, trust_env=False) as client:
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
-                    assert proc.poll() is None, (tmp_path / "server.log").read_text(errors="replace")
+                    assert proc.poll() is None, (tmp_path / "server.log").read_text(encoding="utf-8", errors="replace")
                     try:
                         if client.get("/api/health").status_code == 200:
                             break

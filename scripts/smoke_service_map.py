@@ -31,7 +31,7 @@ def request(base_url: str, path: str, payload: dict | None = None, token: str = 
 
 def verify(base_url: str, token: str) -> dict:
     example = subprocess.run(
-        [sys.executable, str(EXAMPLE), "--service-map"], cwd=ROOT, check=True, capture_output=True, text=True,
+        [sys.executable, str(EXAMPLE), "--service-map"], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8",
     )
     payload = json.loads(example.stdout)
     calls = defaultdict(list)

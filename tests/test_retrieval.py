@@ -178,7 +178,7 @@ def test_windows_junction_is_never_followed(tmp_path):
     quote = lambda value: str(value).replace("'", "''")
     command = f"New-Item -ItemType Junction -Path '{quote(link)}' -Target '{quote(outside.parent)}' | Out-Null"
     result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                            check=False, capture_output=True, text=True, timeout=15)
+                            check=False, capture_output=True, text=True, encoding="utf-8", timeout=15)
     if result.returncode:
         pytest.skip("Junction creation is unavailable on this Windows host")
     index = RepositoryIndex(root)

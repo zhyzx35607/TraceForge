@@ -165,7 +165,7 @@ def test_over_limit_fixture_is_bounded_and_payload_rejection_is_structured(tmp_p
     assert result.summary["truncated_spans"] == 1
 
     payload_path = tmp_path / "large.json"
-    payload_path.write_text((FIXTURES / "valid.json").read_text() + " ", encoding="utf-8")
+    payload_path.write_text((FIXTURES / "valid.json").read_text(encoding="utf-8") + " ", encoding="utf-8")
     too_large = read_otlp_json(payload_path, CoreLimits(max_payload_bytes=8))
     assert too_large.spans == []
     assert too_large.diagnostics[0]["code"] == "payload_too_large"
