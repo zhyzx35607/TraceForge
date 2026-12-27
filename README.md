@@ -40,20 +40,24 @@ python -m traceforge serve
 
 环境准备完成后，后续在仓库目录和已激活的虚拟环境中只需运行 `python -m traceforge serve` 即可启动。
 
-Windows PowerShell 可这样启动：
+Windows PowerShell 另需安装 `uv`，可这样启动：
 
 ```powershell
-if (-not $env:TMPDIR) { $env:TMPDIR = [System.IO.Path]::GetTempPath() }
-$traceforgeVenv = Join-Path $env:TMPDIR 'venv'
-python -m venv $traceforgeVenv
-& "$traceforgeVenv\Scripts\Activate.ps1"
-python -m pip install -e ".[dev]"
-cd web
+uv sync --extra dev --locked
+Push-Location web
 npm ci
 npm run build
-cd ..
-python -m traceforge serve
+Pop-Location
+.\scripts\start.ps1
 ```
+
+验证等待审批时的真实服务进程重启恢复，可在仓库根目录运行定向回归测试：
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests\test_process_recovery.py
+```
+
+测试会重启 API 进程，检查待审批状态和补丁摘要仍可用，并继续审批验证；这是服务端回归测试，不是浏览器冒烟测试，也不覆盖所有运行阶段的恢复场景。
 
 ## 保存和分享链路查询
 

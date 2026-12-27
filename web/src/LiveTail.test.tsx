@@ -154,12 +154,12 @@ describe('live trace tail', () => {
     })
     vi.stubGlobal('fetch', request)
     originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const user = userEvent.setup()
     clipboardWasOverridden = true
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     window.history.replaceState({}, '', `/?view=live_tail&trace_id=${traceId}`)
 
-    const user = userEvent.setup()
     render(<LiveTail/>)
     expect(await screen.findByText('gateway · GET /charge')).toBeTruthy()
 

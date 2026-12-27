@@ -37,7 +37,7 @@ describe('saved trace investigations', () => {
         { trace_id: traceId, span_id: 'db-span', parent_span_id: null, service: 'orders-db', name: 'SELECT orders', kind_name: 'CLIENT', start_time_unix_nano: 1_000_000, end_time_unix_nano: 72_250_000, status_code: 1, http_status_code: 500, grpc_status_code: null, error: true, bookmarked: false, labels: ['database', 'latency'], note: '慢查询', severity: 'high' },
         { trace_id: traceId, span_id: 'inventory-span', parent_span_id: null, service: 'inventory-api', name: 'GET /stock', kind_name: 'CLIENT', start_time_unix_nano: 2_000_000, end_time_unix_nano: 20_000_000, status_code: 0, http_status_code: 200, grpc_status_code: null, error: false, bookmarked: true, labels: ['inventory'], note: '检查库存', severity: 'medium' },
       ] })
-      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: [] })
+      if (path === `/api/traces/${traceId}/service-timing`) return Response.json({ trace_id: traceId, services: [], selected_service: null, requests: spans })
       throw new Error(`Unexpected request ${options.method || 'GET'} ${path}`)
     })
     vi.stubGlobal('fetch', request)

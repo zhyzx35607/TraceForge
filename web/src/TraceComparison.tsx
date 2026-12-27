@@ -229,7 +229,6 @@ export default function TraceComparison() {
   }
 
   useEffect(() => {
-    console.log('AUTO', autoCompare.current, traceLoading, traceError, traces.length, baselineId, currentId)
     if (!autoCompare.current || traceLoading || traceError || !traces.length) return
     autoCompare.current = false
     if (!selectedBaseline || !selectedCurrent) {

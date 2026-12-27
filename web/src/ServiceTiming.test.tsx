@@ -60,6 +60,7 @@ describe('链路服务耗时汇总', () => {
 
     await user.click(await screen.findByRole('button', { name: '打开' }))
     const summary = await screen.findByLabelText('服务耗时汇总')
+    const requestDetails = within(screen.getByRole('region', { name: '请求详情' }))
     const serviceButtons = within(summary).getAllByRole('button', { name: /筛选 .* 请求/ })
     expect(serviceButtons.map(button => button.getAttribute('aria-label'))).toEqual([
       '筛选 database 请求',
@@ -67,19 +68,19 @@ describe('链路服务耗时汇总', () => {
     ])
     expect(serviceButtons[0].textContent).toContain('调用 1 次 · 累计 15.00 ms · 平均 15.00 ms')
     expect(serviceButtons[1].textContent).toContain('调用 2 次 · 累计 12.00 ms · 平均 6.00 ms')
-    await screen.findByText(/SELECT orders/)
-    expect(screen.getByText(/process order/)).toBeTruthy()
-    expect(screen.getByText(/publish event/)).toBeTruthy()
+    await requestDetails.findByText(/SELECT orders/)
+    expect(requestDetails.getByText(/process order/)).toBeTruthy()
+    expect(requestDetails.getByText(/publish event/)).toBeTruthy()
 
     await user.click(serviceButtons[0])
     await waitFor(() => expect(request).toHaveBeenCalledWith(
       `/api/traces/${traceId}/service-timing?service=database`,
       expect.any(Object),
     ))
-    expect(await screen.findByText(/SELECT orders/)).toBeTruthy()
+    expect(await requestDetails.findByText(/SELECT orders/)).toBeTruthy()
     expect(scrollToRequest).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
     expect(document.getElementById('trace-span-database-query')).toBeTruthy()
-    expect(screen.queryByText(/process order/)).toBeNull()
-    expect(screen.queryByText(/publish event/)).toBeNull()
+    expect(requestDetails.queryByText(/process order/)).toBeNull()
+    expect(requestDetails.queryByText(/publish event/)).toBeNull()
   }, 20_000)
 })
