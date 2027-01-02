@@ -123,17 +123,35 @@ npm run build
 
 ```mermaid
 flowchart LR
-    UI[React 控制台] --> API[FastAPI]
-    API --> DB[(SQLite WAL\n状态 / 租约 / 审批 / 事件)]
-    DB --> Worker[可恢复 Worker]
-    Worker --> Collect[源码 / 日志 / Git / GitHub 取证]
-    Collect --> Agent[有界工具调用 Agent]
-    Agent --> Gate[引用与补丁校验]
-    Gate --> Review[摘要绑定人工审批]
-    Review --> Verify[独立副本基线与回归]
-    Verify --> Report[diff / 测试 / 记忆 / 对比]
+    UI["React 19 控制台 (web/src)"] --> API["FastAPI 服务层 (traceforge/api.py)"]
+    API --> DB[("SQLite WAL (store.py · 状态 / 租约 / 审批 / 事件轨迹)")]
+    DB --> Worker["可恢复租约 Worker (runner.py)"]
+    Worker --> Collect["源码 / 日志 / Git / GitHub 取证 (connectors.py / diagnostics.py)"]
+    Collect --> Agent["有界工具调用 Agent (engine.py / provider.py)"]
+    Agent --> Gate["引用与补丁安全门禁 (paths.py / models.py)"]
+    Gate --> Review["SHA-256 摘要绑定人工审批"]
+    Review --> Verify["独立副本基线与回归验证 (Docker 无网络 / 可信 Local + test_observer.py)"]
+    Verify --> Report["Diff / 测试对比 / 修复记忆 / Markdown 与 JSON 导出 (reports.py)"]
     Report --> DB
 ```
+
+### 各分层与核心模块职责
+
+- **React 控制台层（`web/src/`）**：提供故障调查工作台（`App.tsx`）、证据引用与补丁审阅面板、双运行轨迹对比视图（`ComparisonPanel.tsx`）、离线机制与检索消融报告视图（`RetrievalEvaluation.tsx`、`BenchmarkReport.tsx`）以及结构化调查报告导出（`ReportExport.tsx`）。
+- **API 与持久租约状态层（`traceforge/api.py`、`store.py`、`runner.py`）**：通过 SQLite WAL 模式持久化项目注册表、运行状态、事件流水与修复记忆；采用带过期时间的 Worker 租约（Lease）与 CAS 原子提交，保障服务在等待人工审批期间重启可无缝续跑且旧 Worker 失租后无法覆写状态。
+- **词法混合检索与只读取证层（`retrieval.py`、`connectors.py`、`diagnostics.py`、`paths.py`）**：在 `TRACEFORGE_ALLOWED_ROOTS` 白名单内对源仓库做严格只读扫描，融合 BM25 与字符 n-gram TF-IDF 余弦相似度并通过 RRF（Reciprocal Rank Fusion）重排，并行提取精准源码行段与独立 `.git` / 可选 GitHub 上下文。
+- **有界 Agent 与安全门禁层（`engine.py`、`provider.py`、`models.py`）**：兼容 OpenAI `responses` / `chat` 工具调用协议，仅开放 `search`、`read`、`finish` 三个有界工具，强制步数/耗时/Token 预算，校验所有引用行号真实来自本轮读取记录，并阻断对测试文件、锁文件与敏感路径的补丁提案。
+- **隔离快照回归与外部观察器层（`test_observer.py`、`evaluation.py`、`benchmark.py`、`reports.py`）**：在绑定补丁 SHA-256 摘要的人工审批通过后，将源仓库复制至隔离副本（默认禁网只读根 Docker 容器，或显式可信本机进程），由仓库外测试观察器独立比对基线失败与补丁后通过集合，杜绝伪造退出码或跳过原有测试。
+
+## 基础技术栈与环境依赖
+
+| 层级 | 核心组件与版本约束 | 用途说明 |
+| :--- | :--- | :--- |
+| **后端语言与包管理** | Python `>=3.11`、`uv`（含 `uv.lock`）、`setuptools >=75` | 后端核心运行时、可复现依赖锁定与单文件 Wheel（内嵌前端静态产物）打包 |
+| **后端框架与核心库** | FastAPI `>=0.115,<1`、Uvicorn `>=0.34,<1`、HTTPX `>=0.28,<1`、Pydantic `>=2.10,<3` | REST 控制面接口、OpenAI 兼容函数调用客户端与强类型事件/补丁契约 |
+| **持久化与隔离执行** | SQLite 3（WAL 模式 + 租约 CAS）、Docker Engine（默认无网络回归沙盒） | 单机多 Worker 状态一致性存储与补丁前后隔离测试执行 |
+| **前端控制台** | Node.js `22+`、React `^19.0.0`、TypeScript `~5.7.2`、Vite `^6.0.5`、`lucide-react ^0.468.0` | 调查轨迹可视化、补丁 Diff 审批、基准评测与运行对比 UI |
+| **测试与静态分析** | `pytest >=8,<10`、`pytest-asyncio >=0.25,<2`、`ruff >=0.11` | 461 项单元/权限/租约恢复/集成测试与代码规范检查 |
 
 ### 核心安全边界（Security Boundaries）
 
@@ -167,14 +185,43 @@ SQLite 的事务与租约适用于单机多 worker。系统是可重入的至少
 - [本机并发一致性验收](docs/local-concurrency.md)
 - [配置模板](.env.example)
 
-## 目录
+## 核心目录与关键文件说明
 
 ```text
-traceforge/       API、持久状态、工具 Agent、检索、执行与评测
-web/              React + TypeScript 控制台
-examples/         固定的可重复故障演示
-tests/            单元、权限、恢复和集成测试
-benchmarks/       独立多故障基准与隐藏回归
-docs/             架构、项目审计与演示材料
-.traceforge/      本机运行数据，已被 Git 忽略
+TraceForge/
+├── traceforge/
+│   ├── __main__.py               # CLI 入口 (serve / doctor / evaluate / retrieval-evaluate / benchmark)
+│   ├── api.py                    # FastAPI 路由、项目注册、运行控制、SHA-256 审批与报告下载端点
+│   ├── config.py                 # 环境变量解析、允许根目录白名单与预算上限配置
+│   ├── models.py                 # 运行状态、证据引用、候选补丁、审批令牌与评测结果 Pydantic 模型
+│   ├── store.py                  # SQLite WAL 事务存储、Worker 租约抢占/续期与 CAS 状态迁移
+│   ├── runner.py                 # 可恢复后台任务调度器与生命周期协调
+│   ├── paths.py                  # 源仓库只读边界、符号链接/敏感路径过滤与副本映射校验
+│   ├── retrieval.py              # BM25 + 字符 n-gram TF-IDF 余弦 + RRF 词法混合检索引擎
+│   ├── connectors.py             # 本地独立 .git 历史与可选 GitHub 上下文只读取证器
+│   ├── diagnostics.py            # 异常堆栈与失败日志定位信号提取
+│   ├── provider.py               # OpenAI 兼容 responses / chat 工具调用网关适配器
+│   ├── engine.py                 # 有界 Agent 循环 (search / read / finish)、预算控制与引用门禁
+│   ├── test_observer.py          # 仓库外 unittest / pytest 真实测试结果观察器与防伪造核验
+│   ├── reports.py                # Markdown 与 JSON 调查报告、证据索引及回归对比生成器
+│   ├── evaluation.py             # 离线安全机制、租约恢复与补丁门禁评测套件
+│   ├── retrieval_evaluation.py   # 词法混合检索 Recall@8 / MRR 消融实验评测器
+│   └── benchmark.py              # 10 案例多故障基准与隐藏回归测试运行器
+├── web/
+│   ├── src/
+│   │   ├── App.tsx               # 主工作台（项目注册、调查发起、工具轨迹与摘要绑定审批面板）
+│   │   ├── ComparisonPanel.tsx   # 两次运行模式、轨迹、Token、耗时与回归差异并排对比组件
+│   │   ├── BenchmarkReport.tsx   # 多故障基准评测报告视图
+│   │   ├── RetrievalEvaluation.tsx # 检索消融指标与逐案例排名视图
+│   │   ├── ReportExport.tsx      # 调查报告预览与导出组件
+│   │   ├── api.ts & types.ts     # 前端强类型 REST 客户端与状态契约
+│   │   └── verification.ts       # 前端补丁摘要与验证状态展示辅助逻辑
+│   └── package.json              # React 19 + TypeScript + Vite 前端构建清单
+├── examples/                     # 内置可重复离线故障演示样例仓库
+├── benchmarks/                   # 独立多故障基准案例与隐藏防过拟合回归测试
+├── scripts/                      # Windows 隐藏密钥输入启动脚本 (start-live.ps1) 等辅助工具
+├── tests/                        # 461 项单元、权限越界、租约恢复与端到端集成测试
+├── docs/                         # 架构取舍、真实模型验收、检索消融、发布包与面试手册
+├── pyproject.toml                # Python 包构建、依赖与 CLI 入口声明
+└── .traceforge/                  # 本机运行态 SQLite 数据库与评测产物（Git 忽略）
 ```
